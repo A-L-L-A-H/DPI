@@ -92,7 +92,7 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   }
 
   // Sort top domains
-  const topDomains = Object.entries(summary.domainCounts)
+  let topDomains = Object.entries(summary.domainCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([domain, count]) => ({
       domain,
