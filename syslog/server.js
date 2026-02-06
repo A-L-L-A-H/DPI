@@ -142,7 +142,7 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   }));
 
   // Sort top dstIPs
-  const topDstIPs = Object.entries(summary.dstIPCounts)
+  let topDstIPs = Object.entries(summary.dstIPCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([dstIP, count]) => ({
       dstIP,
