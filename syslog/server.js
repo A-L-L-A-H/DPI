@@ -80,13 +80,21 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   // Sort top domains
   const topDomains = Object.entries(summary.domainCounts)
     .sort((a, b) => b[1] - a[1])
-    .map(([domain, count]) => ({ domain, count }))
+    .map(([domain, count]) => ({
+      domain,
+      count,
+      percent: Number(((count / summary.total) * 100).toFixed(2))
+    }))
     .slice(0, 10);
 
   // Sort top dstIPs
   const topDstIPs = Object.entries(summary.dstIPCounts)
     .sort((a, b) => b[1] - a[1])
-    .map(([dstIP, count]) => ({ dstIP, count }))
+    .map(([dstIP, count]) => ({
+      dstIP,
+      count,
+      percent: Number(((count / summary.total) * 100).toFixed(2))
+    }))
     .slice(0, 10);
 
   return {
