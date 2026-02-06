@@ -5,4 +5,5 @@ services:
     build: ./syslog
     ports:
       - "3000:3000"
+      - "514:514"
     command: npm start
