@@ -1,0 +1,11 @@
+version: '3.8'
+
+services:
+  syslog:
+    build: ./syslog
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./syslog:/app
+      - /app/node_modules
+    command: npm start
