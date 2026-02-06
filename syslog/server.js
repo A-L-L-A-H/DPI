@@ -2,7 +2,7 @@ import dgram from "dgram";
 
 const server = dgram.createSocket("udp4");
 
-// Simpan query sementara: id -> { clientIP, domain }
+// Simpan query sementara: id -> { srcIP, domain }
 const pendingQueries = {};
 
 server.on("message", (msg) => {
@@ -11,11 +11,11 @@ server.on("message", (msg) => {
   // --- Tangkap query awal ---
   const queryMatch = log.match(/query from ([\d.]+): #(\d+) ([\w\.-]+)\. A/);
   if (queryMatch) {
-    const clientIP = queryMatch[1];
+    const srcIP = queryMatch[1];
     const id = queryMatch[2];
     const domain = queryMatch[3];
-    pendingQueries[id] = { clientIP, domain };
-    // console.log("Query saved:", id, clientIP, domain);
+    pendingQueries[id] = { srcIP, domain };
+    // console.log("Query saved:", id, srcIP, domain);
     return;
   }
 
@@ -27,11 +27,11 @@ server.on("message", (msg) => {
     const dstIP = doneMatch[3];
 
     if (pendingQueries[id]) {
-      const clientIP = pendingQueries[id].clientIP;
+      const srcIP = pendingQueries[id].srcIP;
 
       console.log({
         time: new Date().toISOString(),
-        clientIP,
+        srcIP,
         domain,
         dstIP
       });
