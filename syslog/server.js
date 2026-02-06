@@ -1,9 +1,23 @@
 import dgram from "dgram";
+import dns from "dns";
 import Fastify from "fastify";
+import { Reader } from "@maxmind/geoip2-node";
 
 const fastify = Fastify({ logger: true });
 const API_PORT = 3000;
 const HOST = "0.0.0.0";
+
+// Load MaxMind databases
+let countryReader, cityReader, asnReader;
+try {
+  countryReader = await Reader.open("GeoLite2-Country.mmdb");
+  cityReader = await Reader.open("GeoLite2-City.mmdb");
+  asnReader = await Reader.open("GeoLite2-ASN.mmdb");
+  console.log("MaxMind databases loaded successfully");
+} catch (err) {
+  console.error("Failed to load MaxMind databases:", err.message);
+}
+
 // ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
 
@@ -105,6 +119,28 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     percentOfTop: Number(((it.count / topDomainsDisplayedSum) * 100).toFixed(2))
   }));
 
+  // Add geo info for domains (resolve to IP then query MMDB)
+  topDomains = await Promise.all(topDomains.map(async (it) => {
+    if (it.domain === "others") {
+      return { ...it, country: null, city: null, asn: null };
+    }
+    try {
+      const addresses = await new Promise((resolve, reject) => {
+        dns.lookup(it.domain, { family: 4 }, (err, address) => {
+          if (err) reject(err);
+          else resolve(address);
+        });
+      });
+      const ip = addresses;
+      const country = countryReader ? countryReader.country(ip).country?.names?.en : null;
+      const city = cityReader ? cityReader.city(ip).city?.names?.en : null;
+      const asn = asnReader ? asnReader.asn(ip).autonomousSystemNumber : null;
+      return { ...it, country, city, asn };
+    } catch (err) {
+      return { ...it, country: null, city: null, asn: null };
+    }
+  }));
+
   // Sort top dstIPs
   const topDstIPs = Object.entries(summary.dstIPCounts)
     .sort((a, b) => b[1] - a[1])
@@ -132,6 +168,21 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     ...it,
     percentOfTop: Number(((it.count / topDstIPsDisplayedSum) * 100).toFixed(2))
   }));
+
+  // Add geo info from MaxMind databases
+  topDstIPs = topDstIPs.map((it) => {
+    if (it.dstIP === "others") {
+      return { ...it, country: null, city: null, asn: null };
+    }
+    try {
+      const country = countryReader ? countryReader.country(it.dstIP).country?.names?.en : null;
+      const city = cityReader ? cityReader.city(it.dstIP).city?.names?.en : null;
+      const asn = asnReader ? asnReader.asn(it.dstIP).autonomousSystemNumber : null;
+      return { ...it, country, city, asn };
+    } catch (err) {
+      return { ...it, country: null, city: null, asn: null };
+    }
+  });
 
   return {
     ip,
