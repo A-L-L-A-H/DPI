@@ -1,25 +1,33 @@
 import dgram from "dgram";
+import Fastify from "fastify";
 
+const fastify = Fastify({ logger: true });
+
+// ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
 
-// Simpan query sementara: id -> { srcIP, domain }
+// Pending queries untuk matching query → done query
 const pendingQueries = {};
+
+// Realtime summary per srcIP
+const realtimeSummary = {
+  // srcIP -> { domainCounts: {}, dstIPCounts: {}, total: 0 }
+};
 
 server.on("message", (msg) => {
   const log = msg.toString().trim();
 
-  // --- Tangkap query awal ---
+  // --- query ---
   const queryMatch = log.match(/query from ([\d.]+): #(\d+) ([\w\.-]+)\. A/);
   if (queryMatch) {
     const srcIP = queryMatch[1];
     const id = queryMatch[2];
     const domain = queryMatch[3];
     pendingQueries[id] = { srcIP, domain };
-    // console.log("Query saved:", id, srcIP, domain);
     return;
   }
 
-  // --- Tangkap done query / hasil resolve ---
+  // --- done query ---
   const doneMatch = log.match(/done query: #(\d+) ([\w\.-]+)\. ([\d.]+)/);
   if (doneMatch) {
     const id = doneMatch[1];
@@ -29,6 +37,17 @@ server.on("message", (msg) => {
     if (pendingQueries[id]) {
       const srcIP = pendingQueries[id].srcIP;
 
+      // --- Update realtime summary ---
+      if (!realtimeSummary[srcIP]) {
+        realtimeSummary[srcIP] = { domainCounts: {}, dstIPCounts: {}, total: 0 };
+      }
+
+      const summary = realtimeSummary[srcIP];
+      summary.domainCounts[domain] = (summary.domainCounts[domain] || 0) + 1;
+      summary.dstIPCounts[dstIP] = (summary.dstIPCounts[dstIP] || 0) + 1;
+      summary.total += 1;
+
+      // optional: log ke console
       console.log({
         time: new Date().toISOString(),
         srcIP,
@@ -36,7 +55,7 @@ server.on("message", (msg) => {
         dstIP
       });
 
-      // Hapus dari pending agar memory tidak membengkak
+      // Hapus pending
       delete pendingQueries[id];
     }
     return;
@@ -45,4 +64,40 @@ server.on("message", (msg) => {
 
 server.bind(514, () => {
   console.log("DNS Syslog listener running on UDP 514");
+});
+
+// ====== Fastify API ======
+// Realtime analysis per IP
+fastify.get("/api/v1/analys/:ip", async (request, reply) => {
+  const ip = request.params.ip;
+  const summary = realtimeSummary[ip];
+
+  if (!summary) {
+    return { ip, message: "No data yet" };
+  }
+
+  // Sort top domains
+  const topDomains = Object.entries(summary.domainCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([domain, count]) => ({ domain, count }))
+    .slice(0, 10);
+
+  // Sort top dstIPs
+  const topDstIPs = Object.entries(summary.dstIPCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([dstIP, count]) => ({ dstIP, count }))
+    .slice(0, 10);
+
+  return {
+    ip,
+    totalQueries: summary.total,
+    topDomains,
+    topDstIPs
+  };
+});
+
+// Start Fastify
+fastify.listen({ port: 3000 }, (err, address) => {
+  if (err) throw err;
+  console.log(`Fastify API running at ${address}`);
 });
