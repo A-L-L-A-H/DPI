@@ -293,6 +293,24 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   const clientCount = Object.keys(realtimeSummary).length;
   const totalQueries = Object.values(realtimeSummary).reduce((s, c) => s + c.total, 0);
 
+  // Pending queries analysis
+  const now = Date.now();
+  const pendingEntries = Object.entries(pendingQueries);
+  const pendingCount = pendingEntries.length;
+  
+  // Sort by oldest first
+  const sortedPending = pendingEntries
+    .map(([id, data]) => ({ id, ...data, ageMs: now - data.ts }))
+    .sort((a, b) => b.ageMs - a.ageMs);
+  
+  const oldestPending = sortedPending.slice(0, 10); // top 10 oldest
+  const pendingByAge = {
+    lessThan10s: sortedPending.filter(p => p.ageMs < 10000).length,
+    from10sTo30s: sortedPending.filter(p => p.ageMs >= 10000 && p.ageMs < 30000).length,
+    from30sTo60s: sortedPending.filter(p => p.ageMs >= 30000 && p.ageMs < 60000).length,
+    moreThan60s: sortedPending.filter(p => p.ageMs >= 60000).length
+  };
+
   return {
     uptime: {
       seconds: Math.floor(process.uptime()),
@@ -307,8 +325,18 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     data: {
       clientsTracked: clientCount,
       totalQueriesProcessed: totalQueries,
-      pendingQueriesCount: Object.keys(pendingQueries).length,
+      pendingQueriesCount: pendingCount,
       geoCacheEntries: geoCache.size
+    },
+    pending: {
+      total: pendingCount,
+      byAge: pendingByAge,
+      oldestSamples: oldestPending.map(p => ({
+        id: p.id,
+        srcIP: p.srcIP,
+        domain: p.domain,
+        ageSec: Math.floor(p.ageMs / 1000)
+      }))
     },
     estimatedDataSize: {
       realtimeSummary: { bytes: summarySize, formatted: formatBytes(summarySize) },
