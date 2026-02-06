@@ -59,7 +59,7 @@ server.on("message", (msg) => {
     const srcIP = queryMatch[1];
     const id = queryMatch[2];
     const domain = queryMatch[3];
-    pendingQueries[id] = { srcIP, domain };
+    pendingQueries[id] = { srcIP, domain, ts: Date.now() };
     return;
   }
 
@@ -120,6 +120,22 @@ server.on("message", (msg) => {
 server.bind(514, () => {
   console.log("DNS Syslog listener running on UDP 514");
 });
+
+// Auto-cleanup stale pending queries (older than 60 seconds)
+const PENDING_TTL_MS = 60 * 1000;
+setInterval(() => {
+  const now = Date.now();
+  let cleaned = 0;
+  for (const id in pendingQueries) {
+    if (now - pendingQueries[id].ts > PENDING_TTL_MS) {
+      delete pendingQueries[id];
+      cleaned++;
+    }
+  }
+  if (cleaned > 0) {
+    console.log(`[cleanup] Removed ${cleaned} stale pending queries`);
+  }
+}, 30 * 1000); // run every 30 seconds
 
 // ====== Fastify API ======
 // Realtime analysis per IP
