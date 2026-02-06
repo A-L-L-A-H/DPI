@@ -231,6 +231,78 @@ fastify.get("/api/v1/clients", async (request, reply) => {
   return { total: clients.length, clients };
 });
 
+// Helper: estimate object size in bytes (rough approximation)
+function roughSizeOfObject(obj) {
+  const seen = new WeakSet();
+  function sizeOf(o) {
+    if (o === null || o === undefined) return 0;
+    if (typeof o === "boolean") return 4;
+    if (typeof o === "number") return 8;
+    if (typeof o === "string") return o.length * 2;
+    if (typeof o === "object") {
+      if (seen.has(o)) return 0;
+      seen.add(o);
+      let bytes = 0;
+      if (Array.isArray(o)) {
+        for (const item of o) bytes += sizeOf(item);
+      } else if (o instanceof Map) {
+        for (const [k, v] of o) bytes += sizeOf(k) + sizeOf(v);
+      } else {
+        for (const key in o) {
+          if (Object.hasOwn(o, key)) bytes += sizeOf(key) + sizeOf(o[key]);
+        }
+      }
+      return bytes;
+    }
+    return 0;
+  }
+  return sizeOf(obj);
+}
+
+function formatBytes(bytes) {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return (bytes / Math.pow(k, i)).toFixed(2) + " " + sizes[i];
+}
+
+// Memory & stats endpoint
+fastify.get("/api/v1/stats", async (request, reply) => {
+  const mem = process.memoryUsage();
+  const summarySize = roughSizeOfObject(realtimeSummary);
+  const pendingSize = roughSizeOfObject(pendingQueries);
+  const geoCacheSize = roughSizeOfObject(Object.fromEntries(geoCache));
+
+  const clientCount = Object.keys(realtimeSummary).length;
+  const totalQueries = Object.values(realtimeSummary).reduce((s, c) => s + c.total, 0);
+
+  return {
+    uptime: {
+      seconds: Math.floor(process.uptime()),
+      formatted: new Date(process.uptime() * 1000).toISOString().substr(11, 8)
+    },
+    process: {
+      rss: { bytes: mem.rss, formatted: formatBytes(mem.rss) },
+      heapTotal: { bytes: mem.heapTotal, formatted: formatBytes(mem.heapTotal) },
+      heapUsed: { bytes: mem.heapUsed, formatted: formatBytes(mem.heapUsed) },
+      external: { bytes: mem.external, formatted: formatBytes(mem.external) }
+    },
+    data: {
+      clientsTracked: clientCount,
+      totalQueriesProcessed: totalQueries,
+      pendingQueriesCount: Object.keys(pendingQueries).length,
+      geoCacheEntries: geoCache.size
+    },
+    estimatedDataSize: {
+      realtimeSummary: { bytes: summarySize, formatted: formatBytes(summarySize) },
+      pendingQueries: { bytes: pendingSize, formatted: formatBytes(pendingSize) },
+      geoCache: { bytes: geoCacheSize, formatted: formatBytes(geoCacheSize) },
+      total: { bytes: summarySize + pendingSize + geoCacheSize, formatted: formatBytes(summarySize + pendingSize + geoCacheSize) }
+    }
+  };
+});
+
 // Start Fastify
 fastify.listen({ port: API_PORT, host: HOST }, (err, address) => {
   if (err) throw err;
