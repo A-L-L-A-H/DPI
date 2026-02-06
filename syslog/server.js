@@ -98,6 +98,13 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     });
   }
 
+  // Add percentOfTop (normalize over the displayed slices, including 'others')
+  const topDomainsDisplayedSum = topDomains.reduce((s, it) => s + it.count, 0) || 1;
+  topDomains = topDomains.map((it) => ({
+    ...it,
+    percentOfTop: Number(((it.count / topDomainsDisplayedSum) * 100).toFixed(2))
+  }));
+
   // Sort top dstIPs
   const topDstIPs = Object.entries(summary.dstIPCounts)
     .sort((a, b) => b[1] - a[1])
@@ -118,6 +125,13 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       percent: Number(((othersDstCount / summary.total) * 100).toFixed(2))
     });
   }
+
+  // Add percentOfTop for dstIPs
+  const topDstIPsDisplayedSum = topDstIPs.reduce((s, it) => s + it.count, 0) || 1;
+  topDstIPs = topDstIPs.map((it) => ({
+    ...it,
+    percentOfTop: Number(((it.count / topDstIPsDisplayedSum) * 100).toFixed(2))
+  }));
 
   return {
     ip,
