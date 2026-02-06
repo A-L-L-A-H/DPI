@@ -2,7 +2,8 @@ import dgram from "dgram";
 import Fastify from "fastify";
 
 const fastify = Fastify({ logger: true });
-
+const API_PORT = 3000;
+const HOST = "0.0.0.0";
 // ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
 
@@ -68,7 +69,7 @@ server.bind(514, () => {
 
 // ====== Fastify API ======
 // Realtime analysis per IP
-fastify.get("/api/v1/analys/:ip", async (request, reply) => {
+fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   const ip = request.params.ip;
   const summary = realtimeSummary[ip];
 
@@ -97,7 +98,7 @@ fastify.get("/api/v1/analys/:ip", async (request, reply) => {
 });
 
 // Start Fastify
-fastify.listen({ port: 3000 }, (err, address) => {
+fastify.listen({ port: API_PORT, host: HOST }, (err, address) => {
   if (err) throw err;
   console.log(`Fastify API running at ${address}`);
 });
