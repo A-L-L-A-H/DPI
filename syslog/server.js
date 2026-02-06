@@ -86,6 +86,17 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       percent: Number(((count / summary.total) * 100).toFixed(2))
     }))
     .slice(0, 10);
+  
+  // Add 'others' bucket so reported percents sum closer to 100%
+  const topDomainsCountSum = topDomains.reduce((s, it) => s + it.count, 0);
+  const othersDomainCount = summary.total - topDomainsCountSum;
+  if (othersDomainCount > 0) {
+    topDomains.push({
+      domain: "others",
+      count: othersDomainCount,
+      percent: Number(((othersDomainCount / summary.total) * 100).toFixed(2))
+    });
+  }
 
   // Sort top dstIPs
   const topDstIPs = Object.entries(summary.dstIPCounts)
@@ -96,6 +107,17 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       percent: Number(((count / summary.total) * 100).toFixed(2))
     }))
     .slice(0, 10);
+  
+  // Add 'others' bucket so reported percents sum closer to 100%
+  const topDstIPsCountSum = topDstIPs.reduce((s, it) => s + it.count, 0);
+  const othersDstCount = summary.total - topDstIPsCountSum;
+  if (othersDstCount > 0) {
+    topDstIPs.push({
+      dstIP: "others",
+      count: othersDstCount,
+      percent: Number(((othersDstCount / summary.total) * 100).toFixed(2))
+    });
+  }
 
   return {
     ip,
