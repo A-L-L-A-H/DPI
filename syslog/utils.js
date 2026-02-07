@@ -71,3 +71,165 @@ export function formatBytes(bytes) {
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return (bytes / Math.pow(k, i)).toFixed(2) + " " + sizes[i];
 }
+
+// ===== Blocklist / Threat helpers (auto-fetch + cache) =====
+import fs from "fs/promises";
+import path from "path";
+import IPCIDR from "ip-cidr";
+
+import { fileURLToPath } from 'url';
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BLOCKLIST_DIR = path.join(__dirname, 'blocklists');
+const CACHE_DIR = path.join(BLOCKLIST_DIR, 'cache');
+const SOURCES_FILE = path.join(BLOCKLIST_DIR, 'sources.json');
+export const THREAT_CATEGORIES = ['Malware', 'Phishing', 'Spam', 'Tor']; // reduced default subset (smaller memory)
+
+// per-category structure: { ips: Set, cidrs: Array<string> }
+const blocklists = {};
+const blocklistMeta = {}; // store lastUpdated and sourceUrls per category
+for (const c of THREAT_CATEGORIES) {
+  blocklists[c] = { ips: new Set(), cidrs: [] };
+  blocklistMeta[c] = { lastUpdated: null, sources: [] };
+}
+
+async function ensureCacheDir() {
+  try {
+    await fs.mkdir(CACHE_DIR, { recursive: true });
+  } catch (e) {}
+}
+
+async function fetchTextWithTimeout(url, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(id);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    // safety: limit size (~2MB)
+    if (text.length > 2 * 1024 * 1024) throw new Error('payload too large');
+    return text;
+  } finally {
+    clearTimeout(id);
+  }
+}
+
+function parseLinesToCategory(category, text) {
+  const lines = text.split(/\r?\n/);
+  for (let l of lines) {
+    l = l.trim();
+    if (!l || l.startsWith('#') || l.startsWith('set ')) continue;
+    // ipset lines may contain comments or other tokens; take first token that looks like ip/cidr
+    const tok = l.split(/\s+/)[0];
+    if (!tok) continue;
+    if (tok.includes('/')) {
+      blocklists[category].cidrs.push(tok);
+    } else {
+      // simple ipv4 check
+      if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(tok)) blocklists[category].ips.add(tok);
+    }
+  }
+}
+
+async function writeCache(category) {
+  const out = {
+    ips: Array.from(blocklists[category].ips),
+    cidrs: Array.from(new Set(blocklists[category].cidrs)),
+    updatedAt: new Date().toISOString(),
+    sources: blocklistMeta[category].sources || []
+  };
+  const tmp = path.join(CACHE_DIR, `${category}.json.tmp`);
+  const dest = path.join(CACHE_DIR, `${category}.json`);
+  await fs.writeFile(tmp, JSON.stringify(out), 'utf8');
+  await fs.rename(tmp, dest);
+}
+
+async function readCache(category) {
+  try {
+    const file = path.join(CACHE_DIR, `${category}.json`);
+    const txt = await fs.readFile(file, 'utf8');
+    const parsed = JSON.parse(txt);
+    blocklists[category].ips = new Set(parsed.ips || []);
+    blocklists[category].cidrs = parsed.cidrs || [];
+    blocklistMeta[category].lastUpdated = parsed.updatedAt || null;
+    blocklistMeta[category].sources = parsed.sources || [];
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+export async function updateBlocklists() {
+  await ensureCacheDir();
+
+  let sources = {};
+  try {
+    const s = await fs.readFile(SOURCES_FILE, 'utf8');
+    sources = JSON.parse(s);
+  } catch (e) {
+    // no sources.json: use empty sources
+    sources = {};
+  }
+
+  // For each category, try to fetch each source; if all fails, fallback to cache
+  for (const c of THREAT_CATEGORIES) {
+    // reset
+    blocklists[c].ips.clear();
+    blocklists[c].cidrs.length = 0;
+    blocklistMeta[c].sources = sources[c] || [];
+    const urls = sources[c] || [];
+
+    let success = false;
+    for (const url of urls) {
+      try {
+        const txt = await fetchTextWithTimeout(url);
+        parseLinesToCategory(c, txt);
+        success = true;
+        console.log(`[blocklist] fetched ${url} for ${c}`);
+      } catch (e) {
+        console.error(`[blocklist] failed to fetch ${url} for ${c}:`, e.message);
+      }
+    }
+
+    if (!success) {
+      const ok = await readCache(c);
+      if (ok) console.log(`[blocklist] used cache for ${c}`);
+      else console.log(`[blocklist] no data for ${c}`);
+    } else {
+      // dedupe cidrs and write cache
+      blocklists[c].cidrs = Array.from(new Set(blocklists[c].cidrs));
+      blocklistMeta[c].lastUpdated = new Date().toISOString();
+      await writeCache(c);
+    }
+  }
+}
+
+export function checkThreat(ip) {
+  const hits = [];
+  for (const c of THREAT_CATEGORIES) {
+    if (blocklists[c].ips.has(ip)) {
+      hits.push(c);
+      continue;
+    }
+    for (const cidr of blocklists[c].cidrs) {
+      try {
+        const cidrObj = new IPCIDR(cidr);
+        if (cidrObj.contains(ip)) {
+          hits.push(c);
+          break;
+        }
+      } catch (e) {
+        // ignore invalid cidr
+      }
+    }
+  }
+  return hits;
+}
+
+export function getBlocklistSummary() {
+  const res = {};
+  for (const c of THREAT_CATEGORIES) {
+    res[c] = { ips: blocklists[c].ips.size, cidrs: blocklists[c].cidrs.length, lastUpdated: blocklistMeta[c].lastUpdated, sources: blocklistMeta[c].sources };
+  }
+  return res;
+}

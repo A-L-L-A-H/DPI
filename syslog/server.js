@@ -1,7 +1,7 @@
 import dgram from "dgram";
 import Fastify from "fastify";
 import { detectApp, getAsnInfo } from "./fingerprints.js";
-import { initMaxMind, lookupGeo, geoCache, roughSizeOfObject, formatBytes } from "./utils.js";
+import { initMaxMind, lookupGeo, geoCache, roughSizeOfObject, formatBytes, updateBlocklists, checkThreat, getBlocklistSummary } from "./utils.js";
 
 const fastify = Fastify({ logger: true });
 const API_PORT = 3000;
@@ -9,6 +9,27 @@ const HOST = "0.0.0.0";
 
 // Initialize MaxMind databases & helpers (moved to ./utils.js)
 await initMaxMind();
+// Load blocklists from configured sources
+await updateBlocklists();
+// refresh blocklists every 6 hours
+setInterval(() => {
+  updateBlocklists().catch(e => console.error('[blocklist] update failed', e));
+}, 6 * 3600 * 1000); // 6 hours
+
+// Blocklist endpoints
+fastify.get('/api/v1/blocklists', async (req, reply) => {
+  return { summary: getBlocklistSummary() };
+});
+
+fastify.post('/api/v1/blocklists/reload', async (req, reply) => {
+  try {
+    await updateBlocklists();
+    return { ok: true, summary: getBlocklistSummary() };
+  } catch (e) {
+    reply.code(500);
+    return { ok: false, error: e.message };
+  }
+});
 
 // ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
@@ -55,6 +76,9 @@ server.on("message", (msg) => {
           asnCounts: {},
           appCounts: {},
           categoryCounts: {},
+          // threat tracking
+          threatCounts: {},
+          dstIPThreats: {},
           // recent: newest first, bounded to 20 entries
           recent: [],
           total: 0,
@@ -83,6 +107,19 @@ server.on("message", (msg) => {
       summary.appCounts[appKey] = (summary.appCounts[appKey] || 0) + 1;
       summary.categoryCounts[category] = (summary.categoryCounts[category] || 0) + 1;
 
+      // Check blocklists / threats for dstIP
+      try {
+        const threats = checkThreat(dstIP) || [];
+        if (threats.length > 0) {
+          for (const t of threats) {
+            summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
+          }
+          summary.dstIPThreats[dstIP] = threats;
+        }
+      } catch (e) {
+        // ignore threat lookup errors
+      }
+
       // Add to recent (newest first). Keep only latest 20 entries.
       try {
         const recentEntry = {
@@ -94,7 +131,8 @@ server.on("message", (msg) => {
           country: geo.country || null,
           city: geo.city || null,
           asn: geo.asn || null,
-          asnOrg: geo.asnOrg || null
+          asnOrg: geo.asnOrg || null,
+          threats: summary.dstIPThreats[dstIP] || []
         };
         summary.recent.unshift(recentEntry);
         if (summary.recent.length > 20) summary.recent.length = 20;
@@ -197,7 +235,8 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       percent: Number(((count / summary.total) * 100).toFixed(2)),
       ...geo,
       asnCompany: asnInfo?.company || null,
-      asnType: asnInfo?.type || null
+      asnType: asnInfo?.type || null,
+      threats: summary.dstIPThreats[dstIP] || []
     };
   });
 
@@ -215,6 +254,15 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     .sort((a, b) => b[1] - a[1])
     .map(([country, count]) => ({
       country,
+      count,
+      percent: Number(((count / summary.total) * 100).toFixed(2))
+    }));
+
+  // --- Aggregasi per Threat Category (pre-aggregated) ---
+  const topThreats = Object.entries(summary.threatCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => ({
+      category,
       count,
       percent: Number(((count / summary.total) * 100).toFixed(2))
     }));
@@ -266,7 +314,8 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     topDomains,
     topDstIPs,
     topCountries,
-    topASNs
+    topASNs,
+    topThreats
   };
 });
 
