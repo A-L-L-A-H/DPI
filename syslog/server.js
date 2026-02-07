@@ -113,6 +113,12 @@ server.on("message", (msg) => {
 
       const summary = realtimeSummary[srcIP];
       summary.domainCounts[domain] = (summary.domainCounts[domain] || 0) + 1;
+      // Track dstIP counts and mapping for accurate aggregation
+      summary.dstIPCounts[dstIP] = (summary.dstIPCounts[dstIP] || 0) + 1;
+      summary.domainToDstIP[domain] = dstIP;
+      // Increment total and update lastSeen
+      summary.total = (summary.total || 0) + 1;
+      summary.lastSeen = now;
 
       // Pre-aggregate country & ASN
       const geo = lookupGeo(dstIP);
