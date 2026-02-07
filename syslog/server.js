@@ -317,12 +317,30 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     }));
 
   // --- Aggregasi per Threat Category (pre-aggregated) ---
+  // Collect example domains and dst IPs per threat category (max 10 each)
+  const threatExamples = {};
+  // domainThreats: domain -> [cats]
+  for (const [d, cats] of Object.entries(summary.domainThreats || {})) {
+    for (const c of cats) {
+      threatExamples[c] = threatExamples[c] || new Set();
+      if (threatExamples[c].size < 10) threatExamples[c].add(`domain:${d}`);
+    }
+  }
+  // dstIPThreats: ip -> [cats]
+  for (const [ip, cats] of Object.entries(summary.dstIPThreats || {})) {
+    for (const c of cats) {
+      threatExamples[c] = threatExamples[c] || new Set();
+      if (threatExamples[c].size < 10) threatExamples[c].add(`ip:${ip}`);
+    }
+  }
+
   const topThreats = Object.entries(summary.threatCounts || {})
     .sort((a, b) => b[1] - a[1])
     .map(([category, count]) => ({
       category,
       count,
-      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+      examples: (threatExamples[category] ? Array.from(threatExamples[category]).slice(0,10) : [])
     }));
 
   // --- Aggregasi per ASN (pre-aggregated) ---
@@ -354,11 +372,32 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   // --- Aggregasi per Category (pre-aggregated) ---
   const topCategories = Object.entries(summary.categoryCounts)
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => ({
-      category,
-      count,
-      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
-    }));
+    .map(([category, count]) => {
+      // collect up to 10 real samples (domains or dstIPs) for this client
+      const samples = [];
+      // prefer domain samples (if any domain threats exist)
+      for (const [d, cats] of Object.entries(summary.domainThreats || {})) {
+        if (cats.includes(category)) {
+          samples.push(d);
+          if (samples.length >= 10) break;
+        }
+      }
+      // if not enough, add dstIP samples
+      if (samples.length < 10) {
+        for (const [ip, cats] of Object.entries(summary.dstIPThreats || {})) {
+          if (cats.includes(category)) {
+            samples.push(ip);
+            if (samples.length >= 10) break;
+          }
+        }
+      }
+      return {
+        category,
+        count,
+        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+        samples
+      };
+    });
 
   return {
     ip,
@@ -420,13 +459,29 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     moreThan60s: sortedPending.filter(p => p.ageMs >= 60000).length
   };
 
-  // Threats aggregation across realtimeSummary
+  // Threats aggregation across realtimeSummary (with example domains/IPs)
   const threatAgg = {};
+  const threatExamples = {}; // cat -> Set(samples)
   let totalThreatEvents = 0;
   const clientsWithThreats = [];
   for (const [clientIp, s] of Object.entries(realtimeSummary)) {
     const tcounts = s.threatCounts || {};
     const clientTotal = Object.values(tcounts).reduce((a, b) => a + b, 0);
+
+    // collect examples from client level
+    for (const [d, cats] of Object.entries(s.domainThreats || {})) {
+      for (const c of cats) {
+        threatExamples[c] = threatExamples[c] || new Set();
+        if (threatExamples[c].size < 10) threatExamples[c].add(d);
+      }
+    }
+    for (const [ip, cats] of Object.entries(s.dstIPThreats || {})) {
+      for (const c of cats) {
+        threatExamples[c] = threatExamples[c] || new Set();
+        if (threatExamples[c].size < 10) threatExamples[c].add(ip);
+      }
+    }
+
     if (clientTotal > 0) {
       clientsWithThreats.push({ ip: clientIp, total: clientTotal, threats: tcounts });
       totalThreatEvents += clientTotal;
@@ -437,6 +492,16 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   }
   clientsWithThreats.sort((a, b) => b.total - a.total);
   const topClientsByThreat = clientsWithThreats.slice(0, 10);
+
+  // Convert threatAgg to list including examples
+  const aggThreatsList = Object.entries(threatAgg)
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => ({
+      category,
+      count,
+      percent: totalThreatEvents ? Number(((count / totalThreatEvents) * 100).toFixed(2)) : 0,
+      examples: threatExamples[category] ? Array.from(threatExamples[category]).slice(0,10) : []
+    }));
 
   const blockSummary = getBlocklistSummary();
   const domainFeedSummary = getDomainSummary();
@@ -470,11 +535,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     },
     threats: {
       totalEvents: totalThreatEvents,
-      byCategory: Object.entries(threatAgg).map(([category, count]) => ({
-        category,
-        count,
-        percent: totalThreatEvents ? Number(((count / totalThreatEvents) * 100).toFixed(2)) : 0
-      })),
+      byCategory: aggThreatsList,
       clientsWithThreatsCount: clientsWithThreats.length,
       topClients: topClientsByThreat,
       blocklistSummary: blockSummary,
