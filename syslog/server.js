@@ -2,6 +2,7 @@ import dgram from "dgram";
 import Fastify from "fastify";
 import { detectApp, getAsnInfo } from "./fingerprints.js";
 import { initMaxMind, lookupGeo, geoCache, roughSizeOfObject, formatBytes, updateBlocklists, checkThreat, getBlocklistSummary } from "./utils.js";
+import { loadDomainThreats, checkDomain, getDomainSummary } from "./domainThreats.js";
 
 const fastify = Fastify({ logger: true });
 const API_PORT = 3000;
@@ -16,6 +17,12 @@ setInterval(() => {
   updateBlocklists().catch(e => console.error('[blocklist] update failed', e));
 }, 6 * 3600 * 1000); // 6 hours
 
+// Load domain-based threat feeds
+await loadDomainThreats();
+setInterval(() => {
+  loadDomainThreats().catch(e => console.error('[domain] update failed', e));
+}, 6 * 3600 * 1000); // 6 hours
+
 // Blocklist endpoints
 fastify.get('/api/v1/blocklists', async (req, reply) => {
   return { summary: getBlocklistSummary() };
@@ -25,6 +32,21 @@ fastify.post('/api/v1/blocklists/reload', async (req, reply) => {
   try {
     await updateBlocklists();
     return { ok: true, summary: getBlocklistSummary() };
+  } catch (e) {
+    reply.code(500);
+    return { ok: false, error: e.message };
+  }
+});
+
+// Domain threat endpoints
+fastify.get('/api/v1/domain-threats', async (req, reply) => {
+  return { summary: getDomainSummary() };
+});
+
+fastify.post('/api/v1/domain-threats/reload', async (req, reply) => {
+  try {
+    await loadDomainThreats();
+    return { ok: true, summary: getDomainSummary() };
   } catch (e) {
     reply.code(500);
     return { ok: false, error: e.message };
@@ -79,20 +101,18 @@ server.on("message", (msg) => {
           // threat tracking
           threatCounts: {},
           dstIPThreats: {},
+          domainThreats: {},
+          domainThreatCounts: {},
           // recent: newest first, bounded to 20 entries
           recent: [],
           total: 0,
           firstSeen: now,
           lastSeen: now
         };
-      }
+      } // ensure realtimeSummary[srcIP] initialized
 
       const summary = realtimeSummary[srcIP];
       summary.domainCounts[domain] = (summary.domainCounts[domain] || 0) + 1;
-      summary.dstIPCounts[dstIP] = (summary.dstIPCounts[dstIP] || 0) + 1;
-      summary.domainToDstIP[domain] = dstIP; // keep latest resolved IP
-      summary.total += 1;
-      summary.lastSeen = now;
 
       // Pre-aggregate country & ASN
       const geo = lookupGeo(dstIP);
@@ -120,6 +140,21 @@ server.on("message", (msg) => {
         // ignore threat lookup errors
       }
 
+      // Check domain-based threat feeds as complement
+      try {
+        const dthreats = checkDomain(domain) || [];
+        if (dthreats.length > 0) {
+          for (const t of dthreats) {
+            summary.domainThreatCounts[t] = (summary.domainThreatCounts[t] || 0) + 1;
+            // also include in global threatCounts for combined agg
+            summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
+          }
+          summary.domainThreats[domain] = dthreats;
+        }
+      } catch (e) {
+        // ignore domain threat lookup errors
+      }
+
       // Add to recent (newest first). Keep only latest 20 entries.
       try {
         const recentEntry = {
@@ -132,7 +167,7 @@ server.on("message", (msg) => {
           city: geo.city || null,
           asn: geo.asn || null,
           asnOrg: geo.asnOrg || null,
-          threats: summary.dstIPThreats[dstIP] || []
+          threats: Array.from(new Set([...(summary.dstIPThreats[dstIP] || []), ...(summary.domainThreats[domain] || [])]))
         };
         summary.recent.unshift(recentEntry);
         if (summary.recent.length > 20) summary.recent.length = 20;
@@ -205,7 +240,8 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       category,
       ...geo,
       asnCompany: asnInfo?.company || null,
-      asnType: asnInfo?.type || null
+      asnType: asnInfo?.type || null,
+      domainThreats: summary.domainThreats[domain] || []
     };
   });
 
@@ -381,6 +417,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   const topClientsByThreat = clientsWithThreats.slice(0, 10);
 
   const blockSummary = getBlocklistSummary();
+  const domainFeedSummary = getDomainSummary();
 
   return {
     uptime: {
@@ -418,7 +455,8 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       })),
       clientsWithThreatsCount: clientsWithThreats.length,
       topClients: topClientsByThreat,
-      blocklistSummary: blockSummary
+      blocklistSummary: blockSummary,
+      domainFeedSummary: domainFeedSummary
     },
     estimatedDataSize: {
       realtimeSummary: { bytes: summarySize, formatted: formatBytes(summarySize) },
