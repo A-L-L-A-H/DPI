@@ -362,6 +362,26 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     moreThan60s: sortedPending.filter(p => p.ageMs >= 60000).length
   };
 
+  // Threats aggregation across realtimeSummary
+  const threatAgg = {};
+  let totalThreatEvents = 0;
+  const clientsWithThreats = [];
+  for (const [clientIp, s] of Object.entries(realtimeSummary)) {
+    const tcounts = s.threatCounts || {};
+    const clientTotal = Object.values(tcounts).reduce((a, b) => a + b, 0);
+    if (clientTotal > 0) {
+      clientsWithThreats.push({ ip: clientIp, total: clientTotal, threats: tcounts });
+      totalThreatEvents += clientTotal;
+      for (const [cat, cnt] of Object.entries(tcounts)) {
+        threatAgg[cat] = (threatAgg[cat] || 0) + cnt;
+      }
+    }
+  }
+  clientsWithThreats.sort((a, b) => b.total - a.total);
+  const topClientsByThreat = clientsWithThreats.slice(0, 10);
+
+  const blockSummary = getBlocklistSummary();
+
   return {
     uptime: {
       seconds: Math.floor(process.uptime()),
@@ -388,6 +408,17 @@ fastify.get("/api/v1/stats", async (request, reply) => {
         domain: p.domain,
         ageSec: Math.floor(p.ageMs / 1000)
       }))
+    },
+    threats: {
+      totalEvents: totalThreatEvents,
+      byCategory: Object.entries(threatAgg).map(([category, count]) => ({
+        category,
+        count,
+        percent: totalThreatEvents ? Number(((count / totalThreatEvents) * 100).toFixed(2)) : 0
+      })),
+      clientsWithThreatsCount: clientsWithThreats.length,
+      topClients: topClientsByThreat,
+      blocklistSummary: blockSummary
     },
     estimatedDataSize: {
       realtimeSummary: { bytes: summarySize, formatted: formatBytes(summarySize) },
