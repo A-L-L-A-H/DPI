@@ -85,6 +85,8 @@ server.on("message", (msg) => {
           asnCounts: {},
           appCounts: {},
           categoryCounts: {},
+          // recent: newest first, bounded to 20 entries
+          recent: [],
           total: 0,
           firstSeen: now,
           lastSeen: now
@@ -110,6 +112,25 @@ server.on("message", (msg) => {
       const appKey = app || "Unknown";
       summary.appCounts[appKey] = (summary.appCounts[appKey] || 0) + 1;
       summary.categoryCounts[category] = (summary.categoryCounts[category] || 0) + 1;
+
+      // Add to recent (newest first). Keep only latest 20 entries.
+      try {
+        const recentEntry = {
+          time: new Date().toISOString(),
+          domain,
+          dstIP,
+          app: app || null,
+          category: category || null,
+          country: geo.country || null,
+          city: geo.city || null,
+          asn: geo.asn || null,
+          asnOrg: geo.asnOrg || null
+        };
+        summary.recent.unshift(recentEntry);
+        if (summary.recent.length > 20) summary.recent.length = 20;
+      } catch (e) {
+        // ignore errors when manipulating recent
+      }
 
       // optional: log ke console
       console.log({
@@ -268,6 +289,8 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     totalQueries: summary.total,
     firstSeen: summary.firstSeen,
     lastSeen: summary.lastSeen,
+    // recent: newest first (up to 20)
+    recent: summary.recent,
     topApps,
     topCategories,
     topDomains,

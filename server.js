@@ -1,6 +1,7 @@
 import dgram from "dgram";
 import Fastify from "fastify";
 import { Reader } from "@maxmind/geoip2-node";
+import { detectApp, getAsnInfo } from "./fingerprints.js";
 
 const fastify = Fastify({ logger: true });
 const API_PORT = 3000;
@@ -47,7 +48,7 @@ const pendingQueries = {};
 
 // Realtime summary per srcIP
 const realtimeSummary = {
-  // srcIP -> { domainCounts, dstIPCounts, domainToDstIP, countryCounts, asnCounts, total, firstSeen, lastSeen }
+  // srcIP -> { domainCounts, dstIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, total, firstSeen, lastSeen }
 };
 
 server.on("message", (msg) => {
@@ -82,6 +83,8 @@ server.on("message", (msg) => {
           domainToDstIP: {},
           countryCounts: {},
           asnCounts: {},
+          appCounts: {},
+          categoryCounts: {},
           total: 0,
           firstSeen: now,
           lastSeen: now
@@ -101,6 +104,12 @@ server.on("message", (msg) => {
       summary.countryCounts[country] = (summary.countryCounts[country] || 0) + 1;
       const asnKey = geo.asn ? `${geo.asn}|${geo.asnOrg || "Unknown"}` : "Unknown|Unknown";
       summary.asnCounts[asnKey] = (summary.asnCounts[asnKey] || 0) + 1;
+
+      // Pre-aggregate app & category
+      const { app, category } = detectApp(domain);
+      const appKey = app || "Unknown";
+      summary.appCounts[appKey] = (summary.appCounts[appKey] || 0) + 1;
+      summary.categoryCounts[category] = (summary.categoryCounts[category] || 0) + 1;
 
       // optional: log ke console
       console.log({
@@ -157,11 +166,17 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   let topDomains = top10Domains.map(([domain, count]) => {
     const dstIP = summary.domainToDstIP[domain];
     const geo = dstIP ? lookupGeo(dstIP) : { country: null, city: null, asn: null, asnOrg: null };
+    const { app, category } = detectApp(domain);
+    const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
     return {
       domain,
       count,
       percent: Number(((count / summary.total) * 100).toFixed(2)),
-      ...geo
+      app,
+      category,
+      ...geo,
+      asnCompany: asnInfo?.company || null,
+      asnType: asnInfo?.type || null
     };
   });
 
@@ -170,7 +185,8 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       domain: "others",
       count: othersDomainCount,
       percent: Number(((othersDomainCount / summary.total) * 100).toFixed(2)),
-      country: null, city: null, asn: null, asnOrg: null
+      app: null, category: "Other",
+      country: null, city: null, asn: null, asnOrg: null, asnCompany: null, asnType: null
     });
   }
 
@@ -183,11 +199,14 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
 
   let topDstIPs = top10DstIPs.map(([dstIP, count]) => {
     const geo = lookupGeo(dstIP);
+    const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
     return {
       dstIP,
       count,
       percent: Number(((count / summary.total) * 100).toFixed(2)),
-      ...geo
+      ...geo,
+      asnCompany: asnInfo?.company || null,
+      asnType: asnInfo?.type || null
     };
   });
 
@@ -196,7 +215,7 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       dstIP: "others",
       count: othersDstCount,
       percent: Number(((othersDstCount / summary.total) * 100).toFixed(2)),
-      country: null, city: null, asn: null, asnOrg: null
+      country: null, city: null, asn: null, asnOrg: null, asnCompany: null, asnType: null
     });
   }
 
@@ -214,19 +233,43 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     .sort((a, b) => b[1] - a[1])
     .map(([key, count]) => {
       const [asn, asnOrg] = key.split("|");
+      const asnNum = asn === "Unknown" ? null : Number(asn);
+      const asnInfo = asnNum ? getAsnInfo(asnNum) : null;
       return {
-        asn: asn === "Unknown" ? null : Number(asn),
+        asn: asnNum,
         asnOrg: asnOrg === "Unknown" ? null : asnOrg,
+        asnCompany: asnInfo?.company || null,
+        asnType: asnInfo?.type || null,
         count,
         percent: Number(((count / summary.total) * 100).toFixed(2))
       };
     });
+
+  // --- Aggregasi per App (pre-aggregated) ---
+  const topApps = Object.entries(summary.appCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([app, count]) => ({
+      app: app === "Unknown" ? null : app,
+      count,
+      percent: Number(((count / summary.total) * 100).toFixed(2))
+    }));
+
+  // --- Aggregasi per Category (pre-aggregated) ---
+  const topCategories = Object.entries(summary.categoryCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => ({
+      category,
+      count,
+      percent: Number(((count / summary.total) * 100).toFixed(2))
+    }));
 
   return {
     ip,
     totalQueries: summary.total,
     firstSeen: summary.firstSeen,
     lastSeen: summary.lastSeen,
+    topApps,
+    topCategories,
     topDomains,
     topDstIPs,
     topCountries,
