@@ -19,12 +19,27 @@ export async function initMaxMind() {
 
 export function lookupGeo(ip) {
   if (geoCache.has(ip)) return geoCache.get(ip);
-  const geo = { country: null, city: null, asn: null, asnOrg: null };
+  const geo = { country: null, city: null, lat: null, lng: null, timezone: null, continent: null, countryCode: null, asn: null, asnOrg: null };
   try {
-    if (countryReader) geo.country = countryReader.country(ip).country?.names?.en ?? null;
+    if (countryReader) {
+      const cResult = countryReader.country(ip);
+      geo.country = cResult.country?.names?.en ?? null;
+      geo.countryCode = cResult.country?.isoCode ?? null;
+      geo.continent = cResult.continent?.names?.en ?? null;
+    }
   } catch {}
   try {
-    if (cityReader) geo.city = cityReader.city(ip).city?.names?.en ?? null;
+    if (cityReader) {
+      const cityResult = cityReader.city(ip);
+      geo.city = cityResult.city?.names?.en ?? null;
+      geo.lat = cityResult.location?.latitude ?? null;
+      geo.lng = cityResult.location?.longitude ?? null;
+      geo.timezone = cityResult.location?.timeZone ?? null;
+      // fallback country/continent from city if not set
+      if (!geo.country) geo.country = cityResult.country?.names?.en ?? null;
+      if (!geo.countryCode) geo.countryCode = cityResult.country?.isoCode ?? null;
+      if (!geo.continent) geo.continent = cityResult.continent?.names?.en ?? null;
+    }
   } catch {}
   try {
     if (asnReader) {
