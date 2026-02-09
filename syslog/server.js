@@ -182,12 +182,12 @@ server.on("message", (msg) => {
       }
 
       // optional: log ke console
-      console.log({
-        time: new Date().toISOString(),
-        srcIP,
-        domain,
-        dstIP
-      });
+      // console.log({
+      //   time: new Date().toISOString(),
+      //   srcIP,
+      //   domain,
+      //   dstIP
+      // });
 
       // Hapus pending
       delete pendingQueries[id];
