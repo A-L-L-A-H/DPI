@@ -1114,6 +1114,11 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
     }));
 
+  // ── Geo map, continents, countryCode from this sender's dstIPs ──
+  const senderGeoMapPoints = {};
+  const senderContinents = {};
+  const senderCountryCodeMap = {};
+
   for (const [dstIP, cnt] of Object.entries(s.dstIPCounts || {})) {
     const g = lookupGeo(dstIP);
     if (g.lat != null && g.lng != null) {
