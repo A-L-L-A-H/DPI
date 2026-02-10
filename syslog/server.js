@@ -97,6 +97,12 @@ const realtimeSummary = {
   // senderIP -> { domainCounts, dstIPCounts, srcIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, total, firstSeen, lastSeen }
 };
 
+// Realtime summary per DNS query source IP (keyed by srcIP from syslog message)
+// Used by /api/v1/analyze/:ip endpoint
+const srcIPSummary = {
+  // srcIP -> { domainCounts, dstIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, threatCounts, dstIPThreats, domainThreats, domainThreatCounts, recent, total, firstSeen, lastSeen, senders: Set }
+};
+
 // ====== Time-series & global counters for dashboard ======
 // Per-minute query counts (rolling 60 minutes)
 const queryTimeSeries = {
@@ -339,61 +345,111 @@ server.on("message", (msg, rinfo) => {
       tickCategoryTimeSeries(category, sender);
 
       // Check blocklists / threats for dstIP
+      let ipThreats = [];
       try {
-        const threats = checkThreat(dstIP) || [];
-        if (threats.length > 0) {
-          for (const t of threats) {
+        ipThreats = checkThreat(dstIP) || [];
+        if (ipThreats.length > 0) {
+          for (const t of ipThreats) {
             summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
-          summary.dstIPThreats[dstIP] = threats;
-          totalThreatsAllTime += threats.length;
-          tickThreatTimeSeries(threats);
+          summary.dstIPThreats[dstIP] = ipThreats;
+          totalThreatsAllTime += ipThreats.length;
+          tickThreatTimeSeries(ipThreats);
         }
       } catch (e) {
         // ignore threat lookup errors
       }
 
       // Check domain-based threat feeds as complement
+      let domThreats = [];
       try {
-        const dthreats = checkDomain(domain) || [];
-        if (dthreats.length > 0) {
-          for (const t of dthreats) {
+        domThreats = checkDomain(domain) || [];
+        if (domThreats.length > 0) {
+          for (const t of domThreats) {
             summary.domainThreatCounts[t] = (summary.domainThreatCounts[t] || 0) + 1;
             // also include in global threatCounts for combined agg
             summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
-          summary.domainThreats[domain] = dthreats;
-          totalThreatsAllTime += dthreats.length;
-          tickThreatTimeSeries(dthreats);
+          summary.domainThreats[domain] = domThreats;
+          totalThreatsAllTime += domThreats.length;
+          tickThreatTimeSeries(domThreats);
         }
       } catch (e) {
         // ignore domain threat lookup errors
       }
 
       // Add to recent (newest first). Keep only latest 20 entries.
+      const recentEntry = {
+        time: new Date().toISOString(),
+        srcIP,  // DNS query source (client that made the query)
+        domain,
+        dstIP,
+        app: app || null,
+        category: category || null,
+        country: geo.country || null,
+        countryCode: geo.countryCode || null,
+        continent: geo.continent || null,
+        city: geo.city || null,
+        lat: geo.lat || null,
+        lng: geo.lng || null,
+        asn: geo.asn || null,
+        asnOrg: geo.asnOrg || null,
+        threats: Array.from(new Set([...ipThreats, ...domThreats]))
+      };
       try {
-        const recentEntry = {
-          time: new Date().toISOString(),
-          srcIP,  // DNS query source (client that made the query)
-          domain,
-          dstIP,
-          app: app || null,
-          category: category || null,
-          country: geo.country || null,
-          countryCode: geo.countryCode || null,
-          continent: geo.continent || null,
-          city: geo.city || null,
-          lat: geo.lat || null,
-          lng: geo.lng || null,
-          asn: geo.asn || null,
-          asnOrg: geo.asnOrg || null,
-          threats: Array.from(new Set([...(summary.dstIPThreats[dstIP] || []), ...(summary.domainThreats[domain] || [])]))
-        };
         summary.recent.unshift(recentEntry);
         if (summary.recent.length > 20) summary.recent.length = 20;
       } catch (e) {
         // ignore errors when manipulating recent
       }
+
+      // ====== Populate per-srcIP summary (for /api/v1/analyze/:ip) ======
+      if (!srcIPSummary[srcIP]) {
+        srcIPSummary[srcIP] = {
+          domainCounts: {},
+          dstIPCounts: {},
+          domainToDstIP: {},
+          countryCounts: {},
+          asnCounts: {},
+          appCounts: {},
+          categoryCounts: {},
+          threatCounts: {},
+          dstIPThreats: {},
+          domainThreats: {},
+          domainThreatCounts: {},
+          recent: [],
+          total: 0,
+          firstSeen: now,
+          lastSeen: now,
+          senders: new Set()
+        };
+      }
+      const src = srcIPSummary[srcIP];
+      src.domainCounts[domain] = (src.domainCounts[domain] || 0) + 1;
+      src.dstIPCounts[dstIP] = (src.dstIPCounts[dstIP] || 0) + 1;
+      src.domainToDstIP[domain] = dstIP;
+      src.countryCounts[country] = (src.countryCounts[country] || 0) + 1;
+      src.asnCounts[asnKey] = (src.asnCounts[asnKey] || 0) + 1;
+      src.appCounts[appKey] = (src.appCounts[appKey] || 0) + 1;
+      src.categoryCounts[category] = (src.categoryCounts[category] || 0) + 1;
+      src.total += 1;
+      src.lastSeen = now;
+      src.senders.add(sender);
+      // threats per srcIP
+      if (ipThreats.length > 0) {
+        for (const t of ipThreats) src.threatCounts[t] = (src.threatCounts[t] || 0) + 1;
+        src.dstIPThreats[dstIP] = ipThreats;
+      }
+      if (domThreats.length > 0) {
+        for (const t of domThreats) {
+          src.domainThreatCounts[t] = (src.domainThreatCounts[t] || 0) + 1;
+          src.threatCounts[t] = (src.threatCounts[t] || 0) + 1;
+        }
+        src.domainThreats[domain] = domThreats;
+      }
+      // recent per srcIP (keep 50)
+      src.recent.unshift(recentEntry);
+      if (src.recent.length > 50) src.recent.length = 50;
 
       // optional: log ke console
       // console.log({
@@ -434,27 +490,14 @@ setInterval(() => {
 // Realtime analysis per IP
 fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   const ip = request.params.ip;
-  const summary = realtimeSummary[ip];
+  // Use srcIPSummary (keyed by DNS query source IP)
+  const summary = srcIPSummary[ip];
 
   if (!summary) {
     return { ip, message: "No data yet" };
   }
 
-  // Recompute totals and counts if older data lacked them (retro-compat)
-  // total: prefer stored value, else sum domainCounts
-  const total = (summary.total && summary.total > 0) ? summary.total : Object.values(summary.domainCounts || {}).reduce((s, c) => s + c, 0);
-  summary.total = total;
-  // If dstIPCounts missing (older records), rebuild from recent entries
-  if (Object.keys(summary.dstIPCounts || {}).length === 0 && Array.isArray(summary.recent)) {
-    for (const r of summary.recent) {
-      if (r.dstIP) {
-        summary.dstIPCounts[r.dstIP] = (summary.dstIPCounts[r.dstIP] || 0) + 1;
-      }
-      if (r.domain && r.dstIP) {
-        summary.domainToDstIP[r.domain] = summary.domainToDstIP[r.domain] || r.dstIP;
-      }
-    }
-  }
+  const total = summary.total || 0;
 
   // --- Top Domains (with geo from actual dstIP, not dns.lookup) ---
   const allDomains = Object.entries(summary.domainCounts)
@@ -618,7 +661,9 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     totalQueries: summary.total,
     firstSeen: summary.firstSeen,
     lastSeen: summary.lastSeen,
-    // recent: newest first (up to 20)
+    // Which syslog senders reported this srcIP
+    senders: Array.from(summary.senders || []),
+    // recent: newest first (up to 50)
     recent: summary.recent,
     topApps,
     topCategories,
