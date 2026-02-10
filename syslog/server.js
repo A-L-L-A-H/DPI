@@ -294,6 +294,8 @@ server.on("message", (msg, rinfo) => {
           dstIPThreats: {},
           domainThreats: {},
           domainThreatCounts: {},
+          // Per-srcIP threat tracking (which client triggered which threats)
+          srcIPThreats: {},  // srcIP -> { total, threatCounts: {cat->n}, domains: Set, ips: Set }
           // recent: newest first, bounded to 20 entries
           recent: [],
           total: 0,
@@ -376,6 +378,21 @@ server.on("message", (msg, rinfo) => {
         }
       } catch (e) {
         // ignore domain threat lookup errors
+      }
+
+      // Track threats per srcIP (client-level threat tracking)
+      const allThreats = [...ipThreats, ...domThreats];
+      if (allThreats.length > 0) {
+        if (!summary.srcIPThreats[srcIP]) {
+          summary.srcIPThreats[srcIP] = { total: 0, threatCounts: {}, domains: new Set(), ips: new Set() };
+        }
+        const st = summary.srcIPThreats[srcIP];
+        st.total += allThreats.length;
+        for (const t of allThreats) {
+          st.threatCounts[t] = (st.threatCounts[t] || 0) + 1;
+        }
+        if (domThreats.length > 0) st.domains.add(domain);
+        if (ipThreats.length > 0) st.ips.add(dstIP);
       }
 
       // Add to recent (newest first). Keep only latest 20 entries.
@@ -1142,6 +1159,27 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     .filter(r => r.threats && r.threats.length > 0)
     .slice(0, 20);
 
+  // ── Clients (srcIP) with threats — aggregated from srcIPSummary ──
+  const clientsWithThreats = [];
+  for (const [srcIP, src] of Object.entries(srcIPSummary)) {
+    const srcThreatTotal = Object.values(src.threatCounts || {}).reduce((a, b) => a + b, 0);
+    if (srcThreatTotal > 0) {
+      const sortedCats = Object.entries(src.threatCounts).sort((a, b) => b[1] - a[1]);
+      clientsWithThreats.push({
+        srcIP,
+        total: srcThreatTotal,
+        totalQueries: src.total,
+        threatRate: src.total ? Number(((srcThreatTotal / src.total) * 100).toFixed(4)) : 0,
+        senders: Array.from(src.senders || []),
+        threatBreakdown: sortedCats.slice(0, 5).map(([category, count]) => ({ category, count })),
+        threatenedDomains: Object.keys(src.domainThreats || {}).slice(0, 10),
+        threatenedIPs: Object.keys(src.dstIPThreats || {}).slice(0, 10),
+        lastSeen: src.lastSeen
+      });
+    }
+  }
+  clientsWithThreats.sort((a, b) => b.total - a.total);
+
   // ── Active vs Inactive senders ──
   const activeSenders = senderDetails.filter(c => c.isActive).length;
   const inactiveSenders = senderDetails.length - activeSenders;
@@ -1173,6 +1211,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       totalThreats: totalThreatEvents,
       totalThreatsAllTime,
       sendersWithThreats: sendersWithThreats.length,
+      clientsWithThreats: clientsWithThreats.length,
       threatRate: totalQueries ? Number(((totalThreatEvents / totalQueries) * 100).toFixed(4)) : 0,
       avgQueriesPerSender: clientCount > 0 ? Number((totalQueries / clientCount).toFixed(0)) : 0
     },
@@ -1254,6 +1293,8 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       byCategory: aggThreatsList,
       sendersWithThreatsCount: sendersWithThreats.length,
       topSenders: sendersWithThreats.slice(0, 10),
+      clientsWithThreatsCount: clientsWithThreats.length,
+      topClients: clientsWithThreats.slice(0, 20),
       blocklistSummary: blockSummary,
       domainFeedSummary: domainFeedSummary
     },
@@ -1547,6 +1588,23 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       examples: threatExamples[category] ? Array.from(threatExamples[category]).slice(0, 10) : []
     }));
 
+  // ── Clients (srcIP) with threats via this sender ──
+  const senderClientsWithThreats = [];
+  for (const [srcIP, st] of Object.entries(s.srcIPThreats || {})) {
+    const sortedCats = Object.entries(st.threatCounts || {}).sort((a, b) => b[1] - a[1]);
+    senderClientsWithThreats.push({
+      srcIP,
+      total: st.total,
+      totalQueries: s.srcIPCounts?.[srcIP] || 0,
+      threatRate: (s.srcIPCounts?.[srcIP] || 0) > 0
+        ? Number(((st.total / s.srcIPCounts[srcIP]) * 100).toFixed(4)) : 0,
+      threatBreakdown: sortedCats.slice(0, 5).map(([category, count]) => ({ category, count })),
+      threatenedDomains: st.domains ? Array.from(st.domains).slice(0, 10) : [],
+      threatenedIPs: st.ips ? Array.from(st.ips).slice(0, 10) : []
+    });
+  }
+  senderClientsWithThreats.sort((a, b) => b.total - a.total);
+
   // Recent threats
   const recentThreats = (s.recent || [])
     .filter(r => r.threats && r.threats.length > 0)
@@ -1637,6 +1695,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       totalThreats: senderThreatTotal,
       totalThreatsAllTime: senderThreatTotal, // for single sender, same
       sendersWithThreats: senderThreatTotal > 0 ? 1 : 0,
+      clientsWithThreats: senderClientsWithThreats.length,
       threatRate: total ? Number(((senderThreatTotal / total) * 100).toFixed(4)) : 0,
       avgQueriesPerSender: total             // 1 sender, so avg = total
     },
@@ -1716,6 +1775,8 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       byCategory: threatsByCategory,
       sendersWithThreatsCount: senderThreatTotal > 0 ? 1 : 0,
       topSenders: senderThreatTotal > 0 ? [{ senderIP, total: senderThreatTotal, threats: s.threatCounts || {} }] : [],
+      clientsWithThreatsCount: senderClientsWithThreats.length,
+      topClients: senderClientsWithThreats.slice(0, 20),
       blocklistSummary: blockSummary,
       domainFeedSummary: domainFeedSummary
     },
