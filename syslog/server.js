@@ -1039,6 +1039,305 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   };
 });
 
+// ====== Per-client stats endpoint (same structure as global) ======
+fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
+  const srcIP = request.params.srcIP;
+  const s = realtimeSummary[srcIP];
+
+  if (!s) {
+    return { srcIP, message: "No data yet for this client" };
+  }
+
+  const uptimeSeconds = Math.floor(process.uptime());
+  const now = Date.now();
+  const fiveMinAgo = now - 5 * 60 * 1000;
+  const total = s.total || 0;
+
+  // ── Client query rate ──
+  const cBuckets = (queryTimeSeries.clientPerMinute[srcIP] || []).filter(e => new Date(e.ts).getTime() > fiveMinAgo);
+  const cRecentCount = cBuckets.reduce((sum, e) => sum + e.count, 0);
+  const cRealtimeQpm = cBuckets.length > 0 ? Number((cRecentCount / Math.min(cBuckets.length, 5)).toFixed(2)) : 0;
+  const cAvgQps = uptimeSeconds > 0 ? Number((total / uptimeSeconds).toFixed(2)) : 0;
+  const cAvgQpm = uptimeSeconds > 0 ? Number((total / (uptimeSeconds / 60)).toFixed(2)) : 0;
+
+  // Client per-minute time-series
+  const clientMinuteSeries = (queryTimeSeries.clientPerMinute[srcIP] || []).slice(-60);
+  // Peak QPM for this client
+  const cPeakQpm = clientMinuteSeries.length > 0 ? Math.max(...clientMinuteSeries.map(e => e.count)) : 0;
+
+  // ── Geo map, continents, countryCode from this client's dstIPs ──
+  const clientGeoMapPoints = {};
+  const clientContinents = {};
+  const clientCountryCodeMap = {};
+
+  for (const [dstIP, cnt] of Object.entries(s.dstIPCounts || {})) {
+    const g = lookupGeo(dstIP);
+    if (g.lat != null && g.lng != null) {
+      const gKey = `${g.lat},${g.lng}`;
+      if (!clientGeoMapPoints[gKey]) {
+        clientGeoMapPoints[gKey] = { lat: g.lat, lng: g.lng, country: g.country, countryCode: g.countryCode || null, city: g.city, count: 0, domains: new Set(), ips: new Set() };
+      }
+      clientGeoMapPoints[gKey].count += cnt;
+      clientGeoMapPoints[gKey].ips.add(dstIP);
+    }
+    if (g.continent) clientContinents[g.continent] = (clientContinents[g.continent] || 0) + cnt;
+    if (g.country && g.countryCode) clientCountryCodeMap[g.country] = g.countryCode;
+  }
+  // Enrich geo map with domain info from domainToDstIP
+  for (const [domain, dstIP] of Object.entries(s.domainToDstIP || {})) {
+    const g = lookupGeo(dstIP);
+    if (g.lat != null && g.lng != null) {
+      const gKey = `${g.lat},${g.lng}`;
+      if (clientGeoMapPoints[gKey]) clientGeoMapPoints[gKey].domains.add(domain);
+    }
+  }
+
+  const geoMapData = Object.values(clientGeoMapPoints)
+    .map(p => ({
+      lat: p.lat, lng: p.lng,
+      country: p.country, countryCode: p.countryCode, city: p.city,
+      count: p.count,
+      domains: Array.from(p.domains).slice(0, 5),
+      ips: Array.from(p.ips).slice(0, 5)
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 200);
+
+  // ── Category → App breakdown for this client ──
+  const clientCategoryAppMap = {};
+  for (const [d, cnt] of Object.entries(s.domainCounts || {})) {
+    const { app: dApp, category: dCat } = detectApp(d);
+    if (!clientCategoryAppMap[dCat]) clientCategoryAppMap[dCat] = {};
+    const appName = dApp || "Unknown";
+    clientCategoryAppMap[dCat][appName] = (clientCategoryAppMap[dCat][appName] || 0) + cnt;
+  }
+
+  const categoryAppBreakdown = Object.entries(clientCategoryAppMap)
+    .sort((a, b) => {
+      const aT = Object.values(a[1]).reduce((x, c) => x + c, 0);
+      const bT = Object.values(b[1]).reduce((x, c) => x + c, 0);
+      return bT - aT;
+    })
+    .map(([category, apps]) => {
+      const catTotal = Object.values(apps).reduce((x, c) => x + c, 0);
+      return {
+        category, total: catTotal,
+        percent: total ? Number(((catTotal / total) * 100).toFixed(2)) : 0,
+        apps: Object.entries(apps)
+          .filter(([a]) => a !== "Unknown")
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10)
+          .map(([app, count]) => ({ app, count, percent: catTotal ? Number(((count / catTotal) * 100).toFixed(2)) : 0 }))
+      };
+    });
+
+  // ── Top Domains ──
+  const topDomains = Object.entries(s.domainCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([domain, count]) => {
+      const dstIP = s.domainToDstIP[domain];
+      const geo = dstIP ? lookupGeo(dstIP) : {};
+      const { app, category } = detectApp(domain);
+      const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
+      return {
+        domain, count,
+        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+        app, category,
+        ...geo,
+        asnCompany: asnInfo?.company || null,
+        asnType: asnInfo?.type || null,
+        domainThreats: s.domainThreats?.[domain] || []
+      };
+    });
+
+  // ── Top Destination IPs ──
+  const topDstIPs = Object.entries(s.dstIPCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([dstIP, count]) => {
+      const geo = lookupGeo(dstIP);
+      const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
+      return {
+        dstIP, count,
+        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+        ...geo,
+        asnCompany: asnInfo?.company || null,
+        asnType: asnInfo?.type || null,
+        threats: s.dstIPThreats?.[dstIP] || []
+      };
+    });
+
+  // ── Top Countries ──
+  const topCountries = Object.entries(s.countryCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([country, count]) => ({
+      country, count,
+      countryCode: clientCountryCodeMap[country] || null,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+    }));
+
+  // ── Top Continents ──
+  const topContinents = Object.entries(clientContinents)
+    .sort((a, b) => b[1] - a[1])
+    .map(([continent, count]) => ({
+      continent, count,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+    }));
+
+  // ── Top ASNs ──
+  const topASNs = Object.entries(s.asnCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([key, count]) => {
+      const [asn, asnOrg] = key.split("|");
+      const asnNum = asn === "Unknown" ? null : Number(asn);
+      const asnInfo = asnNum ? getAsnInfo(asnNum) : null;
+      return {
+        asn: asnNum,
+        asnOrg: asnOrg === "Unknown" ? null : asnOrg,
+        asnCompany: asnInfo?.company || null,
+        asnType: asnInfo?.type || null,
+        count,
+        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+      };
+    });
+
+  // ── Top Apps ──
+  const topApps = Object.entries(s.appCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([app, count]) => ({
+      app: app === "Unknown" ? null : app, count,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+    }));
+
+  // ── Top Categories ──
+  const topCategories = Object.entries(s.categoryCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => ({
+      category, count,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+    }));
+
+  // ── Threats ──
+  const clientThreatTotal = Object.values(s.threatCounts || {}).reduce((a, b) => a + b, 0);
+  const threatExamples = {};
+  for (const [d, cats] of Object.entries(s.domainThreats || {})) {
+    for (const c of cats) {
+      threatExamples[c] = threatExamples[c] || new Set();
+      if (threatExamples[c].size < 10) threatExamples[c].add(`domain:${d}`);
+    }
+  }
+  for (const [ip, cats] of Object.entries(s.dstIPThreats || {})) {
+    for (const c of cats) {
+      threatExamples[c] = threatExamples[c] || new Set();
+      if (threatExamples[c].size < 10) threatExamples[c].add(`ip:${ip}`);
+    }
+  }
+  const threatsByCategory = Object.entries(s.threatCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => ({
+      category, count,
+      percent: clientThreatTotal ? Number(((count / clientThreatTotal) * 100).toFixed(2)) : 0,
+      examples: threatExamples[category] ? Array.from(threatExamples[category]).slice(0, 10) : []
+    }));
+
+  // Recent threats
+  const recentThreats = (s.recent || [])
+    .filter(r => r.threats && r.threats.length > 0)
+    .slice(0, 20);
+
+  // ── Category sparklines for this client's categories ──
+  // We use global categoryTimeSeries but could also approximate from recent
+  const clientCatSparklines = {};
+  for (const cat of Object.keys(s.categoryCounts || {})) {
+    if (categoryTimeSeries[cat]) {
+      clientCatSparklines[cat] = categoryTimeSeries[cat].slice(-30);
+    }
+  }
+
+  // ── Diversity ──
+  const uniqueDomains = Object.keys(s.domainCounts || {}).length;
+  const uniqueDstIPs = Object.keys(s.dstIPCounts || {}).length;
+  const uniqueCountries = Object.keys(s.countryCounts || {}).length;
+  const uniqueASNs = Object.keys(s.asnCounts || {}).length;
+  const uniqueApps = Object.keys(s.appCounts || {}).filter(a => a !== "Unknown").length;
+  const uniqueCategories = Object.keys(s.categoryCounts || {}).length;
+
+  return {
+    srcIP,
+
+    // ── Overview / KPI ──
+    overview: {
+      srcIP,
+      firstSeen: s.firstSeen,
+      lastSeen: s.lastSeen,
+      totalQueries: total,
+      totalThreats: clientThreatTotal,
+      threatRate: total ? Number(((clientThreatTotal / total) * 100).toFixed(4)) : 0,
+      isActive: cRealtimeQpm > 0
+    },
+
+    // ── Query rate ──
+    queryRate: {
+      averageQps: cAvgQps,
+      averageQpm: cAvgQpm,
+      realtimeQpm: cRealtimeQpm,
+      last5MinQueries: cRecentCount,
+      peakQpm: cPeakQpm
+    },
+
+    // ── Time-series (this client only) ──
+    timeSeries: {
+      queries: {
+        perMinute: clientMinuteSeries
+      }
+    },
+
+    // ── Category sparklines ──
+    categorySparklines: clientCatSparklines,
+
+    // ── Diversity ──
+    diversity: {
+      uniqueDomains,
+      uniqueDstIPs,
+      uniqueCountries,
+      uniqueContinents: Object.keys(clientContinents).length,
+      uniqueASNs,
+      uniqueApps,
+      uniqueCategories
+    },
+
+    // ── Top-N ──
+    topDomains,
+    topDstIPs,
+    topCountries,
+    topContinents,
+    topASNs,
+    topApps,
+    topCategories,
+
+    // ── Category → App breakdown ──
+    categoryAppBreakdown,
+
+    // ── Geo Map ──
+    geoMap: geoMapData,
+
+    // ── Recent activity (last 20 for this client) ──
+    recentActivity: (s.recent || []).slice(0, 20),
+
+    // ── Recent threats ──
+    recentThreats,
+
+    // ── Threats (detailed) ──
+    threats: {
+      totalEvents: clientThreatTotal,
+      byCategory: threatsByCategory
+    }
+  };
+});
+
 // Start Fastify
 fastify.listen({ port: API_PORT, host: HOST }, (err, address) => {
   if (err) throw err;
