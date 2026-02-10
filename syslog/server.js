@@ -1104,6 +1104,43 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   // Peak QPM for this sender
   const cPeakQpm = senderMinuteSeries.length > 0 ? Math.max(...senderMinuteSeries.map(e => e.count)) : 0;
 
+  // ── Sender per-hour time-series (aggregate from per-minute) ──
+  const senderHourMap = {};
+  for (const entry of (queryTimeSeries.clientPerMinute[senderIP] || [])) {
+    const hd = new Date(entry.ts);
+    hd.setMinutes(0, 0, 0);
+    const hKey = hd.toISOString();
+    senderHourMap[hKey] = (senderHourMap[hKey] || 0) + entry.count;
+  }
+  const senderHourSeries = Object.entries(senderHourMap)
+    .map(([ts, count]) => ({ ts, count }))
+    .sort((a, b) => a.ts.localeCompare(b.ts))
+    .slice(-24);
+
+  // ── Sender threat time-series (from recent events) ──
+  const senderThreatMinMap = {};
+  const senderThreatHourMap = {};
+  for (const r of (s.recent || [])) {
+    if (r.threats && r.threats.length > 0) {
+      const rd = new Date(r.time);
+      rd.setSeconds(0, 0);
+      const mKey = rd.toISOString();
+      senderThreatMinMap[mKey] = (senderThreatMinMap[mKey] || 0) + r.threats.length;
+      const rh = new Date(r.time);
+      rh.setMinutes(0, 0, 0);
+      const hKey = rh.toISOString();
+      senderThreatHourMap[hKey] = (senderThreatHourMap[hKey] || 0) + r.threats.length;
+    }
+  }
+  const senderThreatMinSeries = Object.entries(senderThreatMinMap)
+    .map(([ts, count]) => ({ ts, count }))
+    .sort((a, b) => a.ts.localeCompare(b.ts))
+    .slice(-60);
+  const senderThreatHourSeries = Object.entries(senderThreatHourMap)
+    .map(([ts, count]) => ({ ts, count }))
+    .sort((a, b) => a.ts.localeCompare(b.ts))
+    .slice(-24);
+
   // ── Top DNS query source IPs via this sender ──
   const topSrcIPs = Object.entries(s.srcIPCounts || {})
     .sort((a, b) => b[1] - a[1])
@@ -1315,22 +1352,78 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   const uniqueApps = Object.keys(s.appCounts || {}).filter(a => a !== "Unknown").length;
   const uniqueCategories = Object.keys(s.categoryCounts || {}).length;
 
-  return {
-    senderIP,
+  // ── Pending queries for this sender ──
+  const pendingEntries = Object.entries(pendingQueries);
+  const senderPendingEntries = pendingEntries
+    .filter(([, data]) => data.syslogSender === senderIP)
+    .map(([id, data]) => ({ id, ...data, ageMs: now - data.ts }))
+    .sort((a, b) => b.ageMs - a.ageMs);
+  const senderPendingCount = senderPendingEntries.length;
+  const senderPendingByAge = {
+    lessThan10s: senderPendingEntries.filter(p => p.ageMs < 10000).length,
+    from10sTo30s: senderPendingEntries.filter(p => p.ageMs >= 10000 && p.ageMs < 30000).length,
+    from30sTo60s: senderPendingEntries.filter(p => p.ageMs >= 30000 && p.ageMs < 60000).length,
+    moreThan60s: senderPendingEntries.filter(p => p.ageMs >= 60000).length
+  };
 
-    // ── Overview / KPI ──
+  // ── System / Process (same as global — server-level) ──
+  const mem = process.memoryUsage();
+  const summarySize = roughSizeOfObject(realtimeSummary);
+  const pendingSize = roughSizeOfObject(pendingQueries);
+  const geoCacheSize = roughSizeOfObject(Object.fromEntries(geoCache));
+
+  // ── Sender info as single-element list (matches senders.list structure) ──
+  const sortedApps = Object.entries(s.appCounts || {}).filter(([a]) => a !== "Unknown").sort((a, b) => b[1] - a[1]);
+  const sortedCats = Object.entries(s.categoryCounts || {}).sort((a, b) => b[1] - a[1]);
+  const sortedThreats = Object.entries(s.threatCounts || {}).sort((a, b) => b[1] - a[1]);
+  const sortedSrcIPs = Object.entries(s.srcIPCounts || {}).sort((a, b) => b[1] - a[1]);
+
+  const senderDetailSelf = {
+    senderIP,
+    totalQueries: total,
+    firstSeen: s.firstSeen,
+    lastSeen: s.lastSeen,
+    rateQpm: cRealtimeQpm,
+    uniqueDomains,
+    uniqueDstIPs,
+    uniqueSrcIPs,
+    uniqueCountries,
+    threatCount: senderThreatTotal,
+    topApp: sortedApps[0]?.[0] || null,
+    topCategory: sortedCats[0]?.[0] || null,
+    top3Apps: sortedApps.slice(0, 3).map(([app, count]) => ({ app, count })),
+    top3Categories: sortedCats.slice(0, 3).map(([category, count]) => ({ category, count })),
+    top3SrcIPs: sortedSrcIPs.slice(0, 3).map(([srcIP, count]) => ({ srcIP, count })),
+    threatBreakdown: sortedThreats.slice(0, 5).map(([category, count]) => ({ category, count })),
+    lastDomain: (s.recent && s.recent[0]) ? s.recent[0].domain : null,
+    isActive: cRealtimeQpm > 0
+  };
+
+  const blockSummary = getBlocklistSummary();
+  const domainFeedSummary = getDomainSummary();
+
+  return {
+    // ── Overview / KPI cards (same structure as global) ──
     overview: {
-      senderIP,              // syslog sender device
-      firstSeen: s.firstSeen,
-      lastSeen: s.lastSeen,
+      startedAt: startTime,
+      serverTime: new Date().toISOString(),
+      uptime: {
+        seconds: uptimeSeconds,
+        formatted: new Date(uptimeSeconds * 1000).toISOString().substr(11, 8)
+      },
+      totalSenders: 1,              // this is 1 sender (filtered)
+      activeSenders: cRealtimeQpm > 0 ? 1 : 0,
+      inactiveSenders: cRealtimeQpm > 0 ? 0 : 1,
+      totalQuerySources: uniqueSrcIPs,
       totalQueries: total,
-      totalQuerySources: uniqueSrcIPs,  // number of DNS query source IPs
       totalThreats: senderThreatTotal,
+      totalThreatsAllTime: senderThreatTotal, // for single sender, same
+      sendersWithThreats: senderThreatTotal > 0 ? 1 : 0,
       threatRate: total ? Number(((senderThreatTotal / total) * 100).toFixed(4)) : 0,
-      isActive: cRealtimeQpm > 0
+      avgQueriesPerSender: total             // 1 sender, so avg = total
     },
 
-    // ── Query rate ──
+    // ── Query rate metrics ──
     queryRate: {
       averageQps: cAvgQps,
       averageQpm: cAvgQpm,
@@ -1339,21 +1432,26 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       peakQpm: cPeakQpm
     },
 
-    // ── Time-series (this sender only) ──
+    // ── Time-series data (for line/area charts) ──
     timeSeries: {
       queries: {
-        perMinute: senderMinuteSeries
+        perMinute: senderMinuteSeries,
+        perHour: senderHourSeries
+      },
+      threats: {
+        perMinute: senderThreatMinSeries,
+        perHour: senderThreatHourSeries
       }
     },
 
-    // ── Category sparklines ──
+    // ── Per-category sparklines (mini time-series per category) ──
     categorySparklines: senderCatSparklines,
 
-    // ── Diversity ──
+    // ── Unique / diversity metrics ──
     diversity: {
       uniqueDomains,
       uniqueDstIPs,
-      uniqueSrcIPs,            // unique DNS query source IPs via this sender
+      uniqueSrcIPs,
       uniqueCountries,
       uniqueContinents: Object.keys(senderContinents).length,
       uniqueASNs,
@@ -1361,10 +1459,18 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       uniqueCategories
     },
 
-    // ── Top DNS query source IPs (clients making DNS queries via this sender) ──
+    // ── Syslog senders (1 sender = self) ──
+    senders: {
+      total: 1,
+      active: cRealtimeQpm > 0 ? 1 : 0,
+      inactive: cRealtimeQpm > 0 ? 0 : 1,
+      list: [senderDetailSelf]
+    },
+
+    // ── Top DNS query source IPs ──
     topSrcIPs,
 
-    // ── Top-N ──
+    // ── Global Top-N aggregations ──
     topDomains,
     topDstIPs,
     topCountries,
@@ -1373,22 +1479,63 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
     topApps,
     topCategories,
 
-    // ── Category → App breakdown ──
+    // ── Category → App breakdown (for sunburst/treemap) ──
     categoryAppBreakdown,
 
-    // ── Geo Map ──
+    // ── Geo Map data (for world map with lat/lng points) ──
     geoMap: geoMapData,
 
-    // ── Recent activity (last 20 for this sender) ──
-    recentActivity: (s.recent || []).slice(0, 20),
+    // ── Recent activity (last 50 for this sender) ──
+    recentActivity: (s.recent || []).slice(0, 50).map(r => ({ ...r, senderIP })),
 
-    // ── Recent threats ──
-    recentThreats,
+    // ── Recent threats only (last 20 threat events) ──
+    recentThreats: recentThreats.map(r => ({ ...r, senderIP })),
 
     // ── Threats (detailed) ──
     threats: {
       totalEvents: senderThreatTotal,
-      byCategory: threatsByCategory
+      totalAllTime: senderThreatTotal,
+      byCategory: threatsByCategory,
+      sendersWithThreatsCount: senderThreatTotal > 0 ? 1 : 0,
+      topSenders: senderThreatTotal > 0 ? [{ senderIP, total: senderThreatTotal, threats: s.threatCounts || {} }] : [],
+      blocklistSummary: blockSummary,
+      domainFeedSummary: domainFeedSummary
+    },
+
+    // ── Pending queries ──
+    pending: {
+      total: senderPendingCount,
+      byAge: senderPendingByAge,
+      oldestSamples: senderPendingEntries.slice(0, 10).map(p => ({
+        id: p.id,
+        senderIP: p.syslogSender || null,
+        srcIP: p.srcIP,
+        domain: p.domain,
+        ageSec: Math.floor(p.ageMs / 1000)
+      }))
+    },
+
+    // ── System / Process ──
+    system: {
+      process: {
+        rss: { bytes: mem.rss, formatted: formatBytes(mem.rss) },
+        heapTotal: { bytes: mem.heapTotal, formatted: formatBytes(mem.heapTotal) },
+        heapUsed: { bytes: mem.heapUsed, formatted: formatBytes(mem.heapUsed) },
+        external: { bytes: mem.external, formatted: formatBytes(mem.external) },
+        heapUsedPercent: Number(((mem.heapUsed / mem.heapTotal) * 100).toFixed(2))
+      },
+      data: {
+        sendersTracked: Object.keys(realtimeSummary).length,
+        totalQueriesProcessed: Object.values(realtimeSummary).reduce((sum, c) => sum + c.total, 0),
+        pendingQueriesCount: Object.keys(pendingQueries).length,
+        geoCacheEntries: geoCache.size
+      },
+      estimatedDataSize: {
+        realtimeSummary: { bytes: summarySize, formatted: formatBytes(summarySize) },
+        pendingQueries: { bytes: pendingSize, formatted: formatBytes(pendingSize) },
+        geoCache: { bytes: geoCacheSize, formatted: formatBytes(geoCacheSize) },
+        total: { bytes: summarySize + pendingSize + geoCacheSize, formatted: formatBytes(summarySize + pendingSize + geoCacheSize) }
+      }
     }
   };
 });
