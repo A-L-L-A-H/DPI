@@ -114,6 +114,8 @@ const threatTimeSeries = {
 };
 // Per-category per-minute for sparklines
 const categoryTimeSeries = {};  // category -> [{ts, count}]
+// Per-sender per-category per-minute for filtered sparklines
+const senderCategoryTimeSeries = {};  // senderIP -> { category -> [{ts, count}] }
 let totalQueriesAllTime = 0;
 let totalThreatsAllTime = 0;
 const startTime = new Date().toISOString();
@@ -185,10 +187,12 @@ function tickThreatTimeSeries(threatCategories) {
   hourEntry.count += hitCount;
 }
 
-// Increment per-category time-series
-function tickCategoryTimeSeries(category) {
+// Increment per-category time-series (global + per-sender)
+function tickCategoryTimeSeries(category, senderIP) {
   if (!category) return;
   const minKey = getMinuteBucket();
+
+  // Global
   if (!categoryTimeSeries[category]) categoryTimeSeries[category] = [];
   let entry = categoryTimeSeries[category].find(e => e.ts === minKey);
   if (!entry) {
@@ -196,6 +200,18 @@ function tickCategoryTimeSeries(category) {
     categoryTimeSeries[category].push(entry);
   }
   entry.count++;
+
+  // Per-sender
+  if (senderIP) {
+    if (!senderCategoryTimeSeries[senderIP]) senderCategoryTimeSeries[senderIP] = {};
+    if (!senderCategoryTimeSeries[senderIP][category]) senderCategoryTimeSeries[senderIP][category] = [];
+    let sEntry = senderCategoryTimeSeries[senderIP][category].find(e => e.ts === minKey);
+    if (!sEntry) {
+      sEntry = { ts: minKey, count: 0 };
+      senderCategoryTimeSeries[senderIP][category].push(sEntry);
+    }
+    sEntry.count++;
+  }
 }
 
 // Prune old time-series entries periodically
@@ -212,6 +228,14 @@ setInterval(() => {
   for (const cat in categoryTimeSeries) {
     categoryTimeSeries[cat] = categoryTimeSeries[cat].filter(e => new Date(e.ts).getTime() > oneHourAgo);
     if (categoryTimeSeries[cat].length === 0) delete categoryTimeSeries[cat];
+  }
+  // Prune per-sender category time-series
+  for (const ip in senderCategoryTimeSeries) {
+    for (const cat in senderCategoryTimeSeries[ip]) {
+      senderCategoryTimeSeries[ip][cat] = senderCategoryTimeSeries[ip][cat].filter(e => new Date(e.ts).getTime() > oneHourAgo);
+      if (senderCategoryTimeSeries[ip][cat].length === 0) delete senderCategoryTimeSeries[ip][cat];
+    }
+    if (Object.keys(senderCategoryTimeSeries[ip]).length === 0) delete senderCategoryTimeSeries[ip];
   }
   // Prune per-client (keep last 60 min)
   for (const ip in queryTimeSeries.clientPerMinute) {
@@ -312,7 +336,7 @@ server.on("message", (msg, rinfo) => {
 
       // Tick time-series counters (keyed by syslog sender)
       tickTimeSeries(sender);
-      tickCategoryTimeSeries(category);
+      tickCategoryTimeSeries(category, sender);
 
       // Check blocklists / threats for dstIP
       try {
@@ -1483,12 +1507,12 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
     .filter(r => r.threats && r.threats.length > 0)
     .slice(0, 20);
 
-  // ── Category sparklines for this sender's categories ──
-  // We use global categoryTimeSeries but could also approximate from recent
+  // ── Category sparklines for this sender (from per-sender tracking) ──
   const senderCatSparklines = {};
+  const senderCatTS = senderCategoryTimeSeries[senderIP] || {};
   for (const cat of Object.keys(s.categoryCounts || {})) {
-    if (categoryTimeSeries[cat]) {
-      senderCatSparklines[cat] = categoryTimeSeries[cat].slice(-30);
+    if (senderCatTS[cat]) {
+      senderCatSparklines[cat] = senderCatTS[cat].slice(-30);
     }
   }
 
