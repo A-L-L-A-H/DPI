@@ -59,9 +59,9 @@ const server = dgram.createSocket("udp4");
 // Pending queries untuk matching query → done query
 const pendingQueries = {};
 
-// Realtime summary per srcIP
+// Realtime summary per syslog sender (keyed by rinfo.address = device sending syslog)
 const realtimeSummary = {
-  // srcIP -> { domainCounts, dstIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, total, firstSeen, lastSeen }
+  // senderIP -> { domainCounts, dstIPCounts, srcIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, total, firstSeen, lastSeen }
 };
 
 // ====== Time-series & global counters for dashboard ======
@@ -187,16 +187,18 @@ setInterval(() => {
   }
 }, 60 * 1000); // every 1 minute
 
-server.on("message", (msg) => {
+server.on("message", (msg, rinfo) => {
   const log = msg.toString().trim();
+  // rinfo.address = the actual syslog sender (device/router/DNS server sending syslog)
+  const syslogSender = rinfo.address;
 
   // --- query ---
   const queryMatch = log.match(/query from ([\d.]+): #(\d+) ([\w\.-]+)\. A/);
   if (queryMatch) {
-    const srcIP = queryMatch[1];
+    const srcIP = queryMatch[1]; // DNS query source (client making the DNS query)
     const id = queryMatch[2];
     const domain = queryMatch[3];
-    pendingQueries[id] = { srcIP, domain, ts: Date.now() };
+    pendingQueries[id] = { srcIP, domain, syslogSender, ts: Date.now() };
     return;
   }
 
@@ -208,12 +210,13 @@ server.on("message", (msg) => {
     const dstIP = doneMatch[3];
 
     if (pendingQueries[id]) {
-      const srcIP = pendingQueries[id].srcIP;
+      const srcIP = pendingQueries[id].srcIP; // DNS query source
+      const sender = pendingQueries[id].syslogSender || syslogSender; // syslog sender
 
-      // --- Update realtime summary ---
+      // --- Update realtime summary (keyed by syslog sender, NOT query srcIP) ---
       const now = new Date().toISOString();
-      if (!realtimeSummary[srcIP]) {
-        realtimeSummary[srcIP] = {
+      if (!realtimeSummary[sender]) {
+        realtimeSummary[sender] = {
           domainCounts: {},
           dstIPCounts: {},
           domainToDstIP: {},
@@ -221,6 +224,8 @@ server.on("message", (msg) => {
           asnCounts: {},
           appCounts: {},
           categoryCounts: {},
+          // Track DNS query source IPs (srcIP from log)
+          srcIPCounts: {},
           // threat tracking
           threatCounts: {},
           dstIPThreats: {},
@@ -232,13 +237,15 @@ server.on("message", (msg) => {
           firstSeen: now,
           lastSeen: now
         };
-      } // ensure realtimeSummary[srcIP] initialized
+      } // ensure realtimeSummary[sender] initialized
 
-      const summary = realtimeSummary[srcIP];
+      const summary = realtimeSummary[sender];
       summary.domainCounts[domain] = (summary.domainCounts[domain] || 0) + 1;
       // Track dstIP counts and mapping for accurate aggregation
       summary.dstIPCounts[dstIP] = (summary.dstIPCounts[dstIP] || 0) + 1;
       summary.domainToDstIP[domain] = dstIP;
+      // Track DNS query source IPs (srcIP from the log, i.e. who made the DNS query)
+      summary.srcIPCounts[srcIP] = (summary.srcIPCounts[srcIP] || 0) + 1;
       // Increment total and update lastSeen
       summary.total = (summary.total || 0) + 1;
       summary.lastSeen = now;
@@ -256,8 +263,8 @@ server.on("message", (msg) => {
       summary.appCounts[appKey] = (summary.appCounts[appKey] || 0) + 1;
       summary.categoryCounts[category] = (summary.categoryCounts[category] || 0) + 1;
 
-      // Tick time-series counters
-      tickTimeSeries(srcIP);
+      // Tick time-series counters (keyed by syslog sender)
+      tickTimeSeries(sender);
       tickCategoryTimeSeries(category);
 
       // Check blocklists / threats for dstIP
@@ -296,6 +303,7 @@ server.on("message", (msg) => {
       try {
         const recentEntry = {
           time: new Date().toISOString(),
+          srcIP,  // DNS query source (client that made the query)
           domain,
           dstIP,
           app: app || null,
@@ -551,12 +559,17 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   };
 });
 
-// List all tracked clients
+// List all tracked syslog senders (devices sending syslog)
 fastify.get("/api/v1/clients", async (request, reply) => {
   const clients = Object.entries(realtimeSummary)
-    .map(([ip, s]) => ({
-      ip,
+    .map(([senderIP, s]) => ({
+      senderIP,              // syslog sender (device sending syslog)
       totalQueries: s.total,
+      uniqueQuerySources: Object.keys(s.srcIPCounts || {}).length, // how many DNS query srcIPs
+      topQuerySources: Object.entries(s.srcIPCounts || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([srcIP, count]) => ({ srcIP, count })),
       firstSeen: s.firstSeen,
       lastSeen: s.lastSeen
     }))
@@ -601,9 +614,10 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   const recentQueryCount = recentMinBuckets.reduce((s, e) => s + e.count, 0);
   const realtimeQpm = recentMinBuckets.length > 0 ? Number((recentQueryCount / Math.min(recentMinBuckets.length, 5)).toFixed(2)) : 0;
 
-  // ── Global aggregations across ALL clients ──
+  // ── Global aggregations across ALL syslog senders ──
   const globalDomains = {};
   const globalDstIPs = {};
+  const globalSrcIPs = {};       // DNS query source IPs across all senders
   const globalCountries = {};
   const globalContinents = {};
   const globalASNs = {};
@@ -618,12 +632,12 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   const threatAgg = {};
   const threatExamples = {};
   let totalThreatEvents = 0;
-  const clientsWithThreats = [];
+  const sendersWithThreats = [];
 
-  // Client details for listing
-  const clientDetails = [];
+  // Sender details for listing
+  const senderDetails = [];
 
-  for (const [clientIp, s] of Object.entries(realtimeSummary)) {
+  for (const [senderIP, s] of Object.entries(realtimeSummary)) {
     // Aggregate domains
     for (const [d, c] of Object.entries(s.domainCounts || {})) {
       globalDomains[d] = (globalDomains[d] || 0) + c;
@@ -631,6 +645,10 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     // Aggregate dstIPs
     for (const [ip, c] of Object.entries(s.dstIPCounts || {})) {
       globalDstIPs[ip] = (globalDstIPs[ip] || 0) + c;
+    }
+    // Aggregate DNS query source IPs
+    for (const [ip, c] of Object.entries(s.srcIPCounts || {})) {
+      globalSrcIPs[ip] = (globalSrcIPs[ip] || 0) + c;
     }
     // Aggregate countries
     for (const [co, c] of Object.entries(s.countryCounts || {})) {
@@ -648,9 +666,9 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     for (const [cat, c] of Object.entries(s.categoryCounts || {})) {
       globalCategories[cat] = (globalCategories[cat] || 0) + c;
     }
-    // Collect recent with clientIp + build geo map points
+    // Collect recent with senderIP + build geo map points
     for (const r of (s.recent || [])) {
-      globalRecentAll.push({ ...r, srcIP: clientIp });
+      globalRecentAll.push({ ...r, senderIP });
       // Aggregate geo map points from recent entries (they have lat/lng)
       if (r.lat != null && r.lng != null) {
         const gKey = `${r.lat},${r.lng}`;
@@ -706,51 +724,55 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       }
     }
     if (clientThreatTotal > 0) {
-      clientsWithThreats.push({ ip: clientIp, total: clientThreatTotal, threats: tcounts });
+      sendersWithThreats.push({ senderIP, total: clientThreatTotal, threats: tcounts });
       totalThreatEvents += clientThreatTotal;
       for (const [cat, cnt] of Object.entries(tcounts)) {
         threatAgg[cat] = (threatAgg[cat] || 0) + cnt;
       }
     }
 
-    // Per-client rate (last 5 minutes)
-    const cBuckets = (queryTimeSeries.clientPerMinute[clientIp] || []).filter(e => new Date(e.ts).getTime() > fiveMinAgo);
+    // Per-sender rate (last 5 minutes)
+    const cBuckets = (queryTimeSeries.clientPerMinute[senderIP] || []).filter(e => new Date(e.ts).getTime() > fiveMinAgo);
     const cRecentCount = cBuckets.reduce((s2, e) => s2 + e.count, 0);
     const cRate = cBuckets.length > 0 ? Number((cRecentCount / Math.min(cBuckets.length, 5)).toFixed(2)) : 0;
 
-    // Count unique domains / dstIPs
+    // Count unique metrics
     const uniqueDomains = Object.keys(s.domainCounts || {}).length;
     const uniqueDstIPs = Object.keys(s.dstIPCounts || {}).length;
+    const uniqueSrcIPs = Object.keys(s.srcIPCounts || {}).length;
     const uniqueCountries = Object.keys(s.countryCounts || {}).length;
 
-    // Top 3 apps and categories for richer client cards
+    // Top 3 apps and categories for richer sender cards
     const sortedApps = Object.entries(s.appCounts || {}).filter(([a]) => a !== "Unknown").sort((a, b) => b[1] - a[1]);
     const sortedCats = Object.entries(s.categoryCounts || {}).sort((a, b) => b[1] - a[1]);
     const sortedThreats = Object.entries(s.threatCounts || {}).sort((a, b) => b[1] - a[1]);
+    const sortedSrcIPs = Object.entries(s.srcIPCounts || {}).sort((a, b) => b[1] - a[1]);
 
-    clientDetails.push({
-      ip: clientIp,
+    senderDetails.push({
+      senderIP,              // syslog sender (device sending syslog)
       totalQueries: s.total,
       firstSeen: s.firstSeen,
       lastSeen: s.lastSeen,
       rateQpm: cRate,
       uniqueDomains,
       uniqueDstIPs,
+      uniqueSrcIPs,           // number of DNS query source IPs via this sender
       uniqueCountries,
       threatCount: clientThreatTotal,
       topApp: sortedApps[0]?.[0] || null,
       topCategory: sortedCats[0]?.[0] || null,
       top3Apps: sortedApps.slice(0, 3).map(([app, count]) => ({ app, count })),
       top3Categories: sortedCats.slice(0, 3).map(([category, count]) => ({ category, count })),
+      top3SrcIPs: sortedSrcIPs.slice(0, 3).map(([srcIP, count]) => ({ srcIP, count })),
       threatBreakdown: sortedThreats.slice(0, 5).map(([category, count]) => ({ category, count })),
       lastDomain: (s.recent && s.recent[0]) ? s.recent[0].domain : null,
       isActive: cRate > 0
     });
   }
 
-  // Sort clients
-  clientDetails.sort((a, b) => b.totalQueries - a.totalQueries);
-  clientsWithThreats.sort((a, b) => b.total - a.total);
+  // Sort senders
+  senderDetails.sort((a, b) => b.totalQueries - a.totalQueries);
+  sendersWithThreats.sort((a, b) => b.total - a.total);
 
   // ── Build Top-N lists ──
   // Top 20 Domains globally
@@ -838,6 +860,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   // ── Network diversity / unique metrics ──
   const uniqueDomainsCount = Object.keys(globalDomains).length;
   const uniqueDstIPsCount = Object.keys(globalDstIPs).length;
+  const uniqueSrcIPsCount = Object.keys(globalSrcIPs).length;
   const uniqueCountriesCount = Object.keys(globalCountries).length;
   const uniqueASNsCount = Object.keys(globalASNs).length;
   const uniqueAppsCount = Object.keys(globalApps).filter(a => a !== "Unknown").length;
@@ -901,9 +924,19 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     .filter(r => r.threats && r.threats.length > 0)
     .slice(0, 20);
 
-  // ── Active vs Inactive clients ──
-  const activeClients = clientDetails.filter(c => c.isActive).length;
-  const inactiveClients = clientDetails.length - activeClients;
+  // ── Active vs Inactive senders ──
+  const activeSenders = senderDetails.filter(c => c.isActive).length;
+  const inactiveSenders = senderDetails.length - activeSenders;
+
+  // ── Top DNS query source IPs (srcIP from log = clients making DNS queries) ──
+  const topSrcIPs = Object.entries(globalSrcIPs)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([srcIP, count]) => ({
+      srcIP,
+      count,
+      percent: totalQueries ? Number(((count / totalQueries) * 100).toFixed(2)) : 0
+    }));
 
   return {
     // ── Overview / KPI cards ──
@@ -914,15 +947,16 @@ fastify.get("/api/v1/stats", async (request, reply) => {
         seconds: uptimeSeconds,
         formatted: new Date(uptimeSeconds * 1000).toISOString().substr(11, 8)
       },
-      totalClients: clientCount,
-      activeClients,
-      inactiveClients,
+      totalSenders: clientCount,        // syslog sender devices
+      activeSenders,
+      inactiveSenders,
+      totalQuerySources: uniqueSrcIPsCount, // DNS query source IPs
       totalQueries,
       totalThreats: totalThreatEvents,
       totalThreatsAllTime,
-      clientsWithThreats: clientsWithThreats.length,
+      sendersWithThreats: sendersWithThreats.length,
       threatRate: totalQueries ? Number(((totalThreatEvents / totalQueries) * 100).toFixed(4)) : 0,
-      avgQueriesPerClient: clientCount > 0 ? Number((totalQueries / clientCount).toFixed(0)) : 0
+      avgQueriesPerSender: clientCount > 0 ? Number((totalQueries / clientCount).toFixed(0)) : 0
     },
 
     // ── Query rate metrics ──
@@ -955,6 +989,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     diversity: {
       uniqueDomains: uniqueDomainsCount,
       uniqueDstIPs: uniqueDstIPsCount,
+      uniqueSrcIPs: uniqueSrcIPsCount,   // unique DNS query source IPs
       uniqueCountries: uniqueCountriesCount,
       uniqueContinents: Object.keys(globalContinents).length,
       uniqueASNs: uniqueASNsCount,
@@ -962,13 +997,16 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       uniqueCategories: uniqueCategoriesCount
     },
 
-    // ── Client list (with per-client stats) ──
-    clients: {
-      total: clientDetails.length,
-      active: activeClients,
-      inactive: inactiveClients,
-      list: clientDetails
+    // ── Syslog senders (with per-sender stats) ──
+    senders: {
+      total: senderDetails.length,
+      active: activeSenders,
+      inactive: inactiveSenders,
+      list: senderDetails
     },
+
+    // ── Top DNS query source IPs (clients making DNS queries) ──
+    topSrcIPs,
 
     // ── Global Top-N aggregations ──
     topDomains,
@@ -996,8 +1034,8 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       totalEvents: totalThreatEvents,
       totalAllTime: totalThreatsAllTime,
       byCategory: aggThreatsList,
-      clientsWithThreatsCount: clientsWithThreats.length,
-      topClients: clientsWithThreats.slice(0, 10),
+      sendersWithThreatsCount: sendersWithThreats.length,
+      topSenders: sendersWithThreats.slice(0, 10),
       blocklistSummary: blockSummary,
       domainFeedSummary: domainFeedSummary
     },
@@ -1008,7 +1046,8 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       byAge: pendingByAge,
       oldestSamples: oldestPending.map(p => ({
         id: p.id,
-        srcIP: p.srcIP,
+        senderIP: p.syslogSender || null, // syslog sender device
+        srcIP: p.srcIP,                    // DNS query source
         domain: p.domain,
         ageSec: Math.floor(p.ageMs / 1000)
       }))
@@ -1024,7 +1063,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
         heapUsedPercent: Number(((mem.heapUsed / mem.heapTotal) * 100).toFixed(2))
       },
       data: {
-        clientsTracked: clientCount,
+        sendersTracked: clientCount,
         totalQueriesProcessed: totalQueries,
         pendingQueriesCount: pendingCount,
         geoCacheEntries: geoCache.size
@@ -1039,13 +1078,13 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   };
 });
 
-// ====== Per-client stats endpoint (same structure as global) ======
-fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
-  const srcIP = request.params.srcIP;
-  const s = realtimeSummary[srcIP];
+// ====== Per-sender stats endpoint (scoped by syslog sender device) ======
+fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
+  const senderIP = request.params.senderIP;
+  const s = realtimeSummary[senderIP];
 
   if (!s) {
-    return { srcIP, message: "No data yet for this client" };
+    return { senderIP, message: "No data yet for this sender" };
   }
 
   const uptimeSeconds = Math.floor(process.uptime());
@@ -1053,46 +1092,51 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
   const fiveMinAgo = now - 5 * 60 * 1000;
   const total = s.total || 0;
 
-  // ── Client query rate ──
-  const cBuckets = (queryTimeSeries.clientPerMinute[srcIP] || []).filter(e => new Date(e.ts).getTime() > fiveMinAgo);
+  // ── Sender query rate ──
+  const cBuckets = (queryTimeSeries.clientPerMinute[senderIP] || []).filter(e => new Date(e.ts).getTime() > fiveMinAgo);
   const cRecentCount = cBuckets.reduce((sum, e) => sum + e.count, 0);
   const cRealtimeQpm = cBuckets.length > 0 ? Number((cRecentCount / Math.min(cBuckets.length, 5)).toFixed(2)) : 0;
   const cAvgQps = uptimeSeconds > 0 ? Number((total / uptimeSeconds).toFixed(2)) : 0;
   const cAvgQpm = uptimeSeconds > 0 ? Number((total / (uptimeSeconds / 60)).toFixed(2)) : 0;
 
-  // Client per-minute time-series
-  const clientMinuteSeries = (queryTimeSeries.clientPerMinute[srcIP] || []).slice(-60);
-  // Peak QPM for this client
-  const cPeakQpm = clientMinuteSeries.length > 0 ? Math.max(...clientMinuteSeries.map(e => e.count)) : 0;
+  // Sender per-minute time-series
+  const senderMinuteSeries = (queryTimeSeries.clientPerMinute[senderIP] || []).slice(-60);
+  // Peak QPM for this sender
+  const cPeakQpm = senderMinuteSeries.length > 0 ? Math.max(...senderMinuteSeries.map(e => e.count)) : 0;
 
-  // ── Geo map, continents, countryCode from this client's dstIPs ──
-  const clientGeoMapPoints = {};
-  const clientContinents = {};
-  const clientCountryCodeMap = {};
+  // ── Top DNS query source IPs via this sender ──
+  const topSrcIPs = Object.entries(s.srcIPCounts || {})
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([srcIP, count]) => ({
+      srcIP,
+      count,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
+    }));
 
   for (const [dstIP, cnt] of Object.entries(s.dstIPCounts || {})) {
     const g = lookupGeo(dstIP);
     if (g.lat != null && g.lng != null) {
       const gKey = `${g.lat},${g.lng}`;
-      if (!clientGeoMapPoints[gKey]) {
-        clientGeoMapPoints[gKey] = { lat: g.lat, lng: g.lng, country: g.country, countryCode: g.countryCode || null, city: g.city, count: 0, domains: new Set(), ips: new Set() };
+      if (!senderGeoMapPoints[gKey]) {
+        senderGeoMapPoints[gKey] = { lat: g.lat, lng: g.lng, country: g.country, countryCode: g.countryCode || null, city: g.city, count: 0, domains: new Set(), ips: new Set() };
       }
-      clientGeoMapPoints[gKey].count += cnt;
-      clientGeoMapPoints[gKey].ips.add(dstIP);
+      senderGeoMapPoints[gKey].count += cnt;
+      senderGeoMapPoints[gKey].ips.add(dstIP);
     }
-    if (g.continent) clientContinents[g.continent] = (clientContinents[g.continent] || 0) + cnt;
-    if (g.country && g.countryCode) clientCountryCodeMap[g.country] = g.countryCode;
+    if (g.continent) senderContinents[g.continent] = (senderContinents[g.continent] || 0) + cnt;
+    if (g.country && g.countryCode) senderCountryCodeMap[g.country] = g.countryCode;
   }
   // Enrich geo map with domain info from domainToDstIP
   for (const [domain, dstIP] of Object.entries(s.domainToDstIP || {})) {
     const g = lookupGeo(dstIP);
     if (g.lat != null && g.lng != null) {
       const gKey = `${g.lat},${g.lng}`;
-      if (clientGeoMapPoints[gKey]) clientGeoMapPoints[gKey].domains.add(domain);
+      if (senderGeoMapPoints[gKey]) senderGeoMapPoints[gKey].domains.add(domain);
     }
   }
 
-  const geoMapData = Object.values(clientGeoMapPoints)
+  const geoMapData = Object.values(senderGeoMapPoints)
     .map(p => ({
       lat: p.lat, lng: p.lng,
       country: p.country, countryCode: p.countryCode, city: p.city,
@@ -1173,12 +1217,12 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
     .sort((a, b) => b[1] - a[1])
     .map(([country, count]) => ({
       country, count,
-      countryCode: clientCountryCodeMap[country] || null,
+      countryCode: senderCountryCodeMap[country] || null,
       percent: total ? Number(((count / total) * 100).toFixed(2)) : 0
     }));
 
   // ── Top Continents ──
-  const topContinents = Object.entries(clientContinents)
+  const topContinents = Object.entries(senderContinents)
     .sort((a, b) => b[1] - a[1])
     .map(([continent, count]) => ({
       continent, count,
@@ -1221,7 +1265,7 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
     }));
 
   // ── Threats ──
-  const clientThreatTotal = Object.values(s.threatCounts || {}).reduce((a, b) => a + b, 0);
+  const senderThreatTotal = Object.values(s.threatCounts || {}).reduce((a, b) => a + b, 0);
   const threatExamples = {};
   for (const [d, cats] of Object.entries(s.domainThreats || {})) {
     for (const c of cats) {
@@ -1239,7 +1283,7 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
     .sort((a, b) => b[1] - a[1])
     .map(([category, count]) => ({
       category, count,
-      percent: clientThreatTotal ? Number(((count / clientThreatTotal) * 100).toFixed(2)) : 0,
+      percent: senderThreatTotal ? Number(((count / senderThreatTotal) * 100).toFixed(2)) : 0,
       examples: threatExamples[category] ? Array.from(threatExamples[category]).slice(0, 10) : []
     }));
 
@@ -1248,34 +1292,36 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
     .filter(r => r.threats && r.threats.length > 0)
     .slice(0, 20);
 
-  // ── Category sparklines for this client's categories ──
+  // ── Category sparklines for this sender's categories ──
   // We use global categoryTimeSeries but could also approximate from recent
-  const clientCatSparklines = {};
+  const senderCatSparklines = {};
   for (const cat of Object.keys(s.categoryCounts || {})) {
     if (categoryTimeSeries[cat]) {
-      clientCatSparklines[cat] = categoryTimeSeries[cat].slice(-30);
+      senderCatSparklines[cat] = categoryTimeSeries[cat].slice(-30);
     }
   }
 
   // ── Diversity ──
   const uniqueDomains = Object.keys(s.domainCounts || {}).length;
   const uniqueDstIPs = Object.keys(s.dstIPCounts || {}).length;
+  const uniqueSrcIPs = Object.keys(s.srcIPCounts || {}).length;
   const uniqueCountries = Object.keys(s.countryCounts || {}).length;
   const uniqueASNs = Object.keys(s.asnCounts || {}).length;
   const uniqueApps = Object.keys(s.appCounts || {}).filter(a => a !== "Unknown").length;
   const uniqueCategories = Object.keys(s.categoryCounts || {}).length;
 
   return {
-    srcIP,
+    senderIP,
 
     // ── Overview / KPI ──
     overview: {
-      srcIP,
+      senderIP,              // syslog sender device
       firstSeen: s.firstSeen,
       lastSeen: s.lastSeen,
       totalQueries: total,
-      totalThreats: clientThreatTotal,
-      threatRate: total ? Number(((clientThreatTotal / total) * 100).toFixed(4)) : 0,
+      totalQuerySources: uniqueSrcIPs,  // number of DNS query source IPs
+      totalThreats: senderThreatTotal,
+      threatRate: total ? Number(((senderThreatTotal / total) * 100).toFixed(4)) : 0,
       isActive: cRealtimeQpm > 0
     },
 
@@ -1288,26 +1334,30 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
       peakQpm: cPeakQpm
     },
 
-    // ── Time-series (this client only) ──
+    // ── Time-series (this sender only) ──
     timeSeries: {
       queries: {
-        perMinute: clientMinuteSeries
+        perMinute: senderMinuteSeries
       }
     },
 
     // ── Category sparklines ──
-    categorySparklines: clientCatSparklines,
+    categorySparklines: senderCatSparklines,
 
     // ── Diversity ──
     diversity: {
       uniqueDomains,
       uniqueDstIPs,
+      uniqueSrcIPs,            // unique DNS query source IPs via this sender
       uniqueCountries,
-      uniqueContinents: Object.keys(clientContinents).length,
+      uniqueContinents: Object.keys(senderContinents).length,
       uniqueASNs,
       uniqueApps,
       uniqueCategories
     },
+
+    // ── Top DNS query source IPs (clients making DNS queries via this sender) ──
+    topSrcIPs,
 
     // ── Top-N ──
     topDomains,
@@ -1324,7 +1374,7 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
     // ── Geo Map ──
     geoMap: geoMapData,
 
-    // ── Recent activity (last 20 for this client) ──
+    // ── Recent activity (last 20 for this sender) ──
     recentActivity: (s.recent || []).slice(0, 20),
 
     // ── Recent threats ──
@@ -1332,7 +1382,7 @@ fastify.get("/api/v1/stats/:srcIP", async (request, reply) => {
 
     // ── Threats (detailed) ──
     threats: {
-      totalEvents: clientThreatTotal,
+      totalEvents: senderThreatTotal,
       byCategory: threatsByCategory
     }
   };
