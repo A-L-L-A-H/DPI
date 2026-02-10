@@ -1,0 +1,18 @@
+{
+  "10.10.10.5": {
+    "hostname": "dpi-router",
+    "description": "Main DNS/DHCP Router",
+    "location": "HQ",
+    "permit": true,
+    "createdAt": "2026-02-10T00:00:00Z",
+    "isAutoCreated": false
+  },
+  "10.10.10.10": {
+    "hostname": "backup-dns",
+    "description": "Backup DNS Server",
+    "location": "HQ",
+    "permit": true,
+    "createdAt": "2026-02-10T00:00:00Z",
+    "isAutoCreated": false
+  }
+}

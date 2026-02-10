@@ -1,5 +1,7 @@
 import dgram from "dgram";
 import Fastify from "fastify";
+import fs from "fs";
+import path from "path";
 import { detectApp, getAsnInfo } from "./fingerprints.js";
 import { initMaxMind, lookupGeo, geoCache, roughSizeOfObject, formatBytes, updateBlocklists, checkThreat, getBlocklistSummary } from "./utils.js";
 import { loadDomainThreats, checkDomain, getDomainSummary } from "./domainThreats.js";
@@ -55,6 +57,37 @@ fastify.post('/api/v1/domain-threats/reload', async (req, reply) => {
 
 // ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
+
+// Load senderHosts mapping dari JSON file
+const SENDER_HOSTS_FILE = "./senderHosts.json";
+let senderHosts = {};
+
+function loadSenderHosts() {
+  try {
+    if (fs.existsSync(SENDER_HOSTS_FILE)) {
+      const data = fs.readFileSync(SENDER_HOSTS_FILE, "utf-8");
+      senderHosts = JSON.parse(data);
+      console.log(`[senderHosts] Loaded ${Object.keys(senderHosts).length} entries from ${SENDER_HOSTS_FILE}`);
+    } else {
+      senderHosts = {};
+      console.log(`[senderHosts] File not found, starting with empty map`);
+    }
+  } catch (e) {
+    console.error(`[senderHosts] Error loading file:`, e.message);
+    senderHosts = {};
+  }
+}
+
+function saveSenderHosts() {
+  try {
+    fs.writeFileSync(SENDER_HOSTS_FILE, JSON.stringify(senderHosts, null, 2), "utf-8");
+  } catch (e) {
+    console.error(`[senderHosts] Error saving file:`, e.message);
+  }
+}
+
+// Load pada startup
+loadSenderHosts();
 
 // Pending queries untuk matching query → done query
 const pendingQueries = {};
@@ -237,6 +270,20 @@ server.on("message", (msg, rinfo) => {
           firstSeen: now,
           lastSeen: now
         };
+        
+        // Auto-create sender host entry if not exists
+        if (!senderHosts[sender]) {
+          senderHosts[sender] = {
+            hostname: `sender-${sender.replace(/\./g, '-')}`,  // e.g., sender-10-10-10-5
+            description: null,
+            location: null,
+            permit: true,  // default: allowed
+            createdAt: now,
+            isAutoCreated: true
+          };
+          saveSenderHosts();
+          console.log(`[senderHosts] Auto-created entry for ${sender}`);
+        }
       } // ensure realtimeSummary[sender] initialized
 
       const summary = realtimeSummary[sender];
@@ -564,6 +611,11 @@ fastify.get("/api/v1/clients", async (request, reply) => {
   const clients = Object.entries(realtimeSummary)
     .map(([senderIP, s]) => ({
       senderIP,              // syslog sender (device sending syslog)
+      hostname: senderHosts[senderIP]?.hostname || "unknown",
+      description: senderHosts[senderIP]?.description || null,
+      location: senderHosts[senderIP]?.location || null,
+      permit: senderHosts[senderIP]?.permit !== undefined ? senderHosts[senderIP].permit : true,
+      isAutoCreated: senderHosts[senderIP]?.isAutoCreated || false,
       totalQueries: s.total,
       uniqueQuerySources: Object.keys(s.srcIPCounts || {}).length, // how many DNS query srcIPs
       topQuerySources: Object.entries(s.srcIPCounts || {})
@@ -575,6 +627,98 @@ fastify.get("/api/v1/clients", async (request, reply) => {
     }))
     .sort((a, b) => b.totalQueries - a.totalQueries);
   return { total: clients.length, clients };
+});
+
+// Get all sender hosts mapping
+fastify.get("/api/v1/senders/hosts", async (request, reply) => {
+  return { 
+    total: Object.keys(senderHosts).length, 
+    senders: Object.entries(senderHosts).map(([ip, data]) => {
+      const live = realtimeSummary[ip];
+      return {
+        senderIP: ip,
+        ...data,
+        permit: data.permit !== undefined ? data.permit : true,
+        totalQueries: live?.total || 0,
+        firstSeen: live?.firstSeen || data.createdAt,
+        lastSeen: live?.lastSeen || data.createdAt,
+        isOnline: !!live
+      };
+    })
+  };
+});
+
+// Update or add sender hostname
+fastify.post("/api/v1/senders/hosts", async (request, reply) => {
+  const { senderIP, hostname, description, location, permit } = request.body;
+  
+  if (!senderIP || !hostname) {
+    reply.code(400);
+    return { ok: false, error: "senderIP and hostname required" };
+  }
+  
+  const wasAutoCreated = senderHosts[senderIP]?.isAutoCreated || false;
+  const prevPermit = senderHosts[senderIP]?.permit;
+  
+  senderHosts[senderIP] = {
+    hostname,
+    description: description || null,
+    location: location || null,
+    permit: permit !== undefined ? permit : (prevPermit !== undefined ? prevPermit : true),
+    createdAt: senderHosts[senderIP]?.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    isAutoCreated: false  // mark as manually configured
+  };
+  
+  saveSenderHosts();
+  return { 
+    ok: true, 
+    senderIP, 
+    wasAutoCreated,
+    data: senderHosts[senderIP] 
+  };
+});
+
+// Toggle permit for a sender
+fastify.patch("/api/v1/senders/hosts/:senderIP/permit", async (request, reply) => {
+  const { senderIP } = request.params;
+  const { permit } = request.body;
+  
+  if (!senderHosts[senderIP]) {
+    reply.code(404);
+    return { ok: false, error: `No mapping found for ${senderIP}` };
+  }
+  
+  if (typeof permit !== 'boolean') {
+    reply.code(400);
+    return { ok: false, error: "permit must be boolean (true/false)" };
+  }
+  
+  senderHosts[senderIP].permit = permit;
+  senderHosts[senderIP].updatedAt = new Date().toISOString();
+  saveSenderHosts();
+  
+  return { ok: true, senderIP, permit, data: senderHosts[senderIP] };
+});
+
+// Delete sender hostname mapping
+fastify.delete("/api/v1/senders/hosts/:senderIP", async (request, reply) => {
+  const { senderIP } = request.params;
+  
+  if (senderHosts[senderIP]) {
+    delete senderHosts[senderIP];
+    saveSenderHosts();
+    return { ok: true, message: `Deleted mapping for ${senderIP}` };
+  }
+  
+  reply.code(404);
+  return { ok: false, error: `No mapping found for ${senderIP}` };
+});
+
+// ── Static management pages ──
+fastify.get("/manage/senders", async (request, reply) => {
+  const html = fs.readFileSync(path.join(import.meta.dirname || '.', 'public', 'senders.html'), 'utf-8');
+  reply.type('text/html').send(html);
 });
 
 // Helpers moved to ./utils.js
@@ -750,6 +894,11 @@ fastify.get("/api/v1/stats", async (request, reply) => {
 
     senderDetails.push({
       senderIP,              // syslog sender (device sending syslog)
+      hostname: senderHosts[senderIP]?.hostname || "unknown",
+      description: senderHosts[senderIP]?.description || null,
+      location: senderHosts[senderIP]?.location || null,
+      permit: senderHosts[senderIP]?.permit !== undefined ? senderHosts[senderIP].permit : true,
+      isAutoCreated: senderHosts[senderIP]?.isAutoCreated || false,
       totalQueries: s.total,
       firstSeen: s.firstSeen,
       lastSeen: s.lastSeen,
