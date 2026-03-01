@@ -115,32 +115,6 @@ function saveSenderHosts() {
   }
 }
 
-const IGNORED_DOMAINS_FILE = path.join(
-  import.meta.dirname || ".",
-  "ignoredDomains.json",
-);
-let ignoredDomains = [];
-try {
-  if (fs.existsSync(IGNORED_DOMAINS_FILE)) {
-    ignoredDomains = JSON.parse(fs.readFileSync(IGNORED_DOMAINS_FILE, "utf-8"));
-    console.log(
-      `[ignoredDomains] Loaded ${ignoredDomains.length} domains to ignore`,
-    );
-  }
-} catch (e) {
-  console.error(`[ignoredDomains] Error loading file:`, e.message);
-}
-
-function isDomainIgnored(domain) {
-  if (!domain) return false;
-  const lower = domain.toLowerCase();
-  for (const d of ignoredDomains) {
-    const dl = d.toLowerCase();
-    if (lower === dl || lower.endsWith("." + dl)) return true;
-  }
-  return false;
-}
-
 // Global metrics
 loadSenderHosts();
 
