@@ -3,6 +3,20 @@ import Fastify from "fastify";
 import fs from "fs";
 import path from "path";
 import { detectApp, getAsnInfo } from "./fingerprints.js";
+
+// Persistent cache for detectApp — the function is pure (same domain → same result)
+// so we can safely cache results for the lifetime of the process.
+// This eliminates repeated fingerprint scanning for the same domain across all
+// hot-path processing and every stats request.
+const _detectAppCache = new Map(); // domain -> { app, category }
+function detectAppCached(domain) {
+  let result = _detectAppCache.get(domain);
+  if (!result) {
+    result = detectApp(domain);
+    _detectAppCache.set(domain, result);
+  }
+  return result;
+}
 import {
   initMaxMind,
   lookupGeo,
@@ -669,7 +683,7 @@ server.on("message", (msg, rinfo) => {
       summary.asnCounts[asnKey] = (summary.asnCounts[asnKey] || 0) + 1;
 
       // Pre-aggregate app & category
-      const { app, category } = detectApp(domain);
+      const { app, category } = detectAppCached(domain);
       const appKey = app || "Unknown";
       summary.appCounts[appKey] = (summary.appCounts[appKey] || 0) + 1;
       summary.categoryCounts[category] =
@@ -872,7 +886,7 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     const geo = dstIP
       ? lookupGeo(dstIP)
       : { country: null, city: null, asn: null, asnOrg: null };
-    const { app, category } = detectApp(domain);
+    const { app, category } = detectAppCached(domain);
     const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
     return {
       domain,
@@ -1005,19 +1019,22 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
     }));
 
+  // Pre-build category → sample domains once in O(N) instead of O(N×M) per category
+  const analyzeCategoryDomainSamples = {};
+  for (const [d, dCount] of Object.entries(summary.domainCounts || {})) {
+    const { category: dCat } = detectAppCached(d);
+    if (!analyzeCategoryDomainSamples[dCat])
+      analyzeCategoryDomainSamples[dCat] = [];
+    if (analyzeCategoryDomainSamples[dCat].length < 10)
+      analyzeCategoryDomainSamples[dCat].push({ domain: d, count: dCount });
+  }
+
   // --- Aggregasi per Category (pre-aggregated) ---
   const topCategories = Object.entries(summary.categoryCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([category, count]) => {
       // collect up to 10 real domain samples for this app-category
-      const samples = [];
-      for (const [d, dCount] of Object.entries(summary.domainCounts || {})) {
-        const { category: dCategory } = detectApp(d);
-        if (dCategory === category) {
-          samples.push({ domain: d, count: dCount });
-          if (samples.length >= 10) break;
-        }
-      }
+      const samples = analyzeCategoryDomainSamples[category] || [];
       return {
         category,
         count,
@@ -1368,7 +1385,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     }
     // Category → App breakdown
     for (const [d] of Object.entries(s.domainCounts || {})) {
-      const { app: dApp, category: dCat } = detectApp(d);
+      const { app: dApp, category: dCat } = detectAppCached(d);
       if (!categoryAppMap[dCat]) categoryAppMap[dCat] = {};
       const appName = dApp || "Unknown";
       categoryAppMap[dCat][appName] =
@@ -1478,7 +1495,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 20)
     .map(([domain, count]) => {
-      const { app, category } = detectApp(domain);
+      const { app, category } = detectAppCached(domain);
       return {
         domain,
         count,
@@ -1553,27 +1570,27 @@ fastify.get("/api/v1/stats", async (request, reply) => {
         : 0,
     }));
 
+  // Pre-build category → sample domains once in O(N) before mapping categories
+  const globalCategoryDomainSamples = {};
+  for (const [domain, dCount] of Object.entries(globalDomains)) {
+    const { category: dCat } = detectAppCached(domain);
+    if (!globalCategoryDomainSamples[dCat])
+      globalCategoryDomainSamples[dCat] = [];
+    if (globalCategoryDomainSamples[dCat].length < 10)
+      globalCategoryDomainSamples[dCat].push({ domain, count: dCount });
+  }
+
   // Top Categories
   const topCategories = Object.entries(globalCategories)
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => {
-      const samples = [];
-      for (const [domain, dCount] of Object.entries(globalDomains)) {
-        const { category: dCategory } = detectApp(domain);
-        if (dCategory === category) {
-          samples.push({ domain, count: dCount });
-          if (samples.length >= 10) break;
-        }
-      }
-      return {
-        category,
-        count,
-        percent: totalQueries
-          ? Number(((count / totalQueries) * 100).toFixed(2))
-          : 0,
-        samples,
-      };
-    });
+    .map(([category, count]) => ({
+      category,
+      count,
+      percent: totalQueries
+        ? Number(((count / totalQueries) * 100).toFixed(2))
+        : 0,
+      samples: globalCategoryDomainSamples[category] || [],
+    }));
 
   // Threats list
   const aggThreatsList = Object.entries(threatAgg)
@@ -2013,7 +2030,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   // ── Category → App breakdown for this client ──
   const clientCategoryAppMap = {};
   for (const [d, cnt] of Object.entries(s.domainCounts || {})) {
-    const { app: dApp, category: dCat } = detectApp(d);
+    const { app: dApp, category: dCat } = detectAppCached(d);
     if (!clientCategoryAppMap[dCat]) clientCategoryAppMap[dCat] = {};
     const appName = dApp || "Unknown";
     clientCategoryAppMap[dCat][appName] =
@@ -2053,7 +2070,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
     .map(([domain, count]) => {
       const dstIP = s.domainToDstIP[domain];
       const geo = dstIP ? lookupGeo(dstIP) : {};
-      const { app, category } = detectApp(domain);
+      const { app, category } = detectAppCached(domain);
       const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
       return {
         domain,
@@ -2133,25 +2150,25 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
     }));
 
+  // Pre-build category → sample domains once in O(N) before mapping categories
+  const senderCategoryDomainSamples = {};
+  for (const [domain, dCount] of Object.entries(s.domainCounts || {})) {
+    const { category: dCat } = detectAppCached(domain);
+    if (!senderCategoryDomainSamples[dCat])
+      senderCategoryDomainSamples[dCat] = [];
+    if (senderCategoryDomainSamples[dCat].length < 10)
+      senderCategoryDomainSamples[dCat].push({ domain, count: dCount });
+  }
+
   // ── Top Categories ──
   const topCategories = Object.entries(s.categoryCounts || {})
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => {
-      const samples = [];
-      for (const [domain, dCount] of Object.entries(s.domainCounts || {})) {
-        const { category: dCategory } = detectApp(domain);
-        if (dCategory === category) {
-          samples.push({ domain, count: dCount });
-          if (samples.length >= 10) break;
-        }
-      }
-      return {
-        category,
-        count,
-        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
-        samples,
-      };
-    });
+    .map(([category, count]) => ({
+      category,
+      count,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+      samples: senderCategoryDomainSamples[category] || [],
+    }));
 
   // ── Threats ──
   const senderThreatTotal = Object.values(s.threatCounts || {}).reduce(
