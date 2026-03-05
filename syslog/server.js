@@ -264,7 +264,7 @@ function getCachedSizes() {
     cachedSizes = {
       summarySize: roughSizeOfObject(realtimeSummary),
       pendingSize: roughSizeOfObject(pendingQueries),
-      geoCacheSize: roughSizeOfObject(Object.fromEntries(geoCache)),
+      geoCacheSize: roughSizeOfObject(geoCache),
       computedAt: now,
     };
   }
@@ -428,31 +428,36 @@ function tickCategoryTimeSeries(category, senderIP) {
 }
 
 // Prune old time-series entries periodically
+// ISO UTC strings are lexicographically sortable, so we compare them directly
+// as strings — zero Date object allocation needed.
 setInterval(() => {
   const now = Date.now();
-  const oneHourAgo = now - 60 * 60 * 1000;
-  const twentyFourHoursAgo = now - 24 * 60 * 60 * 1000;
+  const oneHourAgoISO = new Date(now - 60 * 60 * 1000).toISOString();
+  const twentyFourHoursAgoISO = new Date(
+    now - 24 * 60 * 60 * 1000,
+  ).toISOString();
+
   queryTimeSeries.perMinute = queryTimeSeries.perMinute.filter(
-    (e) => new Date(e.ts).getTime() > oneHourAgo,
+    (e) => e.ts > oneHourAgoISO,
   );
   queryTimeSeries.perMinuteIndex = new Map(
     queryTimeSeries.perMinute.map((e) => [e.ts, e]),
   );
   queryTimeSeries.perHour = queryTimeSeries.perHour.filter(
-    (e) => new Date(e.ts).getTime() > twentyFourHoursAgo,
+    (e) => e.ts > twentyFourHoursAgoISO,
   );
   queryTimeSeries.perHourIndex = new Map(
     queryTimeSeries.perHour.map((e) => [e.ts, e]),
   );
   // Prune threat time-series + rebuild indexes
   threatTimeSeries.perMinute = threatTimeSeries.perMinute.filter(
-    (e) => new Date(e.ts).getTime() > oneHourAgo,
+    (e) => e.ts > oneHourAgoISO,
   );
   threatTimeSeries.perMinuteIndex = new Map(
     threatTimeSeries.perMinute.map((e) => [e.ts, e]),
   );
   threatTimeSeries.perHour = threatTimeSeries.perHour.filter(
-    (e) => new Date(e.ts).getTime() > twentyFourHoursAgo,
+    (e) => e.ts > twentyFourHoursAgoISO,
   );
   threatTimeSeries.perHourIndex = new Map(
     threatTimeSeries.perHour.map((e) => [e.ts, e]),
@@ -460,13 +465,9 @@ setInterval(() => {
   // Prune per-sender threat time-series + rebuild indexes
   for (const ip in senderThreatTimeSeries) {
     const sts = senderThreatTimeSeries[ip];
-    sts.perMinute = sts.perMinute.filter(
-      (e) => new Date(e.ts).getTime() > oneHourAgo,
-    );
+    sts.perMinute = sts.perMinute.filter((e) => e.ts > oneHourAgoISO);
     sts.perMinuteIndex = new Map(sts.perMinute.map((e) => [e.ts, e]));
-    sts.perHour = sts.perHour.filter(
-      (e) => new Date(e.ts).getTime() > twentyFourHoursAgo,
-    );
+    sts.perHour = sts.perHour.filter((e) => e.ts > twentyFourHoursAgoISO);
     sts.perHourIndex = new Map(sts.perHour.map((e) => [e.ts, e]));
     if (sts.perMinute.length === 0 && sts.perHour.length === 0) {
       delete senderThreatTimeSeries[ip];
@@ -475,7 +476,7 @@ setInterval(() => {
   // Prune category time-series (keep last 60 min) + rebuild indexes
   for (const cat in categoryTimeSeries) {
     categoryTimeSeries[cat] = categoryTimeSeries[cat].filter(
-      (e) => new Date(e.ts).getTime() > oneHourAgo,
+      (e) => e.ts > oneHourAgoISO,
     );
     if (categoryTimeSeries[cat].length === 0) {
       delete categoryTimeSeries[cat];
@@ -491,7 +492,7 @@ setInterval(() => {
     for (const cat in senderCategoryTimeSeries[ip]) {
       senderCategoryTimeSeries[ip][cat] = senderCategoryTimeSeries[ip][
         cat
-      ].filter((e) => new Date(e.ts).getTime() > oneHourAgo);
+      ].filter((e) => e.ts > oneHourAgoISO);
       if (senderCategoryTimeSeries[ip][cat].length === 0) {
         delete senderCategoryTimeSeries[ip][cat];
         if (senderCategoryTimeSeriesIndex[ip])
@@ -513,7 +514,7 @@ setInterval(() => {
   for (const ip in queryTimeSeries.clientPerMinute) {
     queryTimeSeries.clientPerMinute[ip] = queryTimeSeries.clientPerMinute[
       ip
-    ].filter((e) => new Date(e.ts).getTime() > oneHourAgo);
+    ].filter((e) => e.ts > oneHourAgoISO);
     if (queryTimeSeries.clientPerMinute[ip].length === 0) {
       delete queryTimeSeries.clientPerMinute[ip];
       delete queryTimeSeries.clientPerMinuteIndex[ip];
@@ -1065,25 +1066,25 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
 // List all tracked syslog senders (devices sending syslog)
 fastify.get("/api/v1/clients", async (request, reply) => {
   const clients = Object.entries(realtimeSummary)
-    .map(([senderIP, s]) => ({
-      senderIP, // syslog sender (device sending syslog)
-      hostname: senderHosts[senderIP]?.hostname || "unknown",
-      description: senderHosts[senderIP]?.description || null,
-      location: senderHosts[senderIP]?.location || null,
-      permit:
-        senderHosts[senderIP]?.permit !== undefined
-          ? senderHosts[senderIP].permit
-          : true,
-      isAutoCreated: senderHosts[senderIP]?.isAutoCreated || false,
-      totalQueries: s.total,
-      uniqueQuerySources: Object.keys(s.srcIPCounts || {}).length, // how many DNS query srcIPs
-      topQuerySources: Object.entries(s.srcIPCounts || {})
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([srcIP, count]) => ({ srcIP, count })),
-      firstSeen: s.firstSeen,
-      lastSeen: s.lastSeen,
-    }))
+    .map(([senderIP, s]) => {
+      const sh = senderHosts[senderIP];
+      return {
+        senderIP, // syslog sender (device sending syslog)
+        hostname: sh?.hostname || "unknown",
+        description: sh?.description || null,
+        location: sh?.location || null,
+        permit: sh?.permit !== undefined ? sh.permit : true,
+        isAutoCreated: sh?.isAutoCreated || false,
+        totalQueries: s.total,
+        uniqueQuerySources: Object.keys(s.srcIPCounts || {}).length,
+        topQuerySources: Object.entries(s.srcIPCounts || {})
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([srcIP, count]) => ({ srcIP, count })),
+        firstSeen: s.firstSeen,
+        lastSeen: s.lastSeen,
+      };
+    })
     .sort((a, b) => b.totalQueries - a.totalQueries);
   return { total: clients.length, clients };
 });
@@ -1267,8 +1268,9 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       : 0;
   // Realtime rate from last 5 minutes
   const fiveMinAgo = now - 5 * 60 * 1000;
+  const fiveMinAgoISO = new Date(fiveMinAgo).toISOString();
   const recentMinBuckets = queryTimeSeries.perMinute.filter(
-    (e) => new Date(e.ts).getTime() > fiveMinAgo,
+    (e) => e.ts > fiveMinAgoISO,
   );
   const recentQueryCount = recentMinBuckets.reduce((s, e) => s + e.count, 0);
   const realtimeQpm =
@@ -1421,7 +1423,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
 
     // Per-sender rate (last 5 minutes)
     const cBuckets = (queryTimeSeries.clientPerMinute[senderIP] || []).filter(
-      (e) => new Date(e.ts).getTime() > fiveMinAgo,
+      (e) => e.ts > fiveMinAgoISO,
     );
     const cRecentCount = cBuckets.reduce((s2, e) => s2 + e.count, 0);
     const cRate =
@@ -1449,16 +1451,14 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       (a, b) => b[1] - a[1],
     );
 
+    const sh = senderHosts[senderIP];
     senderDetails.push({
       senderIP, // syslog sender (device sending syslog)
-      hostname: senderHosts[senderIP]?.hostname || "unknown",
-      description: senderHosts[senderIP]?.description || null,
-      location: senderHosts[senderIP]?.location || null,
-      permit:
-        senderHosts[senderIP]?.permit !== undefined
-          ? senderHosts[senderIP].permit
-          : true,
-      isAutoCreated: senderHosts[senderIP]?.isAutoCreated || false,
+      hostname: sh?.hostname || "unknown",
+      description: sh?.description || null,
+      location: sh?.location || null,
+      permit: sh?.permit !== undefined ? sh.permit : true,
+      isAutoCreated: sh?.isAutoCreated || false,
       totalQueries: s.total,
       firstSeen: s.firstSeen,
       lastSeen: s.lastSeen,
@@ -1607,7 +1607,10 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     }));
 
   // Global recent (newest first, max 50)
-  globalRecentAll.sort((a, b) => new Date(b.time) - new Date(a.time));
+  // ISO UTC strings are lexicographically sortable — no Date parsing needed
+  globalRecentAll.sort((a, b) =>
+    b.time > a.time ? 1 : b.time < a.time ? -1 : 0,
+  );
   const globalRecent = globalRecentAll.slice(0, 50);
 
   // ── Network diversity / unique metrics ──
@@ -1912,8 +1915,9 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   const total = s.total || 0;
 
   // ── Sender query rate ──
+  const fiveMinAgoISO = new Date(fiveMinAgo).toISOString();
   const cBuckets = (queryTimeSeries.clientPerMinute[senderIP] || []).filter(
-    (e) => new Date(e.ts).getTime() > fiveMinAgo,
+    (e) => e.ts > fiveMinAgoISO,
   );
   const cRecentCount = cBuckets.reduce((sum, e) => sum + e.count, 0);
   const cRealtimeQpm =
