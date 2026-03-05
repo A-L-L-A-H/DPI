@@ -82,7 +82,10 @@ fastify.post("/api/v1/domain-threats/reload", async (req, reply) => {
 const server = dgram.createSocket("udp4");
 
 // Load senderHosts mapping dari JSON file
-const SENDER_HOSTS_FILE = "./senderHosts.json";
+const SENDER_HOSTS_FILE = path.join(
+  import.meta.dirname || ".",
+  "senderHosts.json",
+);
 let senderHosts = {};
 
 function loadSenderHosts() {
@@ -168,6 +171,23 @@ function isDomainIgnored(domain) {
   );
 }
 
+function formatUptime(seconds) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600)
+    .toString()
+    .padStart(2, "0");
+  const minutes = Math.floor((s % 3600) / 60)
+    .toString()
+    .padStart(2, "0");
+  const secs = Math.floor(s % 60)
+    .toString()
+    .padStart(2, "0");
+  return days > 0
+    ? `${days}d ${hours}:${minutes}:${secs}`
+    : `${hours}:${minutes}:${secs}`;
+}
+
 // Pending queries untuk matching query → done query
 const pendingQueries = {};
 
@@ -187,66 +207,112 @@ const srcIPSummary = {
 const queryTimeSeries = {
   // perMinute: array of { ts, count } — last 60 minutes
   perMinute: [],
+  perMinuteIndex: new Map(), // ts -> entry
   // perHour: array of { ts, count } — last 24 hours
   perHour: [],
+  perHourIndex: new Map(), // ts -> entry
   // per-client per-minute for rate calc
-  clientPerMinute: {}, // srcIP -> [{ts, count}]
+  clientPerMinute: {}, // senderIP -> [{ts, count}]
+  clientPerMinuteIndex: {}, // senderIP -> Map(ts -> entry)
 };
 // Threat time-series (rolling, same buckets)
 const threatTimeSeries = {
   perMinute: [], // { ts, count }
+  perMinuteIndex: new Map(), // ts -> entry  (O(1) lookup)
   perHour: [], // { ts, count }
+  perHourIndex: new Map(), // ts -> entry  (O(1) lookup)
 };
 // Per-category per-minute for sparklines
 const categoryTimeSeries = {}; // category -> [{ts, count}]
+const categoryTimeSeriesIndex = {}; // category -> Map(ts -> entry)  (O(1) lookup)
 // Per-sender per-category per-minute for filtered sparklines
 const senderCategoryTimeSeries = {}; // senderIP -> { category -> [{ts, count}] }
+const senderCategoryTimeSeriesIndex = {}; // senderIP -> { category -> Map(ts -> entry) }
 let totalQueriesAllTime = 0;
 let totalThreatsAllTime = 0;
 const startTime = new Date().toISOString();
 
+// Cached expensive size calculations for stats endpoints
+let cachedSizes = {
+  summarySize: 0,
+  pendingSize: 0,
+  geoCacheSize: 0,
+  computedAt: 0,
+};
+const SIZE_CACHE_TTL_MS = 15 * 1000; // 15 seconds
+
+function getCachedSizes() {
+  const now = Date.now();
+  if (now - cachedSizes.computedAt > SIZE_CACHE_TTL_MS) {
+    cachedSizes = {
+      summarySize: roughSizeOfObject(realtimeSummary),
+      pendingSize: roughSizeOfObject(pendingQueries),
+      geoCacheSize: roughSizeOfObject(Object.fromEntries(geoCache)),
+      computedAt: now,
+    };
+  }
+  return cachedSizes;
+}
+
+// Cache latest bucket keys to reduce Date object churn on hot path
+let cachedMinuteBucket = "";
+let cachedMinuteBucketMs = 0;
+let cachedHourBucket = "";
+let cachedHourBucketMs = 0;
+
 // Bucket helper: get minute-bucket key
 function getMinuteBucket() {
-  const d = new Date();
-  d.setSeconds(0, 0);
-  return d.toISOString();
+  const now = Date.now();
+  const bucketMs = now - (now % 60000);
+  if (bucketMs !== cachedMinuteBucketMs) {
+    cachedMinuteBucketMs = bucketMs;
+    cachedMinuteBucket = new Date(bucketMs).toISOString();
+  }
+  return cachedMinuteBucket;
 }
 function getHourBucket() {
-  const d = new Date();
-  d.setMinutes(0, 0, 0);
-  return d.toISOString();
+  const now = Date.now();
+  const bucketMs = now - (now % 3600000);
+  if (bucketMs !== cachedHourBucketMs) {
+    cachedHourBucketMs = bucketMs;
+    cachedHourBucket = new Date(bucketMs).toISOString();
+  }
+  return cachedHourBucket;
 }
 
 // Increment time-series counters
-function tickTimeSeries(srcIP) {
+function tickTimeSeries(senderIP) {
   const minKey = getMinuteBucket();
   const hourKey = getHourBucket();
 
-  // Global per-minute
-  let minEntry = queryTimeSeries.perMinute.find((e) => e.ts === minKey);
+  // Global per-minute (O(1) via index map)
+  let minEntry = queryTimeSeries.perMinuteIndex.get(minKey);
   if (!minEntry) {
     minEntry = { ts: minKey, count: 0 };
     queryTimeSeries.perMinute.push(minEntry);
+    queryTimeSeries.perMinuteIndex.set(minKey, minEntry);
   }
   minEntry.count++;
 
-  // Global per-hour
-  let hourEntry = queryTimeSeries.perHour.find((e) => e.ts === hourKey);
+  // Global per-hour (O(1) via index map)
+  let hourEntry = queryTimeSeries.perHourIndex.get(hourKey);
   if (!hourEntry) {
     hourEntry = { ts: hourKey, count: 0 };
     queryTimeSeries.perHour.push(hourEntry);
+    queryTimeSeries.perHourIndex.set(hourKey, hourEntry);
   }
   hourEntry.count++;
 
-  // Per-client per-minute
-  if (!queryTimeSeries.clientPerMinute[srcIP])
-    queryTimeSeries.clientPerMinute[srcIP] = [];
-  let cEntry = queryTimeSeries.clientPerMinute[srcIP].find(
-    (e) => e.ts === minKey,
-  );
+  // Per-sender per-minute (O(1) via per-sender index map)
+  if (!queryTimeSeries.clientPerMinute[senderIP]) {
+    queryTimeSeries.clientPerMinute[senderIP] = [];
+    queryTimeSeries.clientPerMinuteIndex[senderIP] = new Map();
+  }
+  let cEntry = queryTimeSeries.clientPerMinuteIndex[senderIP].get(minKey);
   if (!cEntry) {
     cEntry = { ts: minKey, count: 0 };
-    queryTimeSeries.clientPerMinute[srcIP].push(cEntry);
+    queryTimeSeries.clientPerMinute[senderIP].push(cEntry);
+    queryTimeSeries.clientPerMinuteIndex[senderIP].set(minKey, cEntry);
   }
   cEntry.count++;
 
@@ -260,17 +326,20 @@ function tickThreatTimeSeries(threatCategories) {
   const hourKey = getHourBucket();
   const hitCount = threatCategories.length;
 
-  let minEntry = threatTimeSeries.perMinute.find((e) => e.ts === minKey);
+  // O(1) via index map
+  let minEntry = threatTimeSeries.perMinuteIndex.get(minKey);
   if (!minEntry) {
     minEntry = { ts: minKey, count: 0 };
     threatTimeSeries.perMinute.push(minEntry);
+    threatTimeSeries.perMinuteIndex.set(minKey, minEntry);
   }
   minEntry.count += hitCount;
 
-  let hourEntry = threatTimeSeries.perHour.find((e) => e.ts === hourKey);
+  let hourEntry = threatTimeSeries.perHourIndex.get(hourKey);
   if (!hourEntry) {
     hourEntry = { ts: hourKey, count: 0 };
     threatTimeSeries.perHour.push(hourEntry);
+    threatTimeSeries.perHourIndex.set(hourKey, hourEntry);
   }
   hourEntry.count += hitCount;
 }
@@ -280,27 +349,34 @@ function tickCategoryTimeSeries(category, senderIP) {
   if (!category) return;
   const minKey = getMinuteBucket();
 
-  // Global
-  if (!categoryTimeSeries[category]) categoryTimeSeries[category] = [];
-  let entry = categoryTimeSeries[category].find((e) => e.ts === minKey);
+  // Global (O(1) via index map)
+  if (!categoryTimeSeries[category]) {
+    categoryTimeSeries[category] = [];
+    categoryTimeSeriesIndex[category] = new Map();
+  }
+  let entry = categoryTimeSeriesIndex[category].get(minKey);
   if (!entry) {
     entry = { ts: minKey, count: 0 };
     categoryTimeSeries[category].push(entry);
+    categoryTimeSeriesIndex[category].set(minKey, entry);
   }
   entry.count++;
 
-  // Per-sender
+  // Per-sender (O(1) via index map)
   if (senderIP) {
-    if (!senderCategoryTimeSeries[senderIP])
+    if (!senderCategoryTimeSeries[senderIP]) {
       senderCategoryTimeSeries[senderIP] = {};
-    if (!senderCategoryTimeSeries[senderIP][category])
+      senderCategoryTimeSeriesIndex[senderIP] = {};
+    }
+    if (!senderCategoryTimeSeries[senderIP][category]) {
       senderCategoryTimeSeries[senderIP][category] = [];
-    let sEntry = senderCategoryTimeSeries[senderIP][category].find(
-      (e) => e.ts === minKey,
-    );
+      senderCategoryTimeSeriesIndex[senderIP][category] = new Map();
+    }
+    let sEntry = senderCategoryTimeSeriesIndex[senderIP][category].get(minKey);
     if (!sEntry) {
       sEntry = { ts: minKey, count: 0 };
       senderCategoryTimeSeries[senderIP][category].push(sEntry);
+      senderCategoryTimeSeriesIndex[senderIP][category].set(minKey, sEntry);
     }
     sEntry.count++;
   }
@@ -314,49 +390,133 @@ setInterval(() => {
   queryTimeSeries.perMinute = queryTimeSeries.perMinute.filter(
     (e) => new Date(e.ts).getTime() > oneHourAgo,
   );
+  queryTimeSeries.perMinuteIndex = new Map(
+    queryTimeSeries.perMinute.map((e) => [e.ts, e]),
+  );
   queryTimeSeries.perHour = queryTimeSeries.perHour.filter(
     (e) => new Date(e.ts).getTime() > twentyFourHoursAgo,
   );
-  // Prune threat time-series
+  queryTimeSeries.perHourIndex = new Map(
+    queryTimeSeries.perHour.map((e) => [e.ts, e]),
+  );
+  // Prune threat time-series + rebuild indexes
   threatTimeSeries.perMinute = threatTimeSeries.perMinute.filter(
     (e) => new Date(e.ts).getTime() > oneHourAgo,
+  );
+  threatTimeSeries.perMinuteIndex = new Map(
+    threatTimeSeries.perMinute.map((e) => [e.ts, e]),
   );
   threatTimeSeries.perHour = threatTimeSeries.perHour.filter(
     (e) => new Date(e.ts).getTime() > twentyFourHoursAgo,
   );
-  // Prune category time-series (keep last 60 min)
+  threatTimeSeries.perHourIndex = new Map(
+    threatTimeSeries.perHour.map((e) => [e.ts, e]),
+  );
+  // Prune category time-series (keep last 60 min) + rebuild indexes
   for (const cat in categoryTimeSeries) {
     categoryTimeSeries[cat] = categoryTimeSeries[cat].filter(
       (e) => new Date(e.ts).getTime() > oneHourAgo,
     );
-    if (categoryTimeSeries[cat].length === 0) delete categoryTimeSeries[cat];
+    if (categoryTimeSeries[cat].length === 0) {
+      delete categoryTimeSeries[cat];
+      delete categoryTimeSeriesIndex[cat];
+    } else {
+      categoryTimeSeriesIndex[cat] = new Map(
+        categoryTimeSeries[cat].map((e) => [e.ts, e]),
+      );
+    }
   }
-  // Prune per-sender category time-series
+  // Prune per-sender category time-series + rebuild indexes
   for (const ip in senderCategoryTimeSeries) {
     for (const cat in senderCategoryTimeSeries[ip]) {
       senderCategoryTimeSeries[ip][cat] = senderCategoryTimeSeries[ip][
         cat
       ].filter((e) => new Date(e.ts).getTime() > oneHourAgo);
-      if (senderCategoryTimeSeries[ip][cat].length === 0)
+      if (senderCategoryTimeSeries[ip][cat].length === 0) {
         delete senderCategoryTimeSeries[ip][cat];
+        if (senderCategoryTimeSeriesIndex[ip])
+          delete senderCategoryTimeSeriesIndex[ip][cat];
+      } else {
+        if (!senderCategoryTimeSeriesIndex[ip])
+          senderCategoryTimeSeriesIndex[ip] = {};
+        senderCategoryTimeSeriesIndex[ip][cat] = new Map(
+          senderCategoryTimeSeries[ip][cat].map((e) => [e.ts, e]),
+        );
+      }
     }
-    if (Object.keys(senderCategoryTimeSeries[ip]).length === 0)
+    if (Object.keys(senderCategoryTimeSeries[ip]).length === 0) {
       delete senderCategoryTimeSeries[ip];
+      delete senderCategoryTimeSeriesIndex[ip];
+    }
   }
   // Prune per-client (keep last 60 min)
   for (const ip in queryTimeSeries.clientPerMinute) {
     queryTimeSeries.clientPerMinute[ip] = queryTimeSeries.clientPerMinute[
       ip
     ].filter((e) => new Date(e.ts).getTime() > oneHourAgo);
-    if (queryTimeSeries.clientPerMinute[ip].length === 0)
+    if (queryTimeSeries.clientPerMinute[ip].length === 0) {
       delete queryTimeSeries.clientPerMinute[ip];
+      delete queryTimeSeries.clientPerMinuteIndex[ip];
+    } else {
+      queryTimeSeries.clientPerMinuteIndex[ip] = new Map(
+        queryTimeSeries.clientPerMinute[ip].map((e) => [e.ts, e]),
+      );
+    }
   }
 }, 60 * 1000); // every 1 minute
+
+// Cleanup stale sender/src summaries to bound memory growth
+const SUMMARY_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+setInterval(
+  () => {
+    const now = Date.now();
+    let removedSenders = 0;
+    let removedSrcIPs = 0;
+
+    for (const senderIP of Object.keys(realtimeSummary)) {
+      const s = realtimeSummary[senderIP];
+      const lastSeenMs = s?.lastSeen ? Date.parse(s.lastSeen) : NaN;
+      if (
+        !Number.isFinite(lastSeenMs) ||
+        now - lastSeenMs > SUMMARY_STALE_TTL_MS
+      ) {
+        delete realtimeSummary[senderIP];
+        delete queryTimeSeries.clientPerMinute[senderIP];
+        delete queryTimeSeries.clientPerMinuteIndex[senderIP];
+        delete senderCategoryTimeSeries[senderIP];
+        delete senderCategoryTimeSeriesIndex[senderIP];
+        removedSenders++;
+      }
+    }
+
+    for (const srcIP of Object.keys(srcIPSummary)) {
+      const src = srcIPSummary[srcIP];
+      const lastSeenMs = src?.lastSeen ? Date.parse(src.lastSeen) : NaN;
+      if (
+        !Number.isFinite(lastSeenMs) ||
+        now - lastSeenMs > SUMMARY_STALE_TTL_MS
+      ) {
+        delete srcIPSummary[srcIP];
+        removedSrcIPs++;
+      }
+    }
+
+    if (removedSenders > 0 || removedSrcIPs > 0) {
+      console.log(
+        `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}`,
+      );
+    }
+  },
+  10 * 60 * 1000,
+); // every 10 minutes
 
 server.on("message", (msg, rinfo) => {
   const log = msg.toString().trim();
   // rinfo.address = the actual syslog sender (device/router/DNS server sending syslog)
   const syslogSender = rinfo.address;
+
+  // Enforce sender permit flag (default allow if not configured yet)
+  if (senderHosts[syslogSender]?.permit === false) return;
 
   // --- query ---
   const queryMatch = log.match(/query from ([\d.]+): #(\d+) ([\w\.-]+)\. A/);
@@ -787,22 +947,13 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   const topCategories = Object.entries(summary.categoryCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([category, count]) => {
-      // collect up to 10 real samples (domains or dstIPs) for this client
+      // collect up to 10 real domain samples for this app-category
       const samples = [];
-      // prefer domain samples (if any domain threats exist)
-      for (const [d, cats] of Object.entries(summary.domainThreats || {})) {
-        if (cats.includes(category)) {
-          samples.push(d);
+      for (const [d, dCount] of Object.entries(summary.domainCounts || {})) {
+        const { category: dCategory } = detectApp(d);
+        if (dCategory === category) {
+          samples.push({ domain: d, count: dCount });
           if (samples.length >= 10) break;
-        }
-      }
-      // if not enough, add dstIP samples
-      if (samples.length < 10) {
-        for (const [ip, cats] of Object.entries(summary.dstIPThreats || {})) {
-          if (cats.includes(category)) {
-            samples.push(ip);
-            if (samples.length >= 10) break;
-          }
         }
       }
       return {
@@ -984,9 +1135,7 @@ fastify.get("/manage/senders", async (request, reply) => {
 // Memory & stats endpoint — comprehensive dashboard data
 fastify.get("/api/v1/stats", async (request, reply) => {
   const mem = process.memoryUsage();
-  const summarySize = roughSizeOfObject(realtimeSummary);
-  const pendingSize = roughSizeOfObject(pendingQueries);
-  const geoCacheSize = roughSizeOfObject(Object.fromEntries(geoCache));
+  const { summarySize, pendingSize, geoCacheSize } = getCachedSizes();
 
   const clientCount = Object.keys(realtimeSummary).length;
   const totalQueries = Object.values(realtimeSummary).reduce(
@@ -1329,13 +1478,24 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   // Top Categories
   const topCategories = Object.entries(globalCategories)
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => ({
-      category,
-      count,
-      percent: totalQueries
-        ? Number(((count / totalQueries) * 100).toFixed(2))
-        : 0,
-    }));
+    .map(([category, count]) => {
+      const samples = [];
+      for (const [domain, dCount] of Object.entries(globalDomains)) {
+        const { category: dCategory } = detectApp(domain);
+        if (dCategory === category) {
+          samples.push({ domain, count: dCount });
+          if (samples.length >= 10) break;
+        }
+      }
+      return {
+        category,
+        count,
+        percent: totalQueries
+          ? Number(((count / totalQueries) * 100).toFixed(2))
+          : 0,
+        samples,
+      };
+    });
 
   // Threats list
   const aggThreatsList = Object.entries(threatAgg)
@@ -1488,7 +1648,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
       serverTime: new Date().toISOString(),
       uptime: {
         seconds: uptimeSeconds,
-        formatted: new Date(uptimeSeconds * 1000).toISOString().substr(11, 8),
+        formatted: formatUptime(uptimeSeconds),
       },
       totalSenders: clientCount, // syslog sender devices
       activeSenders,
@@ -1909,11 +2069,22 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   // ── Top Categories ──
   const topCategories = Object.entries(s.categoryCounts || {})
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => ({
-      category,
-      count,
-      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
-    }));
+    .map(([category, count]) => {
+      const samples = [];
+      for (const [domain, dCount] of Object.entries(s.domainCounts || {})) {
+        const { category: dCategory } = detectApp(domain);
+        if (dCategory === category) {
+          samples.push({ domain, count: dCount });
+          if (samples.length >= 10) break;
+        }
+      }
+      return {
+        category,
+        count,
+        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+        samples,
+      };
+    });
 
   // ── Threats ──
   const senderThreatTotal = Object.values(s.threatCounts || {}).reduce(
@@ -2014,9 +2185,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
 
   // ── System / Process (same as global — server-level) ──
   const mem = process.memoryUsage();
-  const summarySize = roughSizeOfObject(realtimeSummary);
-  const pendingSize = roughSizeOfObject(pendingQueries);
-  const geoCacheSize = roughSizeOfObject(Object.fromEntries(geoCache));
+  const { summarySize, pendingSize, geoCacheSize } = getCachedSizes();
 
   // ── Sender info as single-element list (matches senders.list structure) ──
   const sortedApps = Object.entries(s.appCounts || {})
@@ -2069,7 +2238,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       serverTime: new Date().toISOString(),
       uptime: {
         seconds: uptimeSeconds,
-        formatted: new Date(uptimeSeconds * 1000).toISOString().substr(11, 8),
+        formatted: formatUptime(uptimeSeconds),
       },
       totalSenders: 1, // this is 1 sender (filtered)
       activeSenders: cRealtimeQpm > 0 ? 1 : 0,
