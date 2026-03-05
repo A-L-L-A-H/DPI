@@ -3,6 +3,25 @@ import Fastify from "fastify";
 import fs from "fs";
 import path from "path";
 import { detectApp, getAsnInfo } from "./fingerprints.js";
+import {
+  API_PORT,
+  API_HOST,
+  UDP_PORT,
+  SENDER_HOSTS_FILE,
+  IGNORED_DOMAINS_FILE,
+  SENDERS_PAGE_HTML,
+  SIZE_CACHE_TTL_MS,
+  PENDING_TTL_MS,
+  SUMMARY_STALE_TTL_MS,
+  PENDING_CLEANUP_INTERVAL_MS,
+  SUMMARY_CLEANUP_INTERVAL_MS,
+  TIMESERIES_PRUNE_INTERVAL_MS,
+  TIMESERIES_MINUTE_RETENTION_MS,
+  TIMESERIES_HOUR_RETENTION_MS,
+  BLOCKLIST_REFRESH_INTERVAL_MS,
+  DOMAIN_THREAT_REFRESH_INTERVAL_MS,
+  DEFAULT_IGNORED_DOMAINS,
+} from "./config.js";
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
 // so we can safely cache results for the lifetime of the process.
@@ -34,33 +53,23 @@ import {
 } from "./domainThreats.js";
 
 const fastify = Fastify({ logger: true });
-const API_PORT = 3000;
-const HOST = "0.0.0.0";
 
 // Initialize MaxMind databases & helpers (moved to ./utils.js)
 await initMaxMind();
 // Load blocklists from configured sources
 await updateBlocklists();
 // refresh blocklists every 6 hours
-setInterval(
-  () => {
-    updateBlocklists().catch((e) =>
-      console.error("[blocklist] update failed", e),
-    );
-  },
-  6 * 3600 * 1000,
-); // 6 hours
+setInterval(() => {
+  updateBlocklists().catch((e) =>
+    console.error("[blocklist] update failed", e),
+  );
+}, BLOCKLIST_REFRESH_INTERVAL_MS); // 6 hours
 
 // Load domain-based threat feeds
 await loadDomainThreats();
-setInterval(
-  () => {
-    loadDomainThreats().catch((e) =>
-      console.error("[domain] update failed", e),
-    );
-  },
-  6 * 3600 * 1000,
-); // 6 hours
+setInterval(() => {
+  loadDomainThreats().catch((e) => console.error("[domain] update failed", e));
+}, DOMAIN_THREAT_REFRESH_INTERVAL_MS); // 6 hours
 
 // Blocklist endpoints
 fastify.get("/api/v1/blocklists", async (req, reply) => {
@@ -96,10 +105,6 @@ fastify.post("/api/v1/domain-threats/reload", async (req, reply) => {
 const server = dgram.createSocket("udp4");
 
 // Load senderHosts mapping dari JSON file
-const SENDER_HOSTS_FILE = path.join(
-  import.meta.dirname || ".",
-  "senderHosts.json",
-);
 let senderHosts = {};
 
 function loadSenderHosts() {
@@ -120,9 +125,9 @@ function loadSenderHosts() {
   }
 }
 
-function saveSenderHosts() {
+async function saveSenderHosts() {
   try {
-    fs.writeFileSync(
+    await fs.promises.writeFile(
       SENDER_HOSTS_FILE,
       JSON.stringify(senderHosts, null, 2),
       "utf-8",
@@ -136,10 +141,6 @@ function saveSenderHosts() {
 loadSenderHosts();
 
 // ── Ignored Domains Config ──
-const IGNORED_DOMAINS_FILE = path.join(
-  import.meta.dirname || ".",
-  "ignoredDomains.json",
-);
 let ignoredDomains = [];
 
 function loadIgnoredDomains() {
@@ -151,7 +152,7 @@ function loadIgnoredDomains() {
         `[ignoredDomains] Loaded ${ignoredDomains.length} entries from ${IGNORED_DOMAINS_FILE}`,
       );
     } else {
-      ignoredDomains = ["root-servers.net", "pool.ntp.org"];
+      ignoredDomains = [...DEFAULT_IGNORED_DOMAINS];
       saveIgnoredDomains();
       console.log(
         `[ignoredDomains] File not found, created default with ${ignoredDomains.length} entries`,
@@ -159,13 +160,13 @@ function loadIgnoredDomains() {
     }
   } catch (e) {
     console.error(`[ignoredDomains] Error loading file:`, e.message);
-    ignoredDomains = ["root-servers.net", "pool.ntp.org"];
+    ignoredDomains = [...DEFAULT_IGNORED_DOMAINS];
   }
 }
 
-function saveIgnoredDomains() {
+async function saveIgnoredDomains() {
   try {
-    fs.writeFileSync(
+    await fs.promises.writeFile(
       IGNORED_DOMAINS_FILE,
       JSON.stringify(ignoredDomains, null, 2),
       "utf-8",
@@ -256,7 +257,6 @@ let cachedSizes = {
   geoCacheSize: 0,
   computedAt: 0,
 };
-const SIZE_CACHE_TTL_MS = 15 * 1000; // 15 seconds
 
 function getCachedSizes() {
   const now = Date.now();
@@ -432,9 +432,11 @@ function tickCategoryTimeSeries(category, senderIP) {
 // as strings — zero Date object allocation needed.
 setInterval(() => {
   const now = Date.now();
-  const oneHourAgoISO = new Date(now - 60 * 60 * 1000).toISOString();
+  const oneHourAgoISO = new Date(
+    now - TIMESERIES_MINUTE_RETENTION_MS,
+  ).toISOString();
   const twentyFourHoursAgoISO = new Date(
-    now - 24 * 60 * 60 * 1000,
+    now - TIMESERIES_HOUR_RETENTION_MS,
   ).toISOString();
 
   queryTimeSeries.perMinute = queryTimeSeries.perMinute.filter(
@@ -524,65 +526,62 @@ setInterval(() => {
       );
     }
   }
-}, 60 * 1000); // every 1 minute
+}, TIMESERIES_PRUNE_INTERVAL_MS); // every 1 minute
 
 // Cleanup stale sender/src summaries to bound memory growth
-const SUMMARY_STALE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-setInterval(
-  () => {
-    const now = Date.now();
-    let removedSenders = 0;
-    let removedSrcIPs = 0;
-    let senderHostsModified = false;
 
-    for (const senderIP of Object.keys(realtimeSummary)) {
-      const s = realtimeSummary[senderIP];
-      const lastSeenMs = s?.lastSeen ? Date.parse(s.lastSeen) : NaN;
-      if (
-        !Number.isFinite(lastSeenMs) ||
-        now - lastSeenMs > SUMMARY_STALE_TTL_MS
-      ) {
-        delete realtimeSummary[senderIP];
-        delete queryTimeSeries.clientPerMinute[senderIP];
-        delete queryTimeSeries.clientPerMinuteIndex[senderIP];
-        delete senderCategoryTimeSeries[senderIP];
-        delete senderCategoryTimeSeriesIndex[senderIP];
-        delete senderThreatTimeSeries[senderIP];
-        // Remove auto-created senderHosts entries that have gone stale.
-        // Manually configured entries are preserved so user config is not lost.
-        if (senderHosts[senderIP]?.isAutoCreated) {
-          delete senderHosts[senderIP];
-          senderHostsModified = true;
-        }
-        removedSenders++;
+setInterval(() => {
+  const now = Date.now();
+  let removedSenders = 0;
+  let removedSrcIPs = 0;
+  let senderHostsModified = false;
+
+  for (const senderIP of Object.keys(realtimeSummary)) {
+    const s = realtimeSummary[senderIP];
+    const lastSeenMs = s?.lastSeen ? Date.parse(s.lastSeen) : NaN;
+    if (
+      !Number.isFinite(lastSeenMs) ||
+      now - lastSeenMs > SUMMARY_STALE_TTL_MS
+    ) {
+      delete realtimeSummary[senderIP];
+      delete queryTimeSeries.clientPerMinute[senderIP];
+      delete queryTimeSeries.clientPerMinuteIndex[senderIP];
+      delete senderCategoryTimeSeries[senderIP];
+      delete senderCategoryTimeSeriesIndex[senderIP];
+      delete senderThreatTimeSeries[senderIP];
+      // Remove auto-created senderHosts entries that have gone stale.
+      // Manually configured entries are preserved so user config is not lost.
+      if (senderHosts[senderIP]?.isAutoCreated) {
+        delete senderHosts[senderIP];
+        senderHostsModified = true;
       }
+      removedSenders++;
     }
+  }
 
-    // Persist senderHosts to disk only when auto-created entries were pruned
-    if (senderHostsModified) {
-      saveSenderHosts();
-    }
+  // Persist senderHosts to disk only when auto-created entries were pruned
+  if (senderHostsModified) {
+    saveSenderHosts();
+  }
 
-    for (const srcIP of Object.keys(srcIPSummary)) {
-      const src = srcIPSummary[srcIP];
-      const lastSeenMs = src?.lastSeen ? Date.parse(src.lastSeen) : NaN;
-      if (
-        !Number.isFinite(lastSeenMs) ||
-        now - lastSeenMs > SUMMARY_STALE_TTL_MS
-      ) {
-        delete srcIPSummary[srcIP];
-        removedSrcIPs++;
-      }
+  for (const srcIP of Object.keys(srcIPSummary)) {
+    const src = srcIPSummary[srcIP];
+    const lastSeenMs = src?.lastSeen ? Date.parse(src.lastSeen) : NaN;
+    if (
+      !Number.isFinite(lastSeenMs) ||
+      now - lastSeenMs > SUMMARY_STALE_TTL_MS
+    ) {
+      delete srcIPSummary[srcIP];
+      removedSrcIPs++;
     }
+  }
 
-    if (removedSenders > 0 || removedSrcIPs > 0) {
-      console.log(
-        `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}`,
-      );
-    }
-  },
-  10 * 60 * 1000,
-); // every 10 minutes
+  if (removedSenders > 0 || removedSrcIPs > 0) {
+    console.log(
+      `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}`,
+    );
+  }
+}, SUMMARY_CLEANUP_INTERVAL_MS); // every 10 minutes
 
 server.on("message", (msg, rinfo) => {
   const log = msg.toString().trim();
@@ -841,12 +840,12 @@ server.on("message", (msg, rinfo) => {
   }
 });
 
-server.bind(514, () => {
-  console.log("DNS Syslog listener running on UDP 514");
+server.bind(UDP_PORT, () => {
+  console.log(`DNS Syslog listener running on UDP ${UDP_PORT}`);
 });
 
 // Auto-cleanup stale pending queries (older than 60 seconds)
-const PENDING_TTL_MS = 60 * 1000;
+
 setInterval(() => {
   const now = Date.now();
   let cleaned = 0;
@@ -859,9 +858,19 @@ setInterval(() => {
   if (cleaned > 0) {
     console.log(`[cleanup] Removed ${cleaned} stale pending queries`);
   }
-}, 30 * 1000); // run every 30 seconds
+}, PENDING_CLEANUP_INTERVAL_MS); // run every 30 seconds
 
 // ====== Fastify API ======
+
+// Health check endpoint for monitoring & readiness probes
+fastify.get("/health", (request, reply) => {
+  reply.code(200).send({
+    status: "ok",
+    uptime: formatUptime(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
 // Realtime analysis per IP
 fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   const ip = request.params.ip;
@@ -1210,7 +1219,7 @@ fastify.post("/api/v1/ignored-domains", async (request, reply) => {
     ignoredDomains = domains.filter(
       (d) => typeof d === "string" && d.trim().length > 0,
     );
-    saveIgnoredDomains();
+    await saveIgnoredDomains();
     return { ok: true, ignoredDomains };
   }
   reply.code(400);
@@ -1219,10 +1228,7 @@ fastify.post("/api/v1/ignored-domains", async (request, reply) => {
 
 // ── Static management pages ──
 fastify.get("/manage/senders", async (request, reply) => {
-  const html = fs.readFileSync(
-    path.join(import.meta.dirname || ".", "public", "senders.html"),
-    "utf-8",
-  );
+  const html = fs.readFileSync(SENDERS_PAGE_HTML, "utf-8");
   reply.type("text/html").send(html);
 });
 
@@ -2491,7 +2497,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
 });
 
 // Start Fastify
-fastify.listen({ port: API_PORT, host: HOST }, (err, address) => {
+fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
   if (err) throw err;
   console.log(`Fastify API running at ${address}`);
 });

@@ -1,13 +1,11 @@
 import https from "https";
+import {
+  DOMAIN_THREAT_FEEDS,
+  FETCH_TIMEOUT_MS,
+  DOMAIN_FEED_MAX_PAYLOAD_BYTES,
+} from "./config.js";
 
-const FEEDS = {
-  malware_domain: "https://urlhaus.abuse.ch/downloads/text/",
-  phishing_domain: "https://phishing.army/download/phishing_army_blocklist.txt",
-};
-
-// Fetch timeout and payload size guard — mirrors utils.js fetchTextWithTimeout
-const FETCH_TIMEOUT_MS = 15_000;
-const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024; // 4 MB
+const FEEDS = DOMAIN_THREAT_FEEDS;
 
 let store = {}; // category -> Set(domains)
 
@@ -41,11 +39,11 @@ function fetchText(url) {
 
       res.on("data", (chunk) => {
         bytesSeen += Buffer.byteLength(chunk);
-        if (bytesSeen > MAX_PAYLOAD_BYTES) {
+        if (bytesSeen > DOMAIN_FEED_MAX_PAYLOAD_BYTES) {
           req.destroy();
           reject(
             new Error(
-              `payload too large (>${MAX_PAYLOAD_BYTES / 1024 / 1024} MB)`,
+              `payload too large (>${DOMAIN_FEED_MAX_PAYLOAD_BYTES / 1024 / 1024} MB)`,
             ),
           );
           return;

@@ -1,4 +1,18 @@
 import { Reader } from "@maxmind/geoip2-node";
+import {
+  MAXMIND_COUNTRY_DB,
+  MAXMIND_CITY_DB,
+  MAXMIND_ASN_DB,
+  GEO_CACHE_MAX_SIZE,
+  GEO_CACHE_EVICT_COUNT,
+  THREAT_CACHE_MAX_SIZE,
+  THREAT_CACHE_EVICT_COUNT,
+  THREAT_CATEGORIES,
+  BLOCKLIST_CACHE_DIR,
+  BLOCKLIST_SOURCES_FILE,
+  FETCH_TIMEOUT_MS,
+  BLOCKLIST_MAX_PAYLOAD_BYTES,
+} from "./config.js";
 
 let countryReader = null;
 let cityReader = null;
@@ -6,15 +20,14 @@ let asnReader = null;
 
 // ── GeoCache with LRU-style eviction ──────────────────────────────────────────
 // Map preserves insertion order; we evict the oldest entries when the cap is hit.
-const GEO_CACHE_MAX_SIZE = 50_000;
-const GEO_CACHE_EVICT_COUNT = Math.floor(GEO_CACHE_MAX_SIZE * 0.1); // evict 10 % at a time
+
 export const geoCache = new Map();
 
 export async function initMaxMind() {
   try {
-    countryReader = await Reader.open("GeoLite2-Country.mmdb");
-    cityReader = await Reader.open("GeoLite2-City.mmdb");
-    asnReader = await Reader.open("GeoLite2-ASN.mmdb");
+    countryReader = await Reader.open(MAXMIND_COUNTRY_DB);
+    cityReader = await Reader.open(MAXMIND_CITY_DB);
+    asnReader = await Reader.open(MAXMIND_ASN_DB);
     console.log("MaxMind databases loaded successfully (utils)");
   } catch (err) {
     console.error("Failed to load MaxMind databases:", err.message);
@@ -125,14 +138,6 @@ export function formatBytes(bytes) {
 import fs from "fs/promises";
 import path from "path";
 import IPCIDR from "ip-cidr";
-import { fileURLToPath } from "url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BLOCKLIST_DIR = path.join(__dirname, "blocklists");
-const CACHE_DIR = path.join(BLOCKLIST_DIR, "cache");
-const SOURCES_FILE = path.join(BLOCKLIST_DIR, "sources.json");
-
-export const THREAT_CATEGORIES = ["Malware", "Phishing", "Spam", "Tor"];
 
 // Per-category runtime structure:
 //   ips:           Set<string>   — exact IP matches (O(1) lookup)
@@ -148,8 +153,7 @@ for (const c of THREAT_CATEGORIES) {
 // Per-IP threat result cache — cleared whenever blocklists are reloaded so
 // stale results never escape.  Bounded to 100 k entries with the same LRU
 // eviction strategy used by geoCache.
-const THREAT_CACHE_MAX_SIZE = 100_000;
-const THREAT_CACHE_EVICT_COUNT = Math.floor(THREAT_CACHE_MAX_SIZE * 0.1);
+
 const threatCheckCache = new Map(); // ip -> string[]
 
 function clearThreatCache() {
@@ -173,11 +177,11 @@ function compileBlocklistCidrs(category) {
 
 async function ensureCacheDir() {
   try {
-    await fs.mkdir(CACHE_DIR, { recursive: true });
+    await fs.mkdir(BLOCKLIST_CACHE_DIR, { recursive: true });
   } catch {}
 }
 
-async function fetchTextWithTimeout(url, timeoutMs = 15_000) {
+async function fetchTextWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -185,7 +189,8 @@ async function fetchTextWithTimeout(url, timeoutMs = 15_000) {
     clearTimeout(id);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
-    if (text.length > 2 * 1024 * 1024) throw new Error("payload too large");
+    if (text.length > BLOCKLIST_MAX_PAYLOAD_BYTES)
+      throw new Error("payload too large");
     return text;
   } finally {
     clearTimeout(id);
@@ -215,15 +220,15 @@ async function writeCache(category) {
     updatedAt: new Date().toISOString(),
     sources: blocklistMeta[category].sources || [],
   };
-  const tmp = path.join(CACHE_DIR, `${category}.json.tmp`);
-  const dest = path.join(CACHE_DIR, `${category}.json`);
+  const tmp = path.join(BLOCKLIST_CACHE_DIR, `${category}.json.tmp`);
+  const dest = path.join(BLOCKLIST_CACHE_DIR, `${category}.json`);
   await fs.writeFile(tmp, JSON.stringify(out), "utf8");
   await fs.rename(tmp, dest);
 }
 
 async function readCache(category) {
   try {
-    const file = path.join(CACHE_DIR, `${category}.json`);
+    const file = path.join(BLOCKLIST_CACHE_DIR, `${category}.json`);
     const txt = await fs.readFile(file, "utf8");
     const parsed = JSON.parse(txt);
     blocklists[category].ips = new Set(parsed.ips || []);
@@ -243,7 +248,7 @@ export async function updateBlocklists() {
 
   let sources = {};
   try {
-    const s = await fs.readFile(SOURCES_FILE, "utf8");
+    const s = await fs.readFile(BLOCKLIST_SOURCES_FILE, "utf8");
     sources = JSON.parse(s);
   } catch {
     sources = {};
