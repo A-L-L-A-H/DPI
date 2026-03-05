@@ -222,6 +222,9 @@ const threatTimeSeries = {
   perHour: [], // { ts, count }
   perHourIndex: new Map(), // ts -> entry  (O(1) lookup)
 };
+// Per-sender threat time-series (rolling, same buckets as global)
+// senderIP -> { perMinute: [], perMinuteIndex: Map, perHour: [], perHourIndex: Map }
+const senderThreatTimeSeries = {};
 // Per-category per-minute for sparklines
 const categoryTimeSeries = {}; // category -> [{ts, count}]
 const categoryTimeSeriesIndex = {}; // category -> Map(ts -> entry)  (O(1) lookup)
@@ -320,13 +323,13 @@ function tickTimeSeries(senderIP) {
 }
 
 // Increment threat time-series counters
-function tickThreatTimeSeries(threatCategories) {
+function tickThreatTimeSeries(threatCategories, senderIP) {
   if (!threatCategories || threatCategories.length === 0) return;
   const minKey = getMinuteBucket();
   const hourKey = getHourBucket();
   const hitCount = threatCategories.length;
 
-  // O(1) via index map
+  // Global (O(1) via index map)
   let minEntry = threatTimeSeries.perMinuteIndex.get(minKey);
   if (!minEntry) {
     minEntry = { ts: minKey, count: 0 };
@@ -342,6 +345,34 @@ function tickThreatTimeSeries(threatCategories) {
     threatTimeSeries.perHourIndex.set(hourKey, hourEntry);
   }
   hourEntry.count += hitCount;
+
+  // Per-sender (O(1) via index map)
+  if (senderIP) {
+    if (!senderThreatTimeSeries[senderIP]) {
+      senderThreatTimeSeries[senderIP] = {
+        perMinute: [],
+        perMinuteIndex: new Map(),
+        perHour: [],
+        perHourIndex: new Map(),
+      };
+    }
+    const sts = senderThreatTimeSeries[senderIP];
+    let sMin = sts.perMinuteIndex.get(minKey);
+    if (!sMin) {
+      sMin = { ts: minKey, count: 0 };
+      sts.perMinute.push(sMin);
+      sts.perMinuteIndex.set(minKey, sMin);
+    }
+    sMin.count += hitCount;
+
+    let sHour = sts.perHourIndex.get(hourKey);
+    if (!sHour) {
+      sHour = { ts: hourKey, count: 0 };
+      sts.perHour.push(sHour);
+      sts.perHourIndex.set(hourKey, sHour);
+    }
+    sHour.count += hitCount;
+  }
 }
 
 // Increment per-category time-series (global + per-sender)
@@ -412,6 +443,21 @@ setInterval(() => {
   threatTimeSeries.perHourIndex = new Map(
     threatTimeSeries.perHour.map((e) => [e.ts, e]),
   );
+  // Prune per-sender threat time-series + rebuild indexes
+  for (const ip in senderThreatTimeSeries) {
+    const sts = senderThreatTimeSeries[ip];
+    sts.perMinute = sts.perMinute.filter(
+      (e) => new Date(e.ts).getTime() > oneHourAgo,
+    );
+    sts.perMinuteIndex = new Map(sts.perMinute.map((e) => [e.ts, e]));
+    sts.perHour = sts.perHour.filter(
+      (e) => new Date(e.ts).getTime() > twentyFourHoursAgo,
+    );
+    sts.perHourIndex = new Map(sts.perHour.map((e) => [e.ts, e]));
+    if (sts.perMinute.length === 0 && sts.perHour.length === 0) {
+      delete senderThreatTimeSeries[ip];
+    }
+  }
   // Prune category time-series (keep last 60 min) + rebuild indexes
   for (const cat in categoryTimeSeries) {
     categoryTimeSeries[cat] = categoryTimeSeries[cat].filter(
@@ -472,6 +518,7 @@ setInterval(
     const now = Date.now();
     let removedSenders = 0;
     let removedSrcIPs = 0;
+    let senderHostsModified = false;
 
     for (const senderIP of Object.keys(realtimeSummary)) {
       const s = realtimeSummary[senderIP];
@@ -485,8 +532,20 @@ setInterval(
         delete queryTimeSeries.clientPerMinuteIndex[senderIP];
         delete senderCategoryTimeSeries[senderIP];
         delete senderCategoryTimeSeriesIndex[senderIP];
+        delete senderThreatTimeSeries[senderIP];
+        // Remove auto-created senderHosts entries that have gone stale.
+        // Manually configured entries are preserved so user config is not lost.
+        if (senderHosts[senderIP]?.isAutoCreated) {
+          delete senderHosts[senderIP];
+          senderHostsModified = true;
+        }
         removedSenders++;
       }
+    }
+
+    // Persist senderHosts to disk only when auto-created entries were pruned
+    if (senderHostsModified) {
+      saveSenderHosts();
     }
 
     for (const srcIP of Object.keys(srcIPSummary)) {
@@ -568,6 +627,7 @@ server.on("message", (msg, rinfo) => {
           // recent: newest first, bounded to 20 entries
           recent: [],
           total: 0,
+          threatCountAllTime: 0, // cumulative threat count since sender first seen
           firstSeen: now,
           lastSeen: now,
         };
@@ -629,7 +689,8 @@ server.on("message", (msg, rinfo) => {
           }
           summary.dstIPThreats[dstIP] = ipThreats;
           totalThreatsAllTime += ipThreats.length;
-          tickThreatTimeSeries(ipThreats);
+          summary.threatCountAllTime += ipThreats.length;
+          tickThreatTimeSeries(ipThreats, sender);
         }
       } catch (e) {
         // ignore threat lookup errors
@@ -648,7 +709,8 @@ server.on("message", (msg, rinfo) => {
           }
           summary.domainThreats[domain] = domThreats;
           totalThreatsAllTime += domThreats.length;
-          tickThreatTimeSeries(domThreats);
+          summary.threatCountAllTime += domThreats.length;
+          tickThreatTimeSeries(domThreats, sender);
         }
       } catch (e) {
         // ignore domain threat lookup errors
@@ -745,8 +807,8 @@ server.on("message", (msg, rinfo) => {
         }
         src.domainThreats[domain] = domThreats;
       }
-      // recent per srcIP (keep 50)
-      src.recent.unshift(recentEntry);
+      // recent per srcIP (keep 50) — clone to avoid shared-reference mutation
+      src.recent.unshift({ ...recentEntry });
       if (src.recent.length > 50) src.recent.length = 50;
 
       // optional: log ke console
@@ -1030,6 +1092,10 @@ fastify.get("/api/v1/senders/hosts", async (request, reply) => {
 
 // Update or add sender hostname
 fastify.post("/api/v1/senders/hosts", async (request, reply) => {
+  if (!request.body || typeof request.body !== "object") {
+    reply.code(400);
+    return { ok: false, error: "Request body is required (application/json)" };
+  }
   const { senderIP, hostname, description, location, permit } = request.body;
 
   if (!senderIP || !hostname) {
@@ -1069,6 +1135,14 @@ fastify.patch(
   "/api/v1/senders/hosts/:senderIP/permit",
   async (request, reply) => {
     const { senderIP } = request.params;
+
+    if (!request.body || typeof request.body !== "object") {
+      reply.code(400);
+      return {
+        ok: false,
+        error: "Request body is required (application/json)",
+      };
+    }
     const { permit } = request.body;
 
     if (!senderHosts[senderIP]) {
@@ -1109,6 +1183,10 @@ fastify.get("/api/v1/ignored-domains", async (request, reply) => {
 });
 
 fastify.post("/api/v1/ignored-domains", async (request, reply) => {
+  if (!request.body || typeof request.body !== "object") {
+    reply.code(400);
+    return { ok: false, error: "Request body is required (application/json)" };
+  }
   const { domains } = request.body;
   if (Array.isArray(domains)) {
     ignoredDomains = domains.filter(
@@ -1853,31 +1931,20 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
     .sort((a, b) => a.ts.localeCompare(b.ts))
     .slice(-24);
 
-  // ── Sender threat time-series (from recent events) ──
-  const senderThreatMinMap = {};
-  const senderThreatHourMap = {};
-  for (const r of s.recent || []) {
-    if (r.threats && r.threats.length > 0) {
-      const rd = new Date(r.time);
-      rd.setSeconds(0, 0);
-      const mKey = rd.toISOString();
-      senderThreatMinMap[mKey] =
-        (senderThreatMinMap[mKey] || 0) + r.threats.length;
-      const rh = new Date(r.time);
-      rh.setMinutes(0, 0, 0);
-      const hKey = rh.toISOString();
-      senderThreatHourMap[hKey] =
-        (senderThreatHourMap[hKey] || 0) + r.threats.length;
-    }
-  }
-  const senderThreatMinSeries = Object.entries(senderThreatMinMap)
-    .map(([ts, count]) => ({ ts, count }))
-    .sort((a, b) => a.ts.localeCompare(b.ts))
-    .slice(-60);
-  const senderThreatHourSeries = Object.entries(senderThreatHourMap)
-    .map(([ts, count]) => ({ ts, count }))
-    .sort((a, b) => a.ts.localeCompare(b.ts))
-    .slice(-24);
+  // ── Sender threat time-series (from dedicated senderThreatTimeSeries — accurate) ──
+  const stts = senderThreatTimeSeries[senderIP];
+  const senderThreatMinSeries = stts
+    ? stts.perMinute
+        .slice()
+        .sort((a, b) => a.ts.localeCompare(b.ts))
+        .slice(-60)
+    : [];
+  const senderThreatHourSeries = stts
+    ? stts.perHour
+        .slice()
+        .sort((a, b) => a.ts.localeCompare(b.ts))
+        .slice(-24)
+    : [];
 
   // ── Top DNS query source IPs via this sender ──
   const topSrcIPs = Object.entries(s.srcIPCounts || {})
@@ -2246,7 +2313,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       totalQuerySources: uniqueSrcIPs,
       totalQueries: total,
       totalThreats: senderThreatTotal,
-      totalThreatsAllTime: senderThreatTotal, // for single sender, same
+      totalThreatsAllTime: s.threatCountAllTime || 0,
       sendersWithThreats: senderThreatTotal > 0 ? 1 : 0,
       clientsWithThreats: senderClientsWithThreats.length,
       threatRate: total
