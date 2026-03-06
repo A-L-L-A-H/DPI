@@ -461,6 +461,230 @@ export const domainFingerprints = [
   { pattern: /dyndns\.com|dynect\.net/i, app: "Dyn / DynDNS", category: "DNS" },
   { pattern: /route53\.amazonaws\.com|awsdns/i, app: "AWS Route 53", category: "DNS" },
   { pattern: /doh\.dns\.google|doh\.cloudflare\.com|doh\.nextdns\.io|doh\.adguard\.com|doh\.cleanbrowsing\.org/i, app: "DNS (DoH) Endpoints", category: "DNS" },
+
+  // === EDUCATION & EDTECH ===
+  { pattern: /ruangguru\.com/i, app: "Ruangguru", category: "Education" },
+  { pattern: /zenius\.net/i, app: "Zenius", category: "Education" },
+  { pattern: /brainly\.co\.id|brainly\.com/i, app: "Brainly", category: "Education" },
+  { pattern: /quizizz\.com/i, app: "Quizizz", category: "Education" },
+  { pattern: /kahoot\.it|kahoot\.com/i, app: "Kahoot!", category: "Education" },
+  { pattern: /udemy\.com|udemycdn\.com/i, app: "Udemy", category: "Education" },
+  { pattern: /coursera\.org/i, app: "Coursera", category: "Education" },
+  { pattern: /edx\.org/i, app: "edX", category: "Education" },
+  { pattern: /duolingo\.com/i, app: "Duolingo", category: "Education" },
+  { pattern: /skillshare\.com/i, app: "Skillshare", category: "Education" },
+  { pattern: /classroom\.google\.com/i, app: "Google Classroom", category: "Education" },
+
+  // === DESIGN & CREATIVE ===
+  { pattern: /canva\.com|canvacdn\.com/i, app: "Canva", category: "Design" },
+  { pattern: /figma\.com/i, app: "Figma", category: "Design" },
+  { pattern: /dribbble\.com/i, app: "Dribbble", category: "Design" },
+  { pattern: /behance\.net/i, app: "Behance", category: "Design" },
+  { pattern: /unsplash\.com/i, app: "Unsplash", category: "Design" },
+  { pattern: /pexels\.com/i, app: "Pexels", category: "Design" },
+  { pattern: /pixabay\.com/i, app: "Pixabay", category: "Design" },
+
+  // === CRYPTO & WEB3 ===
+  { pattern: /binance\.com|binance\.me|bnbstatic\.com/i, app: "Binance", category: "Crypto" },
+  { pattern: /indodax\.com/i, app: "Indodax", category: "Crypto" },
+  { pattern: /tokocrypto\.com/i, app: "Tokocrypto", category: "Crypto" },
+  { pattern: /pintu\.co\.id/i, app: "Pintu", category: "Crypto" },
+  { pattern: /pluang\.com/i, app: "Pluang", category: "Crypto" },
+  { pattern: /coinmarketcap\.com/i, app: "CoinMarketCap", category: "Crypto" },
+  { pattern: /coingecko\.com/i, app: "CoinGecko", category: "Crypto" },
+  { pattern: /coinbase\.com/i, app: "Coinbase", category: "Crypto" },
+  { pattern: /kraken\.com/i, app: "Kraken", category: "Crypto" },
+  { pattern: /opensea\.io/i, app: "OpenSea", category: "Crypto" },
+
+  // === TRAVEL & OTA ===
+  { pattern: /traveloka\.com/i, app: "Traveloka", category: "Travel" },
+  { pattern: /tiket\.com/i, app: "Tiket.com", category: "Travel" },
+  { pattern: /pegipegi\.com/i, app: "Pegipegi", category: "Travel" },
+  { pattern: /agoda\.com/i, app: "Agoda", category: "Travel" },
+  { pattern: /booking\.com/i, app: "Booking.com", category: "Travel" },
+  { pattern: /airbnb\.com/i, app: "Airbnb", category: "Travel" },
+  { pattern: /skyscanner\.net/i, app: "Skyscanner", category: "Travel" },
+  { pattern: /tripadvisor\.com/i, app: "TripAdvisor", category: "Travel" },
+  { pattern: /expedia\.com/i, app: "Expedia", category: "Travel" },
+  { pattern: /trip\.com/i, app: "Trip.com", category: "Travel" },
+
+  // === GOVERNMENT & PUBLIC SERVICES ===
+  { pattern: /pajak\.go\.id/i, app: "DJP (Pajak)", category: "Government" },
+  { pattern: /bpjs-kesehatan\.go\.id/i, app: "BPJS Kesehatan", category: "Government" },
+  { pattern: /bpjsketenagakerjaan\.go\.id/i, app: "BPJS Ketenagakerjaan", category: "Government" },
+  { pattern: /kemdikbud\.go\.id/i, app: "Kemdikbud", category: "Government" },
+  { pattern: /kemenkeu\.go\.id/i, app: "Kemenkeu", category: "Government" },
+  { pattern: /kominfo\.go\.id/i, app: "Kominfo", category: "Government" },
+  { pattern: /pln\.co\.id/i, app: "PLN", category: "Government" },
+  { pattern: /kai\.id/i, app: "KAI", category: "Government" },
+  { pattern: /garuda-indonesia\.com/i, app: "Garuda Indonesia", category: "Government" },
+  { pattern: /pedulilindungi\.id|satusehat\.kemkes\.go\.id/i, app: "SatuSehat", category: "Government" },
+  { pattern: /bssn\.go\.id/i, app: "BSSN", category: "Government" },
+  { pattern: /bmkg\.go\.id/i, app: "BMKG", category: "Government" },
+
+  // === DATING & MATCHMAKING ===
+  { pattern: /tinder\.com|gotinder\.com/i, app: "Tinder", category: "Dating" },
+  { pattern: /bumble\.com/i, app: "Bumble", category: "Dating" },
+  { pattern: /okcupid\.com/i, app: "OkCupid", category: "Dating" },
+  { pattern: /badoo\.com/i, app: "Badoo", category: "Dating" },
+  { pattern: /tantanapp\.com/i, app: "Tantan", category: "Dating" },
+  { pattern: /omi\.sg/i, app: "Omi", category: "Dating" },
+
+  // === LOGISTICS & DELIVERY ===
+  { pattern: /jne\.co\.id/i, app: "JNE", category: "Logistics" },
+  { pattern: /jtexpress\.id/i, app: "J&T Express", category: "Logistics" },
+  { pattern: /sicepat\.com/i, app: "SiCepat", category: "Logistics" },
+  { pattern: /anteraja\.id/i, app: "Anteraja", category: "Logistics" },
+  { pattern: /ninjaexpress\.co\.id/i, app: "Ninja Xpress", category: "Logistics" },
+  { pattern: /posindonesia\.co\.id/i, app: "Pos Indonesia", category: "Logistics" },
+  { pattern: /lalamove\.com/i, app: "Lalamove", category: "Logistics" },
+  { pattern: /maxim\.com|taximaxim\.com/i, app: "Maxim", category: "Logistics" },
+  { pattern: /dhl\.com/i, app: "DHL", category: "Logistics" },
+  { pattern: /fedex\.com/i, app: "FedEx", category: "Logistics" },
+  { pattern: /ups\.com/i, app: "UPS", category: "Logistics" },
+
+  // === ADULT CONTENT & GAMBLING (Often heavily filtered) ===
+  { pattern: /pornhub\.com|phncdn\.com/i, app: "Pornhub", category: "Adult" },
+  { pattern: /xvideos\.com|xvideos-cdn\.com/i, app: "XVideos", category: "Adult" },
+  { pattern: /xnxx\.com/i, app: "XNXX", category: "Adult" },
+  { pattern: /onlyfans\.com/i, app: "OnlyFans", category: "Adult" },
+  { pattern: /chaturbate\.com/i, app: "Chaturbate", category: "Adult" },
+  { pattern: /xhamster\.com/i, app: "xHamster", category: "Adult" },
+  { pattern: /slot|judi|casino|poker|togel/i, app: "Gambling Sites", category: "Gambling" }, // Generic catch-all for Indonesian gambling terms
+  { pattern: /bet365\.com/i, app: "Bet365", category: "Gambling" },
+
+  // === SOFTWARE, TECH & DEV TOOLS ===
+  { pattern: /docker\.com/i, app: "Docker", category: "Tech & Dev" },
+  { pattern: /kubernetes\.io/i, app: "Kubernetes", category: "Tech & Dev" },
+  { pattern: /stackoverflow\.com/i, app: "Stack Overflow", category: "Tech & Dev" },
+  { pattern: /npm|npmjs\.com/i, app: "NPM", category: "Tech & Dev" },
+  { pattern: /pypi\.org/i, app: "PyPI", category: "Tech & Dev" },
+  { pattern: /mysql\.com|postgresql\.org|mongodb\.com/i, app: "Databases", category: "Tech & Dev" },
+  { pattern: /elastic\.co/i, app: "Elastic", category: "Tech & Dev" },
+  { pattern: /datadoghq\.com/i, app: "Datadog", category: "Tech & Dev" },
+  { pattern: /newrelic\.com/i, app: "New Relic", category: "Tech & Dev" },
+  { pattern: /grafana\.com/i, app: "Grafana", category: "Tech & Dev" },
+  { pattern: /jetbrains\.com/i, app: "JetBrains", category: "Tech & Dev" },
+  { pattern: /postman\.com/i, app: "Postman", category: "Tech & Dev" },
+  { pattern: /oracle\.com/i, app: "Oracle", category: "Tech & Dev" },
+  { pattern: /cisco\.com/i, app: "Cisco", category: "Tech & Dev" },
+  { pattern: /ibm\.com/i, app: "IBM", category: "Tech & Dev" },
+
+  // === AUTOMOTIVE & RIDE HAILING ===
+  { pattern: /toyota\.astra\.co\.id/i, app: "Toyota Astra", category: "Automotive" },
+  { pattern: /honda-indonesia\.com/i, app: "Honda", category: "Automotive" },
+  { pattern: /wuling\.id/i, app: "Wuling", category: "Automotive" },
+  { pattern: /hyundai\.com/i, app: "Hyundai", category: "Automotive" },
+  { pattern: /mybluebird\.id|bluebirdgroup\.com/i, app: "Blue Bird", category: "Ride Hailing" },
+  { pattern: /uber\.com/i, app: "Uber", category: "Ride Hailing" },
+  { pattern: /lyft\.com/i, app: "Lyft", category: "Ride Hailing" },
+
+  // === HEALTHCARE & TELEMEDICINE ===
+  { pattern: /halodoc\.com/i, app: "Halodoc", category: "Healthcare" },
+  { pattern: /alodokter\.com/i, app: "Alodokter", category: "Healthcare" },
+  { pattern: /klikdokter\.com/i, app: "KlikDokter", category: "Healthcare" },
+  { pattern: /mitrakeluarga\.com/i, app: "Mitra Keluarga", category: "Healthcare" },
+  { pattern: /siloamhospitals\.com/i, app: "Siloam Hospitals", category: "Healthcare" },
+
+  // === IoT, SMART HOME & CCTV ===
+  { pattern: /tplinkcloud\.com|tplinkra\.com|tplinkmifi\.com/i, app: "TP-Link / Tapo", category: "IoT & Smart Home" },
+  { pattern: /xiaomi\.com|xiaomi\.net|mi\.com|miot-spec\.org/i, app: "Xiaomi / Mi Home", category: "IoT & Smart Home" },
+  { pattern: /ezvizlife\.com|ezviz\.com|hik-connect\.com|hikvision/i, app: "Hikvision / EZVIZ", category: "IoT & CCTV" },
+  { pattern: /dahuasecurity\.com|imoulife\.com/i, app: "Dahua / Imou", category: "IoT & CCTV" },
+  { pattern: /bardi\.co\.id|tuya(?:eu|us|cn|in)\.com|tuyacn\.com/i, app: "Tuya / Bardi Smart Home", category: "IoT & Smart Home" },
+  { pattern: /sonoff\.tech|ewelink\.cc/i, app: "Sonoff / eWeLink", category: "IoT & Smart Home" },
+  { pattern: /ring\.com/i, app: "Ring (Amazon)", category: "IoT & Smart Home" },
+  { pattern: /arlo\.com|netgear\.com/i, app: "Arlo / Netgear", category: "IoT & CCTV" },
+  { pattern: /wyzecam\.com|wyze\.com/i, app: "Wyze", category: "IoT & CCTV" },
+  { pattern: /philips-hue\.com|meethue\.com/i, app: "Philips Hue", category: "IoT & Smart Home" },
+
+  // === SMART TV & STREAMING DEVICES ===
+  { pattern: /samsungcloud\.com|samsungqbe\.com|samsungrm\.net|samsungacr\.com/i, app: "Samsung Smart TV", category: "Smart TV" },
+  { pattern: /lge\.com|lgsmarttv\.com|lgtvsdp\.com|lgappstv\.com/i, app: "LG Smart TV (webOS)", category: "Smart TV" },
+  { pattern: /roku\.com|rokutime\.com|logs\.roku\.com/i, app: "Roku", category: "Smart TV" },
+  { pattern: /vizio\.com|tvinteractive\.tv/i, app: "Vizio SmartCast", category: "Smart TV" },
+  { pattern: /apple\.com\/apple-tv/i, app: "Apple TV", category: "Smart TV" },
+  { pattern: /hisense\.com|vidaa\.com/i, app: "Hisense / Vidaa", category: "Smart TV" },
+  { pattern: /tcl\.com/i, app: "TCL Smart TV", category: "Smart TV" },
+
+  // === FITNESS & WEARABLES ===
+  { pattern: /garmin\.com|garminconnect\.com/i, app: "Garmin", category: "Fitness" },
+  { pattern: /fitbit\.com/i, app: "Fitbit", category: "Fitness" },
+  { pattern: /strava\.com/i, app: "Strava", category: "Fitness" },
+  { pattern: /polar\.com/i, app: "Polar", category: "Fitness" },
+  { pattern: /myfitnesspal\.com/i, app: "MyFitnessPal", category: "Fitness" },
+
+  // === GAMING SPECIFIC SERVERS / LAUNCHERS ===
+  { pattern: /steampowered\.com|steamcommunity\.com|steamserver\.net|steamcontent\.com|steamstatic\.com/i, app: "Steam", category: "Gaming" },
+  { pattern: /epicgames\.com|epicgames\.dev|unrealengine\.com/i, app: "Epic Games", category: "Gaming" },
+  { pattern: /riotgames\.com|leagueoflegends\.com|valorant\.com/i, app: "Riot Games", category: "Gaming" },
+  { pattern: /blizzard\.com|battle\.net|blzstatic\.cn/i, app: "Blizzard", category: "Gaming" },
+  { pattern: /ea\.com|origin\.com|tnt-ea\.com/i, app: "EA Games", category: "Gaming" },
+  { pattern: /ubisoft\.com|ubi\.com/i, app: "Ubisoft", category: "Gaming" },
+  { pattern: /playstation\.com|playstation\.net|sony\.com/i, app: "PlayStation", category: "Gaming" },
+  { pattern: /xbox\.com|xboxlive\.com|microsoft\.com.*xbox/i, app: "Xbox", category: "Gaming" },
+  { pattern: /minecraft\.net|mojang\.com/i, app: "Minecraft", category: "Gaming" },
+  { pattern: /roblox\.com|rbxcdn\.com/i, app: "Roblox", category: "Gaming" },
+  { pattern: /mihoyo\.com|hoyoverse\.com|genshin\.hoyoverse/i, app: "Genshin/HoYoverse", category: "Gaming" },
+  { pattern: /pubg\.com|pubgmobile\.com/i, app: "PUBG", category: "Gaming" },
+  { pattern: /supercell\.com/i, app: "Supercell", category: "Gaming" },
+  { pattern: /netmarble\.com/i, app: "Netmarble", category: "Gaming" },
+  { pattern: /netease\.com|163\.com/i, app: "NetEase", category: "Gaming" },
+  { pattern: /nintendo\.com/i, app: "Nintendo", category: "Gaming" },
+  { pattern: /square-enix\.com/i, app: "Square Enix", category: "Gaming" },
+  { pattern: /bandainamco\.(?:com|eu)/i, app: "Bandai Namco", category: "Gaming" },
+  { pattern: /ncsoft\.com/i, app: "NCSoft", category: "Gaming" },
+  { pattern: /eslgaming\.com|esl\.tv/i, app: "ESL", category: "Gaming" },
+  { pattern: /garena\.com|garenagames\.com|booyah\.tv/i, app: "Garena / Booyah", category: "Gaming" },
+  { pattern: /mobilelegends\.com|moonton\.com/i, app: "Mobile Legends / Moonton", category: "Gaming" },
+  { pattern: /megaxus\.com/i, app: "Megaxus", category: "Gaming" },
+  { pattern: /playpark\.com|asiasoft\.net/i, app: "PlayPark / Asiasoft", category: "Gaming" },
+  { pattern: /lytogame\.com|lyto\.net/i, app: "Lyto", category: "Gaming" },
+
+  // === ANIME, MANGA & COMICS ===
+  { pattern: /myanimelist\.net/i, app: "MyAnimeList", category: "Entertainment" },
+  { pattern: /webtoons\.com|linewebtoon\.com/i, app: "Webtoon", category: "Entertainment" },
+  { pattern: /kakaopage\.com|kakaocorp\.com\/page/i, app: "KakaoPage", category: "Entertainment" },
+  { pattern: /mangadex\.org/i, app: "MangaDex", category: "Entertainment" },
+
+  // === FILE SHARING & TORRENTING ===
+  { pattern: /mediafire\.com/i, app: "MediaFire", category: "File Sharing" },
+  { pattern: /mega\.nz|mega\.co\.nz/i, app: "MEGA", category: "File Sharing" },
+  { pattern: /zippyshare\.com/i, app: "Zippyshare", category: "File Sharing" }, // Legacy but common
+  { pattern: /4shared\.com/i, app: "4shared", category: "File Sharing" },
+  { pattern: /rapidgator\.net/i, app: "Rapidgator", category: "File Sharing" },
+  { pattern: /uptobox\.com/i, app: "Uptobox", category: "File Sharing" },
+  { pattern: /1fichier\.com/i, app: "1fichier", category: "File Sharing" },
+  { pattern: /thepiratebay\.org/i, app: "The Pirate Bay", category: "File Sharing" }, // Explicit Torrent
+  { pattern: /1337x\.to/i, app: "1337x", category: "File Sharing" },
+  { pattern: /rarbg\.to|rarbgget\.org/i, app: "RARBG (Archives)", category: "File Sharing" },
+  { pattern: /nyaa\.si/i, app: "Nyaa", category: "File Sharing" },
+
+  // === ANALYTICS & TELEMETRY BACKGROUND NOISE ===
+  { pattern: /appsflyer\.com|appsflyerhq\.com/i, app: "AppsFlyer Telemetry", category: "Analytics & Trackers" },
+  { pattern: /adjust\.com/i, app: "Adjust Analytics", category: "Analytics & Trackers" },
+  { pattern: /branch\.io/i, app: "Branch Metrics", category: "Analytics & Trackers" },
+  { pattern: /app-measurement\.com|crashlytics\.com|gvt1\.com/i, app: "Google Firebase/Crashlytics", category: "Analytics & Trackers" },
+  { pattern: /sentry\.io/i, app: "Sentry Error Tracking", category: "Analytics & Trackers" },
+  { pattern: /bugsnag\.com/i, app: "Bugsnag Error Tracking", category: "Analytics & Trackers" },
+  { pattern: /mixpanel\.com/i, app: "Mixpanel", category: "Analytics & Trackers" },
+  { pattern: /amplitude\.com/i, app: "Amplitude", category: "Analytics & Trackers" },
+  { pattern: /flurry\.com/i, app: "Flurry Analytics", category: "Analytics & Trackers" },
+  { pattern: /onesignal\.com/i, app: "OneSignal Push", category: "Analytics & Trackers" },
+  { pattern: /pusher\.com/i, app: "Pusher WebSockets", category: "Analytics & Trackers" },
+
+  // === CLOUD GAMING ===
+  { pattern: /geforcenow\.com|nvidiagrid\.net/i, app: "Nvidia GeForce NOW", category: "Cloud Gaming" },
+  { pattern: /xbox\.com\/play|xcloud/i, app: "Xbox Cloud Gaming", category: "Cloud Gaming" },
+
+  // === VPN / CIRCUMVENTION EXTRA ===
+  { pattern: /protonmail\.com|proton\.me/i, app: "ProtonMail", category: "Privacy Services" },
+  { pattern: /duckduckgo\.com/i, app: "DuckDuckGo", category: "Search & Privacy" },
+  { pattern: /brave\.com/i, app: "Brave Browser/Search", category: "Search & Privacy" },
+  { pattern: /signal\.org|signal\.art/i, app: "Signal Privacy Proxy", category: "Privacy Services" },
+  { pattern: /tailscale\.com/i, app: "Tailscale", category: "VPN & Proxy" },
+  { pattern: /zerotier\.com/i, app: "ZeroTier", category: "VPN & Proxy" },
+  { pattern: /cloudflareclient\.com/i, app: "WARP Client", category: "VPN & Proxy" },
 ];
 
 // ASN → Company friendly name mapping
@@ -600,6 +824,200 @@ export const asnMapping = {
   396574: { company: "Verisign", type: "DNS/Root" },
   42: { company: "PCH (Anycast DNS)", type: "DNS" },
   112: { company: "Root Name Servers", type: "DNS" },
+
+  // === ADDITIONAL INDONESIAN ISPs ===
+  132050: { company: "MNC Play", type: "ISP" },
+  132034: { company: "Balifiber", type: "ISP" },
+  136128: { company: "Transvision", type: "ISP" },
+  9280: { company: "Lintasarta", type: "ISP" },
+  131102: { company: "Iforte", type: "ISP" },
+  131559: { company: "Moratelindo", type: "ISP" },
+  132801: { company: "Hypernet", type: "ISP" },
+  55688: { company: "Maxindo", type: "ISP" },
+  4598: { company: "Berca", type: "ISP" },
+  131744: { company: "Lintas Jaringan Nusantara", type: "ISP" },
+  136125: { company: "D-Net", type: "ISP" },
+  132205: { company: "Indonet", type: "ISP" },
+
+  // === ADDITIONAL CLOUD & HOSTING ===
+  141995: { company: "Niagahoster", type: "Hosting" },
+  131758: { company: "IDCloudHost", type: "Hosting" },
+  55990: { company: "Huawei Cloud", type: "Cloud" },
+  136907: { company: "Huawei Cloud", type: "Cloud" },
+
+  // === ADDITIONAL CYBERSECURITY & DNS ===
+  30036: { company: "Mediacom", type: "ISP" },
+  29788: { company: "Veepee", type: "Hosting" },
+
+  // === MORE GLOBAL CARRIERS ===
+  3320: { company: "Deutsche Telekom", type: "Carrier" },
+  6830: { company: "Liberty Global", type: "Carrier" },
+  5511: { company: "Orange S.A.", type: "Carrier" },
+  3215: { company: "Orange S.A.", type: "Carrier" },
+  1273: { company: "Vodafone", type: "Carrier" },
+  2856: { company: "BT (British Telecom)", type: "Carrier" },
+  13237: { company: "Euroweb", type: "Carrier" },
+
+  // === HOSTING & CLOUD (MORE GLOBAL & REGIONAL) ===
+  46606: { company: "Google", type: "Cloud/Edge" },
+  22207: { company: "Google", type: "Cloud/Search" },
+  16509: { company: "Amazon AWS", type: "Cloud" },
+  396982: { company: "Amazon AWS", type: "Cloud/Edge" },
+  5089: { company: "Virgin Media", type: "ISP" },
+  5607: { company: "Sky Broadband", type: "ISP" },
+  209: { company: "CenturyLink (Lumen)", type: "Carrier" },
+  3856: { company: "Packet Clearing House", type: "DNS/Infra" },
+  42: { company: "Packet Clearing House", type: "DNS/Infra" },
+  53667: { company: "FranTech Solutions", type: "Hosting" },
+  62282: { company: "Hostinger", type: "Hosting" },
+  47583: { company: "Hostinger", type: "Hosting" },
+  63949: { company: "Linode", type: "Cloud" },
+  63023: { company: "G-Core Labs", type: "CDN/Hosting" },
+  3462: { company: "Hinet (Chunghwa Telecom)", type: "ISP" },
+  3786: { company: "LG Dacom", type: "ISP" },
+  4766: { company: "Korea Telecom", type: "ISP" },
+  9318: { company: "SK Broadband", type: "ISP" },
+  10036: { company: "StarHub", type: "ISP" },
+  4657: { company: "Singtel", type: "ISP" },
+  45474: { company: "ViewQwest", type: "ISP" },
+
+  // === GOVERNMENT & EDUCATIONAL TARGETS ===
+  2107: { company: "NASA", type: "Government" },
+  11537: { company: "Internet2", type: "Academic" },
+  786: { company: "Jisc (UK Education)", type: "Academic" },
+  680: { company: "DFN (German Education)", type: "Academic" },
+  137: { company: "GARR (Italian Education)", type: "Academic" },
+
+  // === ADDITIONAL ASIAN PROVIDERS ===
+  17552: { company: "True Internet (Thailand)", type: "ISP" },
+  7470: { company: "True Internet (Thailand)", type: "ISP" },
+  45271: { company: "AIS (Thailand)", type: "ISP" },
+  131090: { company: "Tencent Cloud (Jakarta)", type: "Cloud" },
+  132061: { company: "Aliyun (Alibaba Cloud Jakarta)", type: "Cloud" },
+  38266: { company: "Biznet (Bali Node)", type: "ISP" },
+  132174: { company: "MNC Play (Media Nusantara Citra)", type: "ISP" },
+
+  // === IoT, SMART TV & ELECTRONICS ===
+  31110: { company: "Samsung Electronics", type: "Electronics/IoT" },
+  19692: { company: "LG Electronics", type: "Electronics/IoT" },
+  5615: { company: "Xiaomi", type: "Electronics/IoT" },
+  140801: { company: "Sony", type: "Electronics/IoT" },
+  58536: { company: "Tuya Smart", type: "IoT Cloud" },
+  141152: { company: "Hikvision", type: "IoT/CCTV" },
+  134015: { company: "Dahua Technology", type: "IoT/CCTV" },
+
+  // === ADDITIONAL CLOUD PLATFORMS ===
+  396998: { company: "Snowflake", type: "Cloud/Data" },
+  394161: { company: "Datadog", type: "Cloud/Analytics" },
+  140130: { company: "Twillio", type: "Cloud/Comms" },
+  396986: { company: "FastButton (Fastly)", type: "CDN" },
+  9002: { company: "RETN", type: "Carrier" },
+  3491: { company: "PCCW Global", type: "Carrier" },
+  58453: { company: "Telin (Telkom Indonesia Int)", type: "Carrier" },
+
+  // === MASSIVE INFRASTRUCTURE & BACKBONE ===
+  174: { company: "Cogent Communications", type: "Tier1 Carrier" },
+  3356: { company: "CenturyLink (Level 3)", type: "Tier1 Carrier" },
+  6453: { company: "TATA Communications", type: "Tier1 Carrier" },
+  6762: { company: "Seabone (Telecom Italia)", type: "Tier1 Carrier" },
+  2914: { company: "NTT America", type: "Tier1 Carrier" },
+  3257: { company: "GTT Communications", type: "Tier1 Carrier" },
+  1299: { company: "Arelion (Telia)", type: "Tier1 Carrier" },
+  7018: { company: "AT&T Services", type: "Tier1 Carrier" },
+  6830: { company: "Liberty Global", type: "Tier1 Carrier" },
+  5511: { company: "Orange", type: "Tier1 Carrier" },
+  4637: { company: "Telstra", type: "Tier1 Carrier" },
+  6461: { company: "Zayo Bandwidth", type: "Tier1 Carrier" },
+
+  // === MAJOR CLOUD REGIONS & SPECIFICS ===
+  // Microsoft/Azure variations
+  8075: { company: "Microsoft (Corp/Cloud)", type: "Cloud" },
+  8068: { company: "Microsoft (Other)", type: "Cloud" },
+  8069: { company: "Microsoft (Other)", type: "Cloud" },
+  23468: { company: "Microsoft (Skype)", type: "Cloud / Comms" },
+  // AWS variations
+  16509: { company: "Amazon AWS (Core)", type: "Cloud" },
+  14618: { company: "Amazon AWS (Regional)", type: "Cloud" },
+  16591: { company: "Amazon AWS (Gov)", type: "Cloud" },
+  8987: { company: "Amazon AWS (Edge)", type: "Cloud / Edge" },
+  // Google variations
+  15169: { company: "Google (Core)", type: "Cloud" },
+  36492: { company: "Google (Cloud)", type: "Cloud" },
+  31500: { company: "Google (Corporate)", type: "Cloud" },
+  43515: { company: "Google (Corporate)", type: "Cloud" },
+  396982: { company: "Google (Cloud Platform)", type: "Cloud" },
+
+  // === GAMING INFRASTRUCTURE ===
+  57169: { company: "Activision Blizzard", type: "Gaming" },
+  57579: { company: "Blizzard Entertainment", type: "Gaming" },
+  32590: { company: "Valve Corporation (Steam)", type: "Gaming" },
+  55095: { company: "Valve Corporation (Steam)", type: "Gaming" },
+  21342: { company: "Electronic Arts (EA)", type: "Gaming" },
+  23311: { company: "Nintendo", type: "Gaming" },
+  12849: { company: "Sony Interactive (PlayStation)", type: "Gaming" },
+  25369: { company: "Bandai Namco", type: "Gaming" },
+  53123: { company: "Riot Games", type: "Gaming" },
+  62651: { company: "Epic Games", type: "Gaming" },
+  19679: { company: "Roblox", type: "Gaming" },
+
+  // === SECURITY & PROXY ASNs ===
+  // Often used to map anonymous traffic or enterprise security proxies
+  13335: { company: "Cloudflare", type: "CDN / Security" },
+  394536: { company: "Cloudflare Warp", type: "VPN / Proxy" },
+  398086: { company: "Zscaler (Proxy)", type: "Enterprise Security" },
+  32029: { company: "Zscaler (Proxy)", type: "Enterprise Security" },
+  22616: { company: "Forcepoint", type: "Enterprise Security" },
+  25700: { company: "Palo Alto Networks", type: "Enterprise Security" },
+  14080: { company: "Palo Alto Networks", type: "Enterprise Security" },
+  12845: { company: "Fortinet", type: "Enterprise Security" },
+  26735: { company: "Cisco Umbrella (OpenDNS)", type: "Enterprise Security" },
+  46887: { company: "LightSpeed Web Filter", type: "Enterprise Security" },
+
+  // === ASIAN REGIONAL ISPS & CLOUD ===
+  // Japan
+  4713: { company: "NTT Communications (Japan)", type: "ISP" },
+  2516: { company: "KDDI Corporation (Japan)", type: "ISP" },
+  17676: { company: "SoftBank (Japan)", type: "ISP" },
+  // Korea
+  4766: { company: "Korea Telecom", type: "ISP" },
+  9318: { company: "SK Broadband", type: "ISP" },
+  3786: { company: "LG Dacom", type: "ISP" },
+  // Taiwan
+  3462: { company: "Chunghwa Telecom (HiNet)", type: "ISP" },
+  // China
+  4134: { company: "China Telecom", type: "ISP" },
+  4809: { company: "China Telecom (CN2)", type: "ISP" },
+  4837: { company: "China Unicom", type: "ISP" },
+  9808: { company: "China Mobile", type: "ISP" },
+  132203: { company: "Tencent (Mainland)", type: "Cloud" },
+  132525: { company: "Tencent (International)", type: "Cloud" },
+  37963: { company: "Alibaba Cloud / AliCloud", type: "Cloud" },
+  45102: { company: "Alibaba Cloud (Intl)", type: "Cloud" },
+  // India
+  9498: { company: "Airtel / Bharti", type: "ISP" },
+  55836: { company: "Reliance Jio", type: "ISP" },
+  17488: { company: "Hathway", type: "ISP" },
+
+  // === CRYPTO / WEB3 INFRASTRUCTURE ===
+  31898: { company: "Oracle (Often runs Solana/Validators)", type: "Cloud" }, // Oracle is big in Crypto nodes
+  210644: { company: "AEZA International (Often Crypto/VPN)", type: "Hosting" },
+  199616: { company: "Aoyun (Offshore Hosting)", type: "Hosting" },
+  200020: { company: "Changex (Crypto/Offshore)", type: "Hosting" },
+
+  // === EUROPEAN / GLOBAL HOSTING TARGETS ===
+  24940: { company: "Hetzner Online (Germany)", type: "Hosting" },
+  213230: { company: "Hetzner Online (Germany)", type: "Hosting" },
+  16276: { company: "OVH SAS (France)", type: "Hosting" },
+  35540: { company: "OVH SAS (France)", type: "Hosting" },
+  12876: { company: "Scaleway (France)", type: "Cloud / Hosting" },
+  5089: { company: "Virgin Media (UK)", type: "ISP" },
+  2856: { company: "BT (UK)", type: "ISP" },
+  3215: { company: "Orange S.A. (France)", type: "ISP" },
+
+  // === LATAM ISPS ===
+  8151: { company: "Uninet / Telmex (Mexico)", type: "ISP" },
+  10429: { company: "Telefonica Brasil", type: "ISP" },
+  28573: { company: "Claro (Brasil)", type: "ISP" },
 };
 
 // Detect app & category from domain
