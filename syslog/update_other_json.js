@@ -15,10 +15,13 @@ const updatedData = otherData.map(item => {
     return item;
 });
 
-fs.writeFileSync(otherPath, JSON.stringify(updatedData, null, 4));
-console.log(`Updated ${updatedData.filter(i => i.app !== null).length} domains in other.json`);
-const remaining = updatedData.filter(i => i.app === null);
-console.log(`Remaining unmapped: ${remaining.length} / ${otherData.length}`);
-if (remaining.length > 0) {
-    console.log('Sample unmapped:', remaining.slice(0, 5).map(i => i.domain));
+const filteredData = updatedData
+    .filter(item => !item.app)
+    .map(item => ({ domain: item.domain, count: item.count }));
+
+fs.writeFileSync(otherPath, JSON.stringify(filteredData, null, 4));
+console.log(`Removed ${updatedData.length - filteredData.length} mapped domains from other.json`);
+console.log(`Remaining unmapped: ${filteredData.length}`);
+if (filteredData.length > 0) {
+    console.log('Sample unmapped:', filteredData.slice(0, 5).map(i => i.domain));
 }
