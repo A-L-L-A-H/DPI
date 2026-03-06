@@ -3832,7 +3832,7 @@ export function detectApp(domain) {
       return { app: fp.app, category: fp.category };
     }
   }
-  return { app: null, category: "Misc" };
+  return { app: null, category: "Other" };
 }
 
 // Get friendly ASN info
