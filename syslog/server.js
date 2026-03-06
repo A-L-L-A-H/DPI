@@ -23,6 +23,12 @@ import {
   DEFAULT_IGNORED_DOMAINS,
 } from "./config.js";
 
+import {
+  loadDomainThreats,
+  checkDomain,
+  getDomainSummary,
+} from "./domainThreats.js";
+
 // Persistent cache for detectApp — the function is pure (same domain → same result)
 // so we can safely cache results for the lifetime of the process.
 // This eliminates repeated fingerprint scanning for the same domain across all
@@ -32,6 +38,18 @@ function detectAppCached(domain) {
   let result = _detectAppCache.get(domain);
   if (!result) {
     result = detectApp(domain);
+
+    // If native fingerprint leaves app as null, check if it's a known threat
+    if (!result.app) {
+      const threats = checkDomain(domain);
+      if (threats && threats.length > 0) {
+        result = {
+          app: `Blocked: ${threats[0]}`,
+          category: "Threats"
+        };
+      }
+    }
+
     _detectAppCache.set(domain, result);
   }
   return result;
@@ -46,11 +64,6 @@ import {
   checkThreat,
   getBlocklistSummary,
 } from "./utils.js";
-import {
-  loadDomainThreats,
-  checkDomain,
-  getDomainSummary,
-} from "./domainThreats.js";
 import redis, { saveToHash, loadFromHash, incrHashField } from "./redis.js";
 
 const fastify = Fastify({ logger: true });
