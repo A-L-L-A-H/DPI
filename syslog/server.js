@@ -2551,6 +2551,46 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   };
 });
 
+// ====== Specific Category Domain List ======
+fastify.get("/api/v1/category/:category/domains", async (request, reply) => {
+  const { category } = request.params;
+  const { senderIP } = request.query;
+  const decodedCategory = decodeURIComponent(category).toLowerCase();
+
+  const categoryDomains = {};
+
+  const summariesToScan = senderIP && realtimeSummary[senderIP]
+    ? [realtimeSummary[senderIP]]
+    : Object.values(realtimeSummary);
+
+  for (const s of summariesToScan) {
+    for (const [domain, count] of Object.entries(s.domainCounts || {})) {
+      const { category: dCat, app } = detectAppCached(domain);
+      if (dCat && dCat.toLowerCase() === decodedCategory) {
+        if (!categoryDomains[domain]) {
+          categoryDomains[domain] = { count: 0, app };
+        }
+        categoryDomains[domain].count += count;
+      }
+    }
+  }
+
+  const domains = Object.entries(categoryDomains)
+    .sort((a, b) => b[1].count - a[1].count)
+    .map(([domain, data]) => ({
+      domain,
+      count: data.count,
+      app: data.app
+    }));
+
+  return {
+    category,
+    senderIP: senderIP || "all",
+    totalDomains: domains.length,
+    domains
+  };
+});
+
 // Start Fastify
 fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
   if (err) throw err;
