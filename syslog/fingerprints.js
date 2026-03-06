@@ -4,9 +4,9 @@
 export const domainFingerprints = [
   // === VIDEO STREAMING ===
   { pattern: /youtube\.com|ytimg\.com|googlevideo\.com|yt3\.ggpht\.com/i, app: "YouTube", category: "Video Streaming" },
-  { pattern: /netflix\.com|nflxvideo\.net|nflximg\.net|nflximg\.com|nflxext\.com/i, app: "Netflix", category: "Video Streaming" },
-  { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokpangle\.us|i18n-pglstatp\.com|ibyteimg\.com|isnssdk\.com|byteglb\.com|byteoversea\.net|ibytedtos\.com/i, app: "TikTok", category: "Video Streaming" },
-  { pattern: /snackvideo\.in|kwaipros?\.com|kwai-pro\.com|kwai\.net|kwai\.com/i, app: "SnackVideo / Kwai", category: "Video Streaming" },
+  { pattern: /netflix\.com|nflxvideo\.net|nflximg\.net|nflximg\.com|nflxext\.com|nflxso\.net/i, app: "Netflix", category: "Video Streaming" },
+  { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokpangle\.us|i18n-pglstatp\.com|ibyteimg\.com|isnssdk\.com|byteglb\.com|byteoversea\.net|ibytedtos\.com|tiktokrow-cdn\.com|ttlivecdn\.com|byteeffecttos-g\.com|ttwstatic\.com|ovscdns\.net/i, app: "TikTok", category: "Video Streaming" },
+  { pattern: /snackvideo\.in|kwaipros?\.com|kwai-pro\.com|kwai\.net|kwai\.com|kuaishou\.com/i, app: "SnackVideo / Kwai / Kuaishou", category: "Video Streaming" },
   { pattern: /twitch\.tv|twitchcdn\.net|jtvnw\.net/i, app: "Twitch", category: "Video Streaming" },
   { pattern: /vimeo\.com|vimeocdn\.com/i, app: "Vimeo", category: "Video Streaming" },
   { pattern: /dailymotion\.com/i, app: "Dailymotion", category: "Video Streaming" },
@@ -19,7 +19,8 @@ export const domainFingerprints = [
   { pattern: /peacocktv\.com|peacock\.tv/i, app: "Peacock", category: "Video Streaming" },
   { pattern: /crunchyroll\.com|crunchyrollcdn\.com/i, app: "Crunchyroll", category: "Video Streaming" },
   { pattern: /funimation\.com/i, app: "Funimation", category: "Video Streaming" },
-  { pattern: /viu\.com/i, app: "Viu", category: "Video Streaming" },
+  { pattern: /viu\.com|vidoza\.net|vidlox\.me|like-video\.com|likee\.video/i, app: "Viu / Likee", category: "Video Streaming" },
+  { pattern: /capcutstatic\.com/i, app: "CapCut", category: "Video Streaming" },
   { pattern: /iqiyi\.com|iqiyi\.net|qiyi\.com/i, app: "iQIYI", category: "Video Streaming" },
   { pattern: /youku\.com|ykimg\.com/i, app: "Youku", category: "Video Streaming" },
   { pattern: /v\.qq\.com|qq\.com.*video/i, app: "Tencent Video", category: "Video Streaming" },
@@ -37,6 +38,8 @@ export const domainFingerprints = [
   { pattern: /snapchat\.com|snap\.com|sc-cdn\.net/i, app: "Snapchat", category: "Social Media" },
   { pattern: /reddit\.com|redd\.it|redditstatic\.com|redditmedia\.com/i, app: "Reddit", category: "Social Media" },
   { pattern: /threads\.net/i, app: "Threads", category: "Social Media" },
+  { pattern: /giphy\.com/i, app: "Giphy", category: "Social Media" },
+  { pattern: /wattpad\.com/i, app: "Wattpad", category: "Social Media" },
   { pattern: /pinterest\.com|pinimg\.com/i, app: "Pinterest", category: "Social Media" },
   { pattern: /tumblr\.com/i, app: "Tumblr", category: "Social Media" },
   { pattern: /mastodon\.(?:social|cloud)|mastodon\.xyz|joinmastodon\.org/i, app: "Mastodon", category: "Social Media" },
@@ -58,8 +61,10 @@ export const domainFingerprints = [
   { pattern: /line\.me|line-scdn\.net|line-apps\.com/i, app: "LINE", category: "Messaging" },
   { pattern: /viber\.com/i, app: "Viber", category: "Messaging" },
   { pattern: /wechat\.com|weixin\.qq\.com/i, app: "WeChat", category: "Messaging" },
-  { pattern: /messenger\.com|m\.me/i, app: "Facebook Messenger", category: "Messaging" },
+  { pattern: /messenger\.com|m\.me|fbpigeon\.com/i, app: "Facebook Messenger", category: "Messaging" },
   { pattern: /skype\.com|web\.skype\.com|skypeassets\.com/i, app: "Skype", category: "Messaging" },
+  { pattern: /larksuite\.com/i, app: "Lark Suite", category: "Messaging" },
+  { pattern: /gmail\.com|mail\.google\.com/i, app: "Gmail", category: "Messaging" },
   { pattern: /gmail\.com|mail\.google\.com/i, app: "Gmail", category: "Messaging" },
   { pattern: /messages\.google\.com|hangouts\.google\.com|chat\.google\.com/i, app: "Google Messages/Chat", category: "Messaging" },
   { pattern: /kakao\.com|kakaocdn\.net/i, app: "KakaoTalk", category: "Messaging" },
@@ -157,6 +162,8 @@ export const domainFingerprints = [
   { pattern: /gojek\.com|go-jek\.com|gojekapi\.com/i, app: "Gojek", category: "Ridesharing" },
   { pattern: /grab\.com|grabtaxi\.com|grab-api\.com/i, app: "Grab", category: "Ridesharing" },
   { pattern: /uber\.com|ubereats\.com/i, app: "Uber", category: "Ridesharing" },
+  { pattern: /go-pay\.jp|gopayapi\.com/i, app: "GoPay", category: "Fintech / Payments" },
+  { pattern: /shopeepay\.co\.id|airpay\.co\.id/i, app: "ShopeePay / AirPay", category: "Fintech / Payments" },
 
   // === E-COMMERCE ===
   // Priority: ASEAN (focus Indonesia)
@@ -164,9 +171,10 @@ export const domainFingerprints = [
   { pattern: /tokopedia\.com|tokopedia\.net/i, app: "Tokopedia", category: "E-Commerce" },
   { pattern: /bukalapak\.com/i, app: "Bukalapak", category: "E-Commerce" },
   { pattern: /blibli\.com/i, app: "Blibli", category: "E-Commerce" },
-  { pattern: /lazada\.co\.id|lazada\.com|lazcdn\.com/i, app: "Lazada", category: "E-Commerce" },
+  { pattern: /lazada\.co\.id|lazada\.com|lazcdn\.com|lazada\.sg/i, app: "Lazada", category: "E-Commerce" },
   { pattern: /jd\.id|jd\.com/i, app: "JD.ID / JD.com", category: "E-Commerce" },
   { pattern: /aliexpress\.com|alibaba\.com|taobao\.com/i, app: "Alibaba / AliExpress", category: "E-Commerce" },
+  { pattern: /sina\.cn|sohu\.com/i, app: "Chinese Portals / News", category: "Search & Portals" },
   { pattern: /zalora\.com/i, app: "Zalora", category: "E-Commerce" },
   { pattern: /bhinneka\.com/i, app: "Bhinneka", category: "E-Commerce" },
   { pattern: /sociolla\.com/i, app: "Sociolla", category: "E-Commerce" },
@@ -304,6 +312,10 @@ export const domainFingerprints = [
   { pattern: /tp-link\.com/i, app: "TP-Link", category: "Smart Home / Networking" },
   { pattern: /tuya\.com/i, app: "Tuya Smart", category: "Smart Home / Networking" },
   { pattern: /sonoff\.tech|itead\.cc/i, app: "Sonoff / eWeLink", category: "Smart Home / Networking" },
+  { pattern: /av380\.net/i, app: "V380 IP Camera", category: "Smart Home / Networking" },
+  { pattern: /aoneroom\.com/i, app: "OneRoom / Smart Home", category: "Smart Home / Networking" },
+  { pattern: /xiaoyi\.com/i, app: "Yi Technology (IoT / Cameras)", category: "Smart Home / Networking" },
+  { pattern: /a1q7\.net/i, app: "SmartThings / Samsung IoT", category: "Smart Home / Networking" },
 
   // === WEATHER ===
   { pattern: /weather\.com|weathercn\.com/i, app: "Weather Services", category: "Weather" },
@@ -416,9 +428,11 @@ export const domainFingerprints = [
   { pattern: /tencentcdn\.com|qcloudcdn\.com|qcloud\.com/i, app: "Tencent Cloud CDN", category: "CDN & Infra" },
 
   // Library & static asset CDNs
-  { pattern: /cdnjs\.cloudflare\.com|cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|cdn\.jsdelivr\.com|unpkg\.com|ajax\.googleapis\.com/i, app: "Library CDN", category: "CDN & Infra" },
+  { pattern: /cdnjs\.cloudflare\.com|cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|cdn\.jsdelivr\.com|unpkg\.com|ajax\.googleapis\.com|jquery\.com/i, app: "Library CDN", category: "CDN & Infra" },
   { pattern: /maxcdn\.bootstrapcdn\.com|bootstrapcdn\.com/i, app: "BootstrapCDN", category: "CDN & Infra" },
   { pattern: /ampproject\.org/i, app: "Google AMP CDN", category: "CDN & Infra" },
+  { pattern: /mzstatic\.com/i, app: "Apple App Store Content CDN", category: "CDN & Infra" },
+  { pattern: /listdl\.com/i, app: "Generic File CDN / Download Services", category: "CDN & Infra" },
 
   // Edge hosting / platforms
   { pattern: /vercel\.app|vercel\.com/i, app: "Vercel", category: "Edge Hosting" },
@@ -436,14 +450,21 @@ export const domainFingerprints = [
   { pattern: /telkom\.co\.id|telkom\.id|telkomsigma\.co\.id/i, app: "Telkom Indonesia / TelkomSigma", category: "CDN & Infra" },
   { pattern: /sociabroad\.com|vnptcdn\.vn|vng\.com/i, app: "Regional CDNs (SEA)", category: "CDN & Infra" },
 
+  // === ISP & NETWORK INFRASTRUCTURE ===
+  { pattern: /firstmedia\.com/i, app: "First Media (TR-069 / Management)", category: "ISP & Network Infra" },
+  { pattern: /mikrotik\.com/i, app: "MikroTik Cloud / Services", category: "ISP & Network Infra" },
+  { pattern: /chinamobile\.com/i, app: "China Mobile Infrastructure", category: "ISP & Network Infra" },
+  { pattern: /e-isp\.id/i, app: "Local ISP Infrastructure (e-isp.id)", category: "ISP & Network Infra" },
+
   // === SECURITY & ANTIVIRUS ===
   { pattern: /avast\.com|avastcdn\.com|avcdn\.net/i, app: "Avast", category: "Security" },
   { pattern: /avg\.com/i, app: "AVG", category: "Security" },
   { pattern: /kaspersky\.com/i, app: "Kaspersky", category: "Security" },
   { pattern: /norton\.com|symantec\.com/i, app: "Norton/Symantec", category: "Security" },
   { pattern: /mcafee\.com/i, app: "McAfee", category: "Security" },
-  { pattern: /malwarebytes\.com/i, app: "Malwarebytes", category: "Security" },
+  { pattern: /malwarebytes\.com|mwbsys\.com/i, app: "Malwarebytes", category: "Security" },
   { pattern: /bitdefender\.com/i, app: "Bitdefender", category: "Security" },
+  { pattern: /lencr\.org/i, app: "Let's Encrypt", category: "Security" },
   { pattern: /eset\.com/i, app: "ESET", category: "Security" },
   { pattern: /trendmicro\.com/i, app: "Trend Micro", category: "Security" },
   { pattern: /sophos\.com/i, app: "Sophos", category: "Security" },
@@ -465,18 +486,23 @@ export const domainFingerprints = [
   { pattern: /sucuri\.net/i, app: "Sucuri", category: "Security" },
 
   // === OS UPDATES & DEVICE SERVICES ===
-  { pattern: /heytapmobile\.com|heytapdl\.com|allawnos\.com|allawntech\.com|oppomobile\.com/i, app: "HeyTap (Oppo)", category: "Device Services" },
-  { pattern: /time\.android\.com|he\.net.*clock|clock.*he\.net/i, app: "NTP Time Servers", category: "Device Services" },
+  { pattern: /heytapmobile\.com|heytapdl\.com|allawnos\.com|allawntech\.com|oppomobile\.com|heytapmobi\.com/i, app: "HeyTap (Oppo)", category: "Device Services" },
+  { pattern: /time\.android\.com|he\.net.*clock|clock.*he\.net|nist\.gov|gpsonextra\.net|sjtu\.edu\.cn|int08h\.com/i, app: "NTP Time Servers", category: "Device Services" },
   { pattern: /shalltry\.com/i, app: "Shalltry (Transsion)", category: "Device Services" },
-  { pattern: /samsung\.com|samsungqbe\.com/i, app: "Samsung Services", category: "Device Services" },
-  { pattern: /miui\.com|mi-img\.com|xiaomi\.net|xiaomi\.com/i, app: "Xiaomi / MIUI Services", category: "Device Services" },
+  { pattern: /samsung\.com|samsungqbe\.com|samsungapps\.com|samsungcloudsolution\.com|aibixby\.com|samsungpositioning\.com|tizen\.org/i, app: "Samsung Services / Tizen", category: "Device Services" },
+  { pattern: /miui\.com|mi-img\.com|xiaomi\.net|xiaomi\.com|miwifi\.com|xiaoyi\.com/i, app: "Xiaomi / MIUI / MiWiFi / Yi", category: "Device Services" },
+  { pattern: /mediatek\.com/i, app: "MediaTek Services", category: "Device Services" },
   { pattern: /windowsupdate\.com|update\.microsoft\.com|delivery\.mp\.microsoft\.com|update\.delivery\.microsoft\.com/i, app: "Windows Update", category: "OS Updates" },
   { pattern: /apple\.com\/.*update|appldnld\.apple\.com|swscan\.apple\.com|swcdn\.apple\.com|apple-dns\.net|safebrowsing\.apple/i, app: "Apple Updates/Services", category: "OS Updates" },
   { pattern: /android\.googleapis\.com|play\.googleapis\.com|play\.google\.com/i, app: "Android/Play Store", category: "OS Updates" },
   { pattern: /dl\.google\.com|update\.googleapis\.com|clients2\.google\.com/i, app: "Chrome / Google Updates", category: "OS Updates" },
-  { pattern: /google\.com\/chromium|chromeos\.google\.com|dl-cdn\.chromium\.org|telephony\.goog/i, app: "Chrome OS / Telephony Services", category: "OS Updates" },
+  { pattern: /google\.com\/chromium|chromeos\.google\.com|dl-cdn\.chromium\.org|telephony\.goog|googlezip\.net/i, app: "Google OS / Services", category: "OS Updates" },
   { pattern: /archive\.ubuntu\.com|security\.ubuntu\.com|ubuntu\.com/i, app: "Ubuntu Updates", category: "OS Updates" },
   { pattern: /deb\.debian\.org|security\.debian\.org|debian\.org/i, app: "Debian Updates", category: "OS Updates" },
+  { pattern: /mozilla\.org|aus\.mozilla\.org|update\.mozilla\.org|mozilla\.com/i, app: "Firefox Update / Services", category: "OS Updates" },
+  { pattern: /windows\.com/i, app: "Windows Services", category: "OS Updates" },
+  { pattern: /opera\.com/i, app: "Opera Browser Services", category: "OS Updates" },
+  { pattern: /vscode-cdn\.net/i, app: "VS Code Services", category: "OS Updates" },
   { pattern: /download\.fedora\.org|getfedora\.org/i, app: "Fedora Updates", category: "OS Updates" },
   { pattern: /redhat\.com|access\.redhat\.com|mirror\.centos\.org|centos\.org/i, app: "Red Hat / CentOS Updates", category: "OS Updates" },
   { pattern: /almalinux\.org|rockylinux\.org/i, app: "Alma/Rocky Linux Updates", category: "OS Updates" },
@@ -684,6 +710,8 @@ export const domainFingerprints = [
   { pattern: /lytogame\.com|lyto\.net/i, app: "Lyto", category: "Gaming" },
   { pattern: /kurogame\.com/i, app: "Kuro Games", category: "Gaming" },
   { pattern: /levelinfinite\.com|proximabeta\.com|swiftserve\.com/i, app: "Level Infinite (Tencent)", category: "Gaming" },
+  { pattern: /gamepass\.com|xboxlive\.com/i, app: "Xbox / GamePass", category: "Gaming" },
+  { pattern: /ggwhitehawk\.com|whitehawk\.com|garenanow\.com|skystone\.games/i, app: "Garena (Free Fire / Others)", category: "Gaming" },
   { pattern: /agones-ping\..*nabeshin.*aws\.dev/i, app: "Agones (Google Cloud Gaming Servers)", category: "Gaming" },
 
   // === LOCAL STREAMING (INDONESIA) ===
@@ -904,6 +932,7 @@ export const domainFingerprints = [
   { pattern: /taboola\.com|trc\.taboola\.com/i, app: "Taboola (Native Ads)", category: "Ad-Tech & Profiling" },
   { pattern: /adsafeprotected\.com/i, app: "Integral Ad Science (IAS)", category: "Ad-Tech & Profiling" },
   { pattern: /moatads\.com/i, app: "Moat (Ad Verification)", category: "Ad-Tech & Profiling" },
+  { pattern: /split\.io|rtcplus\.com/i, app: "Analytics & Logging (Split.io / RTCPlus)", category: "Ad-Tech & Profiling" },
 
   // === SMARTPHONE OS TELEMETRY ===
   { pattern: /icloud\.com|apple-cloudkit\.com|gsa\.apple\.com|ls\.apple\.com|gs-loc\.apple\.com/i, app: "Apple iOS Telemetry/Services", category: "OS Telemetry" },
@@ -917,7 +946,9 @@ export const domainFingerprints = [
   { pattern: /3gppnetwork\.org/i, app: "Wi-Fi Calling / VoLTE", category: "Telephony/Network" },
 
   // === DEVELOPER TOOLS ===
-  { pattern: /ipify\.org|myip\.com/i, app: "IP Check Services", category: "IT & Developer Tools" },
+  { pattern: /ipify\.org|myip\.com|icanhazip\.com/i, app: "IP Check Services", category: "IT & Developer Tools" },
+  { pattern: /speedtest\.net/i, app: "Ookla Speedtest", category: "IT & Developer Tools" },
+  { pattern: /widgetable\.net/i, app: "Widgetable App Services", category: "IT & Developer Tools" },
   { pattern: /example\.com/i, app: "Example / Test Domain", category: "IT & Developer Tools" }
 ];
 
