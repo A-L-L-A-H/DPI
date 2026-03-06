@@ -5,7 +5,7 @@ export const domainFingerprints = [
   // === VIDEO STREAMING ===
   { pattern: /youtube\.com|ytimg\.com|googlevideo\.com|yt3\.ggpht\.com/i, app: "YouTube", category: "Video Streaming" },
   { pattern: /netflix\.com|nflxvideo\.net|nflximg\.net|nflxext\.com/i, app: "Netflix", category: "Video Streaming" },
-  { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly|tiktokcdn-eu\.com|tiktokpangle\.us|i18n-pglstatp\.com/i, app: "TikTok", category: "Video Streaming" },
+  { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly|tiktokcdn-eu\.com|tiktokpangle\.us|i18n-pglstatp\.com|ibyteimg\.com|isnssdk\.com/i, app: "TikTok", category: "Video Streaming" },
   { pattern: /snackvideo\.in|kwaipros?\.com|kwai-pro\.com|kwai\.net/i, app: "SnackVideo / Kwai", category: "Video Streaming" },
   { pattern: /twitch\.tv|twitchcdn\.net|jtvnw\.net/i, app: "Twitch", category: "Video Streaming" },
   { pattern: /vimeo\.com|vimeocdn\.com/i, app: "Vimeo", category: "Video Streaming" },
@@ -127,7 +127,7 @@ export const domainFingerprints = [
   { pattern: /azure\.microsoft\.com|portal\.azure\.com/i, app: "Azure", category: "Cloud & Productivity" },
   { pattern: /microsoft\.com|office\.com|office365\.com|microsoftonline\.com|sharepoint\.com|onedrive\.com|live\.com|outlook\.com/i, app: "Microsoft 365", category: "Cloud & Productivity" },
   { pattern: /teams\.microsoft\.com|teams\.live\.com|sharepoint\.com|onedrive\.com/i, app: "Microsoft Teams/OneDrive", category: "Cloud & Productivity" },
-  { pattern: /google\.com|googleapis\.com|gstatic\.com|googleusercontent\.com/i, app: "Google Services", category: "Cloud & Productivity" },
+  { pattern: /google\.com|googleapis\.com|gstatic\.com|googleusercontent\.com|google\.us/i, app: "Google Services", category: "Cloud & Productivity" },
   { pattern: /drive\.google\.com|docs\.google\.com|sheets\.google\.com/i, app: "Google Drive", category: "Cloud & Productivity" },
   { pattern: /drive\.google\.com|docs\.google\.com|sheets\.google\.com/i, app: "Google Drive", category: "Cloud & Productivity" },
   { pattern: /dropbox\.com|dropboxstatic\.com/i, app: "Dropbox", category: "Cloud & Productivity" },
@@ -152,7 +152,7 @@ export const domainFingerprints = [
 
   // === E-COMMERCE ===
   // Priority: ASEAN (focus Indonesia)
-  { pattern: /shopee\.co|shopee\.com/i, app: "Shopee", category: "E-Commerce" },
+  { pattern: /shopee\.co|shopee\.com|shopeemobile\.com/i, app: "Shopee", category: "E-Commerce" },
   { pattern: /tokopedia\.com|tokopedia\.net/i, app: "Tokopedia", category: "E-Commerce" },
   { pattern: /bukalapak\.com/i, app: "Bukalapak", category: "E-Commerce" },
   { pattern: /blibli\.com/i, app: "Blibli", category: "E-Commerce" },
