@@ -5,6 +5,7 @@ let redis = null;
 
 if (REDIS_ENABLED) {
     try {
+        console.log("[redis] connecting to", REDIS_URL);
         redis = new Redis(REDIS_URL, {
             maxRetriesPerRequest: 3,
             retryStrategy(times) {
