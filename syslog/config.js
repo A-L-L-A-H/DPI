@@ -4,8 +4,22 @@
 
 import path from "path";
 import { fileURLToPath } from "url";
+import dotenv from "dotenv";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Load environment variables from .env
+dotenv.config({ path: path.join(__dirname, ".env") });
+
+// ── Redis Configuration ───────────────────────────────────────────────────────
+export const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
+export const REDIS_ENABLED = !!process.env.REDIS_URL;
+
+// ── ClickHouse Configuration ──────────────────────────────────────────────────
+export const CLICKHOUSE_URL = process.env.CLICKHOUSE_URL || "http://localhost:8123";
+export const CLICKHOUSE_USER = process.env.CLICKHOUSE_USER || "default";
+export const CLICKHOUSE_PASSWORD = process.env.CLICKHOUSE_PASSWORD || "";
+export const CLICKHOUSE_DATABASE = process.env.CLICKHOUSE_DATABASE || "default";
 
 // ── HTTP / API Server ─────────────────────────────────────────────────────────
 export const API_PORT = 3000;

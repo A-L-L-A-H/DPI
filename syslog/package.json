@@ -14,7 +14,9 @@
   "packageManager": "pnpm@10.9.0",
   "dependencies": {
     "@maxmind/geoip2-node": "^4.0.0",
+    "dotenv": "^17.3.1",
     "fastify": "^5.7.4",
+    "ioredis": "^5.10.0",
     "ip-cidr": "^3.0.0"
   }
 }

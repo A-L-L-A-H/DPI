@@ -51,6 +51,7 @@ import {
   checkDomain,
   getDomainSummary,
 } from "./domainThreats.js";
+import redis, { saveToHash, loadFromHash, incrHashField } from "./redis.js";
 
 const fastify = Fastify({ logger: true });
 
@@ -248,6 +249,30 @@ const senderCategoryTimeSeries = {}; // senderIP -> { category -> [{ts, count}] 
 const senderCategoryTimeSeriesIndex = {}; // senderIP -> { category -> Map(ts -> entry) }
 let totalQueriesAllTime = 0;
 let totalThreatsAllTime = 0;
+
+// Load global counters from Redis
+if (redis) {
+  try {
+    const globalStats = await redis.hgetall("stats:global");
+    totalQueriesAllTime = parseInt(globalStats.totalQueries || 0);
+    totalThreatsAllTime = parseInt(globalStats.totalThreats || 0);
+    console.log(`[redis] loaded global stats: queries=${totalQueriesAllTime}, threats=${totalThreatsAllTime}`);
+
+    // Load realtimeSummary from Redis
+    const keys = await redis.keys("summary:sender:*");
+    for (const key of keys) {
+      const senderIP = key.replace("summary:sender:", "");
+      const data = await loadFromHash(key);
+      if (data) {
+        realtimeSummary[senderIP] = data;
+      }
+    }
+    console.log(`[redis] loaded ${Object.keys(realtimeSummary).length} sender summaries`);
+  } catch (e) {
+    console.error("[redis] failed to load data from redis:", e.message);
+  }
+}
+
 const startTime = new Date().toISOString();
 
 // Cached expensive size calculations for stats endpoints
@@ -334,6 +359,11 @@ function tickTimeSeries(senderIP) {
   cEntry.count++;
 
   totalQueriesAllTime++;
+  if (redis) {
+    redis.hincrby("stats:global", "totalQueries", 1).catch(() => { });
+    // Optional: store minute/hour counts in redis as well if needed for real multi-node sync
+    // For now we just focus on global persistence
+  }
 }
 
 // Increment threat time-series counters
@@ -386,6 +416,9 @@ function tickThreatTimeSeries(threatCategories, senderIP) {
       sts.perHourIndex.set(hourKey, sHour);
     }
     sHour.count += hitCount;
+  }
+  if (redis) {
+    redis.hincrby("stats:global", "totalThreats", hitCount).catch(() => { });
   }
 }
 
@@ -582,6 +615,28 @@ setInterval(() => {
     );
   }
 }, SUMMARY_CLEANUP_INTERVAL_MS); // every 10 minutes
+
+// ====== Redis Sync ======
+if (redis) {
+  setInterval(async () => {
+    try {
+      console.log("[redis] syncing summaries to redis...");
+      for (const [senderIP, summary] of Object.entries(realtimeSummary)) {
+        await saveToHash(`summary:sender:${senderIP}`, summary);
+      }
+      // srcIPSummary can be very large, maybe only sync the most active ones?
+      // For now, let's just sync everything or skip if too large.
+      // let count = 0;
+      // for (const [srcIP, summary] of Object.entries(srcIPSummary)) {
+      //   await saveToHash(`summary:client:${srcIP}`, summary);
+      //   if (++count > 1000) break; 
+      // }
+      console.log("[redis] sync completed");
+    } catch (e) {
+      console.error("[redis] sync failed:", e.message);
+    }
+  }, 5 * 60 * 1000); // every 5 minutes
+}
 
 server.on("message", (msg, rinfo) => {
   const log = msg.toString().trim();
@@ -1282,8 +1337,8 @@ fastify.get("/api/v1/stats", async (request, reply) => {
   const realtimeQpm =
     recentMinBuckets.length > 0
       ? Number(
-          (recentQueryCount / Math.min(recentMinBuckets.length, 5)).toFixed(2),
-        )
+        (recentQueryCount / Math.min(recentMinBuckets.length, 5)).toFixed(2),
+      )
       : 0;
 
   // ── Global aggregations across ALL syslog senders ──
@@ -1962,15 +2017,15 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
   const stts = senderThreatTimeSeries[senderIP];
   const senderThreatMinSeries = stts
     ? stts.perMinute
-        .slice()
-        .sort((a, b) => a.ts.localeCompare(b.ts))
-        .slice(-60)
+      .slice()
+      .sort((a, b) => a.ts.localeCompare(b.ts))
+      .slice(-60)
     : [];
   const senderThreatHourSeries = stts
     ? stts.perHour
-        .slice()
-        .sort((a, b) => a.ts.localeCompare(b.ts))
-        .slice(-24)
+      .slice()
+      .sort((a, b) => a.ts.localeCompare(b.ts))
+      .slice(-24)
     : [];
 
   // ── Top DNS query source IPs via this sender ──
@@ -2428,12 +2483,12 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
       topSenders:
         senderThreatTotal > 0
           ? [
-              {
-                senderIP,
-                total: senderThreatTotal,
-                threats: s.threatCounts || {},
-              },
-            ]
+            {
+              senderIP,
+              total: senderThreatTotal,
+              threats: s.threatCounts || {},
+            },
+          ]
           : [],
       clientsWithThreatsCount: senderClientsWithThreats.length,
       topClients: senderClientsWithThreats.slice(0, 20),
