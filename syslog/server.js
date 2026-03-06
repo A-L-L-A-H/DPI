@@ -115,6 +115,29 @@ fastify.post("/api/v1/domain-threats/reload", async (req, reply) => {
   }
 });
 
+// helper route for administratively clearing redis data
+// GET only so it can be triggered from browser/curl easily
+fastify.get("/api/v1/redis/clear", async (req, reply) => {
+  if (!redis) {
+    reply.code(400);
+    return { ok: false, error: "redis not configured" };
+  }
+  try {
+    // flush the entire current database; use with care
+    await redis.flushdb();
+    // reset in‑memory summaries by clearing their keys (objects are const)
+    for (const k of Object.keys(realtimeSummary)) delete realtimeSummary[k];
+    for (const k of Object.keys(srcIPSummary)) delete srcIPSummary[k];
+    totalQueriesAllTime = 0;
+    totalThreatsAllTime = 0;
+    reply.code(200);
+    return { ok: true, message: "redis cleared" };
+  } catch (e) {
+    reply.code(500);
+    return { ok: false, error: e.message };
+  }
+});
+
 // ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
 
