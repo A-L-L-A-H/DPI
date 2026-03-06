@@ -640,6 +640,53 @@ export const domainFingerprints = [
   { pattern: /megaxus\.com/i, app: "Megaxus", category: "Gaming" },
   { pattern: /playpark\.com|asiasoft\.net/i, app: "PlayPark / Asiasoft", category: "Gaming" },
   { pattern: /lytogame\.com|lyto\.net/i, app: "Lyto", category: "Gaming" },
+  { pattern: /kurogame\.com/i, app: "Kuro Games", category: "Gaming" },
+  { pattern: /levelinfinite\.com|proximabeta\.com/i, app: "Level Infinite (Tencent)", category: "Gaming" },
+
+  // === LOCAL STREAMING (INDONESIA) ===
+  { pattern: /vidio\.com|vidio\.net/i, app: "Vidio", category: "Video Streaming" },
+  { pattern: /rctiplus\.com|mncstudios\.com/i, app: "RCTI+", category: "Video Streaming" },
+  { pattern: /visionplus\.id/i, app: "Vision+", category: "Video Streaming" },
+  { pattern: /maxstream\.tv/i, app: "Maxstream", category: "Video Streaming" },
+  { pattern: /mola\.tv/i, app: "Mola TV", category: "Video Streaming" },
+  { pattern: /cubmu\.com/i, app: "CubMu", category: "Video Streaming" },
+  { pattern: /nonton\.com/i, app: "Nonton.com", category: "Video Streaming" },
+  { pattern: /susu\.plus|genflix\.co\.id/i, app: "Genflix", category: "Video Streaming" },
+  { pattern: /useetv\.com|indihometv\.com/i, app: "UseeTV / IndiHome TV", category: "Video Streaming" },
+
+  // === SAAS & ENTERPRISE APPLICATIONS ===
+  { pattern: /salesforce\.com|force\.com|lightning\.force\.com/i, app: "Salesforce CRM", category: "Enterprise SaaS" },
+  { pattern: /zendesk\.com/i, app: "Zendesk", category: "Enterprise SaaS" },
+  { pattern: /servicenow\.com/i, app: "ServiceNow", category: "Enterprise SaaS" },
+  { pattern: /workday\.com/i, app: "Workday", category: "Enterprise SaaS" },
+  { pattern: /hubspot\.com/i, app: "HubSpot", category: "Enterprise SaaS" },
+  { pattern: /zoho\.com|zohocdn\.com/i, app: "Zoho Suite", category: "Enterprise SaaS" },
+  { pattern: /freshworks\.com|freshdesk\.com/i, app: "Freshworks", category: "Enterprise SaaS" },
+  { pattern: /sap\.com/i, app: "SAP", category: "Enterprise SaaS" },
+  { pattern: /oraclecloud\.com|net-suite\.com/i, app: "Oracle / NetSuite", category: "Enterprise SaaS" },
+  { pattern: /bamboohr\.com/i, app: "BambooHR", category: "Enterprise SaaS" },
+  { pattern: /xero\.com/i, app: "Xero Accounting", category: "Enterprise SaaS" },
+  { pattern: /jurnal\.id/i, app: "Mekari Jurnal", category: "Enterprise SaaS" },
+  { pattern: /talenta\.co/i, app: "Mekari Talenta", category: "Enterprise SaaS" },
+
+  // === DEVELOPER PLATFORMS & CI/CD ===
+  { pattern: /gitlab\.com|gitlab\.io|glcdn\.net/i, app: "GitLab", category: "Developer Tools" },
+  { pattern: /bitbucket\.org/i, app: "Bitbucket", category: "Developer Tools" },
+  { pattern: /circleci\.com/i, app: "CircleCI", category: "Developer Tools" },
+  { pattern: /travis-ci\.org|travis-ci\.com/i, app: "Travis CI", category: "Developer Tools" },
+  { pattern: /jenkins\.io/i, app: "Jenkins", category: "Developer Tools" },
+  { pattern: /vercel\.app|vercel\.com|vusercontent\.net/i, app: "Vercel", category: "Developer Tools" },
+  { pattern: /netlify\.app|netlify\.com/i, app: "Netlify", category: "Developer Tools" },
+  { pattern: /heroku\.com|herokuapp\.com/i, app: "Heroku", category: "Developer Tools" },
+
+  // === VIDEO INFRA / CDNS ===
+  { pattern: /mux\.com/i, app: "Mux Video", category: "Video Infra" },
+  { pattern: /jwplayer\.com|jwpcdn\.com/i, app: "JW Player", category: "Video Infra" },
+  { pattern: /vimeo\.com|vimeocdn\.com/i, app: "Vimeo", category: "Video Infra" },
+  { pattern: /dailymotion\.com|dmcdn\.net/i, app: "Dailymotion", category: "Video Infra" },
+  { pattern: /kaltura\.com/i, app: "Kaltura", category: "Video Infra" },
+  { pattern: /brightcove\.com/i, app: "Brightcove", category: "Video Infra" },
+
 
   // === ANIME, MANGA & COMICS ===
   { pattern: /myanimelist\.net/i, app: "MyAnimeList", category: "Entertainment" },
@@ -767,6 +814,61 @@ export const domainFingerprints = [
   { pattern: /surveymonkey\.com/i, app: "SurveyMonkey", category: "Productivity" },
   { pattern: /jotform\.com/i, app: "Jotform", category: "Productivity" },
   { pattern: /qualtrics\.com/i, app: "Qualtrics", category: "Productivity" },
+
+  // === AI DATASETS, APIS & TRAINING CRAWLERS ===
+  { pattern: /huggingface\.co|hf\.co|huggingface\.js/i, app: "Hugging Face (Models/Data)", category: "AI & ML" },
+  { pattern: /api\.openai\.com/i, app: "OpenAI API", category: "AI & ML" },
+  { pattern: /api\.anthropic\.com/i, app: "Anthropic API", category: "AI & ML" },
+  { pattern: /generativelanguage\.googleapis\.com/i, app: "Gemini API", category: "AI & ML" },
+  { pattern: /civitai\.com/i, app: "Civitai (AI Models)", category: "AI & ML" },
+  { pattern: /runwayml\.com/i, app: "Runway ML", category: "AI & ML" },
+  { pattern: /elevenlabs\.io/i, app: "ElevenLabs (Audio AI)", category: "AI & ML" },
+  { pattern: /commoncrawl\.org|bot\.commoncrawl\.org/i, app: "Common Crawl (AI Dataset)", category: "AI Bots/Crawlers" },
+  { pattern: /openai\.com\/gptbot|chatgpt-user/i, app: "GPTBot Crawler", category: "AI Bots/Crawlers" },
+  { pattern: /anthropic\.com\/claude-bot/i, app: "ClaudeBot Crawler", category: "AI Bots/Crawlers" },
+
+  // === CRYPTO RPC NODES & WEB3 INFRASTRUCTURE ===
+  { pattern: /infura\.io|mainnet\.infura\.io/i, app: "Infura (Web3 RPC)", category: "Crypto/Web3" },
+  { pattern: /alchemy\.com|alchemyapi\.io/i, app: "Alchemy (Web3 RPC)", category: "Crypto/Web3" },
+  { pattern: /moralis\.io/i, app: "Moralis (Web3 API)", category: "Crypto/Web3" },
+  { pattern: /etherscan\.io|api\.etherscan\.io/i, app: "Etherscan", category: "Crypto/Web3" },
+  { pattern: /bscscan\.com/i, app: "BscScan", category: "Crypto/Web3" },
+  { pattern: /solscan\.io/i, app: "Solscan", category: "Crypto/Web3" },
+
+  // === REMOTE DESKTOP & IT SUPPORT ===
+  { pattern: /teamviewer\.com/i, app: "TeamViewer", category: "Remote Access" },
+  { pattern: /anydesk\.com/i, app: "AnyDesk", category: "Remote Access" },
+  { pattern: /rustdesk\.com/i, app: "RustDesk", category: "Remote Access" },
+  { pattern: /logmein\.com/i, app: "LogMeIn", category: "Remote Access" },
+  { pattern: /screenconnect\.com|connectwise\.com/i, app: "ConnectWise", category: "Remote Access" },
+  { pattern: /splashtop\.com/i, app: "Splashtop", category: "Remote Access" },
+  { pattern: /ngrok\.com|ngrok\.io/i, app: "Ngrok (Tunnels)", category: "Remote Access" },
+
+  // === MALWARE, C2 & HIGH-RISK TRAFFIC (Basic Signatures) ===
+  { pattern: /pastebin\.com/i, app: "Pastebin (Often Malware payloads)", category: "Suspicious/Dev" },
+  { pattern: /discordapp\.com\/attachments|cdn\.discordapp\.com/i, app: "Discord CDN (Malware/Payloads)", category: "Suspicious/Messaging" },
+  { pattern: /ngrok\.io/i, app: "Ngrok Tunnels (Often Phishing/C2)", category: "Suspicious/Tunnels" },
+  { pattern: /duckdns\.org/i, app: "DuckDNS (Dynamic DNS/C2)", category: "Suspicious/DynDNS" },
+  { pattern: /no-ip\.com|hopto\.org|zapto\.org|sytes\.net/i, app: "No-IP (Dynamic DNS/C2)", category: "Suspicious/DynDNS" },
+  { pattern: /coinhive\.com|minergate\.com|nanopool\.org|ethermine\.org/i, app: "Crypto Miners (Web/Pools)", category: "Crypto Mining" },
+
+  // === AD TECH & USER PROFILING (Deeper Level) ===
+  { pattern: /crto\.com|criteo\.com/i, app: "Criteo Retargeting", category: "Ad-Tech & Profiling" },
+  { pattern: /doubleclick\.net/i, app: "DoubleClick (Google Ads)", category: "Ad-Tech & Profiling" },
+  { pattern: /scorecardresearch\.com/i, app: "ScorecardResearch (Tracker)", category: "Ad-Tech & Profiling" },
+  { pattern: /quantserve\.com|quantcast\.com/i, app: "Quantcast (Tracker)", category: "Ad-Tech & Profiling" },
+  { pattern: /outbrainimg\.com|outbrain\.com/i, app: "Outbrain (Native Ads)", category: "Ad-Tech & Profiling" },
+  { pattern: /taboola\.com|trc\.taboola\.com/i, app: "Taboola (Native Ads)", category: "Ad-Tech & Profiling" },
+  { pattern: /adsafeprotected\.com/i, app: "Integral Ad Science (IAS)", category: "Ad-Tech & Profiling" },
+  { pattern: /moatads\.com/i, app: "Moat (Ad Verification)", category: "Ad-Tech & Profiling" },
+
+  // === SMARTPHONE OS TELEMETRY ===
+  { pattern: /icloud\.com|apple-cloudkit\.com|gsa\.apple\.com|ls\.apple\.com|gs-loc\.apple\.com/i, app: "Apple iOS Telemetry/Services", category: "OS Telemetry" },
+  { pattern: /android\.clients\.google\.com|play\.googleapis\.com|app-measurement\.com/i, app: "Android Telemetry/Services", category: "OS Telemetry" },
+  { pattern: /account\.xiaomi\.com|tracking\.miui\.com|data\.mistat\.xiaomi\.com/i, app: "Xiaomi MIUI Telemetry", category: "OS Telemetry" },
+  { pattern: /oppo\.com|heytap\.com|coloros\.com/i, app: "Oppo/ColorOS Telemetry", category: "OS Telemetry" },
+  { pattern: /vivo\.com|vivoglobal\.com/i, app: "Vivo / FuntouchOS Telemetry", category: "OS Telemetry" },
+  { pattern: /samsungdm\.com|secb2b\.com|samsungosp\.com/i, app: "Samsung Knox / OneUI Telemetry", category: "OS Telemetry" },
 ];
 
 // ASN → Company friendly name mapping
@@ -1154,6 +1256,103 @@ export const asnMapping = {
   24940: { company: "Hetzner Online GmbH", type: "Cloud Server/Bot" },
   63949: { company: "Linode, LLC", type: "Cloud Server/Bot" },
   396982: { company: "Google Cloud", type: "Cloud Server/Bot" },
+
+  // === DEEPER INFRASTRUCTURE, PROXY, & EDGE ===
+  40021: { company: "Twilio SendGrid (Mail Infra)", type: "Infrastructure" },
+  34836: { company: "Atlassian", type: "Enterprise Cloud" },
+  45090: { company: "Tencent Building (Shenzhen)", type: "Cloud" },
+  55990: { company: "Huawei Cloud (Hong Kong/APAC)", type: "Cloud" },
+  136907: { company: "Huawei Cloud (Jakarta/Singapore)", type: "Cloud" },
+  45250: { company: "Palo Alto Networks (Prisma Access)", type: "Security Proxy" },
+  14061: { company: "DigitalOcean (NYC)", type: "Cloud Server/VPN" },
+  62567: { company: "DigitalOcean (Frankfurt)", type: "Cloud Server/VPN" },
+  14086: { company: "DigitalOcean (San Francisco)", type: "Cloud Server/VPN" },
+  9009: { company: "M247 Europe (VPN Hotspot)", type: "Infra/VPN" },
+  60068: { company: "Datacamp (VPN Hotspot)", type: "Infra/VPN" },
+  212238: { company: "Datacamp (VPN Hotspot)", type: "Infra/VPN" },
+  9002: { company: "RETN (Russian/Euro Backbone)", type: "Carrier" },
+  43289: { company: "Trabia (Moldova, Offshore/Bulletproof)", type: "Offshore/Bot" },
+  200020: { company: "Changex (BVI/Offshore)", type: "Offshore/Bot" },
+  206264: { company: "Amarutu Technology (IP Transit/Offshore)", type: "Offshore" },
+
+  // === REGIONAL TELCOS (LATIN AMERICA & MIDDLE EAST) ===
+  8151: { company: "UniNet (Telmex Mexico)", type: "ISP" },
+  28573: { company: "Claro S.A. (Brazil)", type: "ISP" },
+  27699: { company: "Telecom Argentina", type: "ISP" },
+  20940: { company: "Akamai Technologies (Content Cache LATAM)", type: "CDN" },
+  42020: { company: "Ooredoo (Qatar)", type: "ISP" },
+  29975: { company: "Vodacom (South Africa)", type: "ISP" },
+  3741: { company: "Internet Solutions (Dimension Data ZA)", type: "ISP" },
+  // MEA Backbone
+  8966: { company: "Emirates Telecommunications (Etisalat)", type: "ISP" },
+  39386: { company: "Saudi Telecom Company (STC)", type: "ISP" },
+
+  // === STREAMING, GAME SERVERS & OTT ASNs ===
+  22822: { company: "Limelight Networks (CDN/Video)", type: "CDN" },
+  12222: { company: "G-Core Labs (Game Servers/CDN)", type: "CDN / Gaming" },
+  5580: { company: "AOL Transit Data Network", type: "Carrier" },
+  36040: { company: "YouTube (Google Cache)", type: "Streaming CDN" }, // Regional Google Caches
+  43515: { company: "YouTube (Google Cache)", type: "Streaming CDN" },
+  38703: { company: "YouTube (Google Cache)", type: "Streaming CDN" },
+
+  // === ANONYMITY, TOR & VPN BACKBONE ===
+  // ASNs known for high concentration of exit nodes, seedboxes, and proxies
+  51167: { company: "Contabo GmbH", type: "Hosting / Seedbox" },
+  141995: { company: "Contabo GmbH", type: "Hosting / Seedbox" },
+  202425: { company: "IP Volume (Often Scrapers/Proxies)", type: "Proxy / Infra" },
+  20473: { company: "Choopa / Vultr", type: "Hosting / Proxy" },
+  16276: { company: "OVH (Roubaix)", type: "Hosting / Proxy" },
+  46844: { company: "Surfshark / ProtonVPN Nodes", type: "VPN Exit" },
+  201011: { company: "Mullvad / Wireguard Nodes", type: "VPN Exit" },
+  60068: { company: "Cdn77 / Datacamp (Proxy)", type: "CDN / VPN" },
+  32588: { company: "Netrouting (Often Tor/Proxy)", type: "Hosting / Tor" },
+
+  // === MORE GLOBAL ENTERPRISE & TECH ===
+  17056: { company: "Salesforce.com", type: "Enterprise SaaS" },
+  42910: { company: "Zendesk", type: "Enterprise SaaS" },
+  32407: { company: "ServiceNow", type: "Enterprise SaaS" },
+  394380: { company: "Atlassian", type: "Enterprise SaaS" },
+  19262: { company: "Verizon Business", type: "Enterprise" },
+  25700: { company: "Palo Alto Networks", type: "Enterprise Security" },
+
+  // === DOMESTIC INDONESIA (TIER 2/3 ISPs & DATACENTERS) ===
+  56118: { company: "Cyber Network Indonesia", type: "Datacenter" },
+  131102: { company: "iForte Global / Indosat Group", type: "ISP Backbone" },
+  55664: { company: "MNC Play (Data Center)", type: "Datacenter" },
+  132845: { company: "CloudKilat / Infinys System", type: "Cloud Local" },
+  4598: { company: "Berca Hardayaperkasa", type: "Enterprise ISP" },
+  132205: { company: "Indonet (IDN)", type: "Enterprise ISP" },
+  132801: { company: "Hypernet", type: "Enterprise ISP" },
+  136128: { company: "Transvision / CT Corp", type: "ISP" },
+  131744: { company: "Nusantara (Lintas Jaringan)", type: "ISP" },
+  // Local Universities / Research
+  1795: { company: "ITB (Institut Teknologi Bandung)", type: "Academic" },
+  4594: { company: "UI (Universitas Indonesia)", type: "Academic" },
+  4595: { company: "UGM (Universitas Gadjah Mada)", type: "Academic" },
+  1797: { company: "IPB (Institut Pertanian Bogor)", type: "Academic" },
+
+  // === BLOCKCHAIN & CRYPTO TARGET ASNS ===
+  // Organizations known to host Ethereum/Bitcoin nodes, RPC servers, validators
+  // (In reality, AWS/Hetzner but sometimes specific ASNs are purely crypto)
+  133199: { company: "GCP (Asia-Southeast - Crypto heavy)", type: "Cloud/Crypto" },
+  62240: { company: "Clouvider (DDoS Protection / Crypto)", type: "Security / Infra" },
+  201206: { company: "Droplet (Often Crypto)", type: "Hosting" },
+  396356: { company: "DDoS-Guard (Russia, Often Crypto/Darknet)", type: "Security/Offshore" },
+
+  // === ADULT / TUBE NETWORKS ===
+  // MindGeek and other massive adult content CDNs
+  35994: { company: "MindGeek (Pornhub/Xvideos/Brazzers CDN)", type: "Adult CDN" },
+  29789: { company: "MindGeek Networks", type: "Adult CDN" },
+  15133: { company: "EdgeCast (Often used for adult content)", type: "CDN" }, // Warning: EdgeCast is generic but handles massive adult traffic
+  38193: { company: "Tubecorporate (Xvideos CDN)", type: "Adult CDN" },
+
+  // === ADDITIONAL INDO ISPs ===
+  45727: { company: "First Media (Jakarta)", type: "ISP" },
+  17451: { company: "Biznet (Core Routing)", type: "ISP" },
+  55699: { company: "Biznet (Distributions)", type: "ISP" },
+  135990: { company: "NusaNet (Medan/Sumatra)", type: "ISP" },
+  136052: { company: "Bali Fiber", type: "ISP" },
+  38320: { company: "MyRepublic Indonesia (Sinar Mas)", type: "ISP" },
 };
 
 // Detect app & category from domain
