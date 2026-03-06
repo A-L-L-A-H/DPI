@@ -277,6 +277,37 @@ if (redis) {
       const senderIP = key.replace("summary:sender:", "");
       const data = await loadFromHash(key);
       if (data) {
+        // normalize any stored srcIP threat entries that may
+        // have been persisted before we started using Sets for
+        // domains/ips.  Older summaries could serialize those
+        // as arrays or plain objects which wouldn’t support
+        // .add() and caused runtime errors.
+        if (data.srcIPThreats) {
+          for (const st of Object.values(data.srcIPThreats)) {
+            if (!(st.domains instanceof Set)) {
+              try {
+                if (st.domains && typeof st.domains[Symbol.iterator] === 'function') {
+                  st.domains = new Set(st.domains);
+                } else {
+                  st.domains = new Set();
+                }
+              } catch (e) {
+                st.domains = new Set();
+              }
+            }
+            if (!(st.ips instanceof Set)) {
+              try {
+                if (st.ips && typeof st.ips[Symbol.iterator] === 'function') {
+                  st.ips = new Set(st.ips);
+                } else {
+                  st.ips = new Set();
+                }
+              } catch (e) {
+                st.ips = new Set();
+              }
+            }
+          }
+        }
         realtimeSummary[senderIP] = data;
       }
     }
@@ -828,7 +859,20 @@ server.on("message", (msg, rinfo) => {
           }
           st.domains.add(domain);
         }
-        if (ipThreats.length > 0) st.ips.add(dstIP);
+        if (ipThreats.length > 0) {
+          if (!(st.ips instanceof Set)) {
+            try {
+              if (st.ips && typeof st.ips[Symbol.iterator] === 'function') {
+                st.ips = new Set(st.ips);
+              } else {
+                st.ips = new Set();
+              }
+            } catch (e) {
+              st.ips = new Set();
+            }
+          }
+          st.ips.add(dstIP);
+        }
       }
 
       // Add to recent (newest first). Keep only latest 20 entries.
