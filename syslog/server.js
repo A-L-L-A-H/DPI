@@ -814,7 +814,12 @@ server.on("message", (msg, rinfo) => {
         for (const t of allThreats) {
           st.threatCounts[t] = (st.threatCounts[t] || 0) + 1;
         }
-        if (domThreats.length > 0) st.domains.add(domain);
+        if (domThreats.length > 0) {
+          if (!(st.domains instanceof Set)) {
+            st.domains = new Set(st.domains);
+          }
+          st.domains.add(domain);
+        }
         if (ipThreats.length > 0) st.ips.add(dstIP);
       }
 
