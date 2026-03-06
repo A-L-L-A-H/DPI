@@ -685,6 +685,88 @@ export const domainFingerprints = [
   { pattern: /tailscale\.com/i, app: "Tailscale", category: "VPN & Proxy" },
   { pattern: /zerotier\.com/i, app: "ZeroTier", category: "VPN & Proxy" },
   { pattern: /cloudflareclient\.com/i, app: "WARP Client", category: "VPN & Proxy" },
+
+  // === WEB APIs, CDNs & CLOUD EDGES (HIGH VOLUME) ===
+  { pattern: /api\.github\.com|raw\.githubusercontent\.com/i, app: "GitHub API/Raw", category: "Cloud & Dev API" },
+  { pattern: /api\.stripe\.com|m\.stripe\.network|b\.stripe\.com/i, app: "Stripe API", category: "Fintech API" },
+  { pattern: /api\.twitter\.com/i, app: "Twitter API", category: "Social API" },
+  { pattern: /graph\.facebook\.com|graph\.instagram\.com/i, app: "Facebook Graph API", category: "Social API" },
+  { pattern: /api\.spotify\.com|apresolve\.spotify\.com/i, app: "Spotify API", category: "Music API" },
+  { pattern: /discord\.com\/api/i, app: "Discord API", category: "Messaging API" },
+  { pattern: /api\.telegram\.org/i, app: "Telegram API", category: "Messaging API" },
+  { pattern: /firestore\.googleapis\.com|firebaselogging-pa\.googleapis\.com/i, app: "Firebase Backend", category: "Cloud API" },
+  { pattern: /googleapis\.l\.google\.com|mtalk\.google\.com/i, app: "Google Cloud Internal", category: "Cloud API" },
+  { pattern: /s3-[a-z0-9-]+\.amazonaws\.com/i, app: "AWS S3 Buckets", category: "Cloud Storage" },
+  { pattern: /dynamodb\.[a-z0-9-]+\.amazonaws\.com/i, app: "AWS DynamoDB", category: "Cloud Database" },
+  { pattern: /workers\.dev|pages\.dev/i, app: "Cloudflare Workers/Pages", category: "Edge Computing" },
+  { pattern: /mapfastly\.net|fastlylib\.net/i, app: "Fastly Edge", category: "CDN Edge" },
+  { pattern: /akamaiedge\.net|edgekey\.net/i, app: "Akamai Edge", category: "CDN Edge" },
+  { pattern: /hwcdn\.net|highwinds\.com/i, app: "Highwinds CDN", category: "CDN Edge" },
+  { pattern: /b-cdn\.net|bunnyenv\.com/i, app: "BunnyCDN", category: "CDN Edge" },
+
+  // === SOFTWARE DISTRIBUTION & PACKAGE MANAGERS ===
+  { pattern: /registry\.npmjs\.org|yarnpkg\.com/i, app: "NPM Registry", category: "Package Manager" },
+  { pattern: /packagist\.org/i, app: "Composer (PHP)", category: "Package Manager" },
+  { pattern: /rubygems\.org/i, app: "RubyGems", category: "Package Manager" },
+  { pattern: /maven\.apache\.org|repo1\.maven\.org/i, app: "Maven Central", category: "Package Manager" },
+  { pattern: /docker\.io|registry-1\.docker\.io|ghcr\.io/i, app: "Docker Registry", category: "Container Registry" },
+  { pattern: /quay\.io/i, app: "Quay (Red Hat)", category: "Container Registry" },
+  { pattern: /pkg\.go\.dev|sum\.golang\.org/i, app: "Go Modules", category: "Package Manager" },
+  { pattern: /crates\.io/i, app: "Cargo (Rust)", category: "Package Manager" },
+
+  // === ONLINE COLLABORATION & WHITECARDS ===
+  { pattern: /miro\.com/i, app: "Miro", category: "Collaboration" },
+  { pattern: /mural\.co/i, app: "MURAL", category: "Collaboration" },
+  { pattern: /lucidchart\.com|lucid\.app/i, app: "Lucidchart", category: "Collaboration" },
+  { pattern: /framer\.com|framer\.app/i, app: "Framer", category: "Design Tools" },
+  { pattern: /invisionapp\.com/i, app: "InVision", category: "Design Tools" },
+  { pattern: /balsamiq\.com/i, app: "Balsamiq", category: "Design Tools" },
+
+  // === MOBILE BANKING & DIGITAL WALLET (SPECIFIC APIs/DOMAINS) ===
+  { pattern: /jakone\.mobi|bankdki\.co\.id/i, app: "JakOne (Bank DKI)", category: "Banking App" },
+  { pattern: /bsimobile\.co\.id|bankbsi\.co\.id/i, app: "BSI Mobile", category: "Banking App" },
+  { pattern: /jago\.com|bankjago\.com/i, app: "Bank Jago", category: "Banking App" },
+  { pattern: /jenius\.com|btpn\.com/i, app: "Jenius (BTPN)", category: "Banking App" },
+  { pattern: /seabank\.co\.id/i, app: "SeaBank", category: "Banking App" },
+  { pattern: /blubybcadigital\.id/i, app: "blu by BCA Digital", category: "Banking App" },
+  { pattern: /aladinbank\.id/i, app: "Aladin Bank", category: "Banking App" },
+  { pattern: /neobank\.co\.id|bankneo\.co\.id/i, app: "NeoBank", category: "Banking App" },
+  { pattern: /linebank\.co\.id/i, app: "LINE Bank", category: "Banking App" },
+
+  // === JOB SEEKING & FREELANCE ===
+  { pattern: /linkedin\.com.*jobs/i, app: "LinkedIn Jobs", category: "Job Portal" },
+  { pattern: /jobstreet\.co\.id|jobstreet\.com/i, app: "JobStreet", category: "Job Portal" },
+  { pattern: /glints\.com/i, app: "Glints", category: "Job Portal" },
+  { pattern: /kalibrr\.com/i, app: "Kalibrr", category: "Job Portal" },
+  { pattern: /upwork\.com/i, app: "Upwork", category: "Freelance" },
+  { pattern: /fiverr\.com/i, app: "Fiverr", category: "Freelance" },
+  { pattern: /freelancer\.com/i, app: "Freelancer", category: "Freelance" },
+  { pattern: /sribulancer\.com/i, app: "Sribulancer", category: "Freelance" },
+
+  // === PODCASTS & AUDIO PLATFORMS ===
+  { pattern: /podcasts\.apple\.com/i, app: "Apple Podcasts", category: "Podcasts" },
+  { pattern: /google\.com\/podcasts/i, app: "Google Podcasts", category: "Podcasts" },
+  { pattern: /stitcher\.com/i, app: "Stitcher", category: "Podcasts" },
+  { pattern: /pocketcasts\.com/i, app: "Pocket Casts", category: "Podcasts" },
+  { pattern: /castbox\.fm/i, app: "Castbox", category: "Podcasts" },
+  { pattern: /anchor\.fm/i, app: "Anchor (Spotify)", category: "Podcasts" },
+  { pattern: /ivoox\.com/i, app: "iVoox", category: "Podcasts" },
+  { pattern: /audible\.com|audible\.co/i, app: "Audible", category: "Audiobooks" },
+
+  // === NEWS AGGREGATORS & FORUMS ===
+  { pattern: /flipboard\.com/i, app: "Flipboard", category: "News Aggregator" },
+  { pattern: /feedly\.com/i, app: "Feedly", category: "News Aggregator" },
+  { pattern: /kaskus\.co\.id/i, app: "Kaskus", category: "Forum" },
+  { pattern: /kompasiana\.com/i, app: "Kompasiana", category: "Forum/Blog" },
+  { pattern: /hipwee\.com/i, app: "Hipwee", category: "Forum/Blog" },
+
+  // === ONLINE FORMS & SURVEYS ===
+  { pattern: /docs\.google\.com\/forms/i, app: "Google Forms", category: "Productivity" },
+  { pattern: /typeform\.com/i, app: "Typeform", category: "Productivity" },
+  { pattern: /surveygizmo\.com|alchemer\.com/i, app: "Alchemer/SurveyGizmo", category: "Productivity" },
+  { pattern: /surveymonkey\.com/i, app: "SurveyMonkey", category: "Productivity" },
+  { pattern: /jotform\.com/i, app: "Jotform", category: "Productivity" },
+  { pattern: /qualtrics\.com/i, app: "Qualtrics", category: "Productivity" },
 ];
 
 // ASN → Company friendly name mapping
@@ -1018,6 +1100,60 @@ export const asnMapping = {
   8151: { company: "Uninet / Telmex (Mexico)", type: "ISP" },
   10429: { company: "Telefonica Brasil", type: "ISP" },
   28573: { company: "Claro (Brasil)", type: "ISP" },
+
+  // === MOBILE CARRIERS (GLOBAL) ===
+  21502: { company: "Verizon Wireless", type: "Provider/Mobile" },
+  22394: { company: "Cellco (Verizon Wireless)", type: "Provider/Mobile" },
+  21928: { company: "T-Mobile USA", type: "Provider/Mobile" },
+  20057: { company: "AT&T Mobility", type: "Provider/Mobile" },
+  3324: { company: "Telefónica (Spain/Global)", type: "Carrier" },
+  3209: { company: "Vodafone GmbH (Germany)", type: "ISP/Mobile" },
+  3243: { company: "MEO (Portugal Telecom)", type: "ISP" },
+  15557: { company: "Societe Francaise du Radiotelephone (SFR)", type: "ISP/Mobile" },
+  5410: { company: "Bouygues Telecom S.A.", type: "ISP/Mobile" },
+  12859: { company: "BitGravity", type: "CDN" },
+
+  // === DNS, REVERSE DNS & SECURITY SERVICES ===
+  1516: { company: "OpenDNS (Cisco)", type: "DNS" },
+  30103: { company: "Quad9 DNS", type: "DNS" },
+  204481: { company: "NextDNS", type: "DNS" },
+  32133: { company: "Yandex (Security / Cloud)", type: "Cloud/Search" },
+  47869: { company: "NetActuate (Anycast/DNS infra)", type: "Infra" },
+  19281: { company: "QuadraNet (Hosting, often VPN/Proxy)", type: "Hosting" },
+  21859: { company: "Zenlayer (Hosting/Edge)", type: "Hosting/CDN" },
+  30083: { company: "GoDaddy", type: "Hosting/DNS" },
+  11808: { company: "HostGator", type: "Hosting" },
+  394695: { company: "Public Interest Registry (PIR/.org DNS)", type: "DNS/Root" },
+
+  // === MORE INDONESIAN / ASEAN ISPS (DEEP DIVE) ===
+  // Regional ISPS
+  132845: { company: "CBN (Cyberindo Aditama)", type: "ISP" },
+  132174: { company: "MNC Play", type: "ISP" },
+  131102: { company: "iForte / Indosat Group", type: "ISP" },
+  131559: { company: "Moratelindo / Oxygen.id", type: "ISP" },
+  4598: { company: "Berca Hardayaperkasa", type: "Enterprise ISP" },
+  132205: { company: "Indonet (IDN)", type: "ISP / Cloud" },
+  58453: { company: "Telin (Telkom International)", type: "Carrier/Infra" },
+
+  // Thailand / Malaysia / Sing
+  4780: { company: "Telekom Malaysia (TM)", type: "ISP" },
+  9930: { company: "TIME dotCom (Malaysia)", type: "ISP" },
+  10036: { company: "StarHub (Singapore)", type: "ISP" },
+  45474: { company: "ViewQwest (Singapore)", type: "ISP" },
+  24203: { company: "XL Axiata (Mobile/Home)", type: "ISP/Mobile" },
+  7713: { company: "Telkomsel (Mobile/Orbits)", type: "ISP/Mobile" },
+
+  // === CLOUD / BOT PROVIDERS / HEADLESS BROWSER TARGETS ===
+  // Useful for detecting automated traffic/crawlers
+  16509: { company: "Amazon Web Services (AWS)", type: "Cloud Server/Bot" },
+  14618: { company: "Amazon Web Services (AWS)", type: "Cloud Server/Bot" },
+  8075: { company: "Microsoft Corporation", type: "Cloud Server/Bot" },
+  15169: { company: "Google LLC", type: "Cloud Server/Bot" },
+  14061: { company: "DigitalOcean, LLC", type: "Cloud Server/Bot" },
+  20473: { company: "The Constant Company (Vultr)", type: "Cloud Server/Bot" },
+  24940: { company: "Hetzner Online GmbH", type: "Cloud Server/Bot" },
+  63949: { company: "Linode, LLC", type: "Cloud Server/Bot" },
+  396982: { company: "Google Cloud", type: "Cloud Server/Bot" },
 };
 
 // Detect app & category from domain
