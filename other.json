@@ -1,1 +1,842 @@
-[]
+[
+    {
+        "domain": "a5e4e5781bee18177.dualstack.awsglobalaccelerator.com",
+        "count": 214,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "speedtestjakarta.mamura.net.id",
+        "count": 193,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "ai.tclking.com",
+        "count": 172,
+        "app": "TCL Services"
+    },
+    {
+        "domain": "ena-acsdk-h72naxx2gb.gameyw.easebar.com",
+        "count": 157,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "ad8e8a0fcf6865d37.dualstack.awsglobalaccelerator.com",
+        "count": 151,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "a768074f60058ed9a.dualstack.awsglobalaccelerator.com",
+        "count": 145,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "tdwcontent.telkomsel.com",
+        "count": 130,
+        "app": "Telkom Group (IndiHome/Telkomsel)"
+    },
+    {
+        "domain": "a94cc5979b09b8e28.dualstack.awsglobalaccelerator.com",
+        "count": 129,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "api.starmakerstudios.com",
+        "count": 125,
+        "app": "StarMaker / WeSing / Smule"
+    },
+    {
+        "domain": "setting.bigo.sg",
+        "count": 118,
+        "app": "Bigo / Hakuna Live"
+    },
+    {
+        "domain": "sigma-qdata-h72naxx2gb.proxima.nie.easebar.com",
+        "count": 116,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "roaming.svc.cloud.microsoft",
+        "count": 114,
+        "app": "Microsoft 365 / Services / Edge"
+    },
+    {
+        "domain": "sigma-hexplayerinfo-h72naxx2gb.proxima.nie.easebar.com",
+        "count": 114,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "sigma-hexfps-h72naxx2gb.proxima.nie.easebar.com",
+        "count": 113,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "ip-api.com",
+        "count": 107,
+        "app": "IP Check Services"
+    },
+    {
+        "domain": "782fe8adc6414a69afcd322104a41061.apm.asia-southeast1.gcp.elastic-cloud.com",
+        "count": 106,
+        "app": "Elastic Cloud (APM/Logging)"
+    },
+    {
+        "domain": "speedtest.intercloud-digital.com",
+        "count": 97,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "www.recaptcha.net",
+        "count": 97,
+        "app": "Google Services"
+    },
+    {
+        "domain": "jakarta.speed.co.id",
+        "count": 97,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "speedtest.ira.net.id",
+        "count": 97,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "speedtest1.lintas.net.id",
+        "count": 97,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "speedtest.supercorridor.co.id",
+        "count": 96,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "speedtest1.jlm.net.id",
+        "count": 96,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "ookla.restumedia.com",
+        "count": 95,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "ipecho.net",
+        "count": 92,
+        "app": "IP Check Services"
+    },
+    {
+        "domain": "pes22-game.cs.konami.net",
+        "count": 91,
+        "app": "Konami / eFootball"
+    },
+    {
+        "domain": "ifconfig.me",
+        "count": 90,
+        "app": "IP Check Services"
+    },
+    {
+        "domain": "magzineimgf-sg2.nearme.com.cn",
+        "count": 88,
+        "app": "Realme / Oppo Services"
+    },
+    {
+        "domain": "dns.adguard-dns.com",
+        "count": 83,
+        "app": "AdGuard DNS"
+    },
+    {
+        "domain": "coturn.api.sinch.com",
+        "count": 81,
+        "app": "STUN/TURN Service (WebRTC/VoIP)"
+    },
+    {
+        "domain": "e75799d8293d.33766ad1.ap-southeast-1.token.awswaf.com",
+        "count": 79,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "connectivitycheck.android.com",
+        "count": 78,
+        "app": "Android/Play Store"
+    },
+    {
+        "domain": "network-check.sybo.net",
+        "count": 74,
+        "app": "SYBO (Subway Surfers)"
+    },
+    {
+        "domain": "h5hosting-dra.dbankcdn.com",
+        "count": 73,
+        "app": "Huawei Services"
+    },
+    {
+        "domain": "danone-apac--full.sandbox.my.salesforce-setup.com",
+        "count": 72,
+        "app": "Salesforce"
+    },
+    {
+        "domain": "i-n.sgsnssdk.com",
+        "count": 71,
+        "app": "TikTok"
+    },
+    {
+        "domain": "p16-images-comn-sg.tokopedia-static.net",
+        "count": 71,
+        "app": "Tokopedia"
+    },
+    {
+        "domain": "ar-genai.graph.meta.com",
+        "count": 69,
+        "app": "Facebook / Meta"
+    },
+    {
+        "domain": "global.apis.naver.com",
+        "count": 68,
+        "app": "Naver"
+    },
+    {
+        "domain": "vacdn.hakunaymatata.com",
+        "count": 68,
+        "app": "Bigo / Hakuna Live"
+    },
+    {
+        "domain": "danone-apac.my.salesforce-setup.com",
+        "count": 68,
+        "app": "Salesforce"
+    },
+    {
+        "domain": "newlbs.live.bigo.sg",
+        "count": 67,
+        "app": "Bigo / Hakuna Live"
+    },
+    {
+        "domain": "api.cloud.tenda.com.cn",
+        "count": 63,
+        "app": "Tenda IoT"
+    },
+    {
+        "domain": "vgorigin.hakunaymatata.com",
+        "count": 62,
+        "app": "Bigo / Hakuna Live"
+    },
+    {
+        "domain": "global.stun.twilio.com",
+        "count": 62,
+        "app": "STUN/TURN Service (WebRTC/VoIP)"
+    },
+    {
+        "domain": "sixinpic.snackvideo.com",
+        "count": 56,
+        "app": "SnackVideo / Kwai / Kuaishou"
+    },
+    {
+        "domain": "d9253bf4bdfd.edge.sdk.awswaf.com",
+        "count": 56,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "static.zdassets.com",
+        "count": 55,
+        "app": "LiveChat / Zendesk Assets"
+    },
+    {
+        "domain": "mini5.opera-mini.net",
+        "count": 53,
+        "app": "Opera Browser Services"
+    },
+    {
+        "domain": "sc-sa.dramaboxdb.com",
+        "count": 51,
+        "app": "DramaBox"
+    },
+    {
+        "domain": "7cefc66074df4dad.threatcast.guardsquare.com",
+        "count": 49,
+        "app": "Guardsquare Telemetry"
+    },
+    {
+        "domain": "covary.chsipalysank.com",
+        "count": 49,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "myim3.ioh.co.id",
+        "count": 48,
+        "app": "First Media / Indosat Ooredoo"
+    },
+    {
+        "domain": "fota2.asus.com",
+        "count": 48,
+        "app": "Asus FOTA"
+    },
+    {
+        "domain": "v16m.byteicdn.com",
+        "count": 47,
+        "app": "TikTok / ByteDance Analytics"
+    },
+    {
+        "domain": "emiq.wetvinfo.com",
+        "count": 47,
+        "app": "WeTV"
+    },
+    {
+        "domain": "sfe.beyondture.com",
+        "count": 47,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "h2.iot-dns.com",
+        "count": 47,
+        "app": "Tenda IoT"
+    },
+    {
+        "domain": "mobile-data.onetrust.io",
+        "count": 46,
+        "app": "Consent Management (OneTrust/CookieLaw)"
+    },
+    {
+        "domain": "location-cn.transsion-os.com",
+        "count": 46,
+        "app": "Transsion Services (Infinix/Tecno/Itel)"
+    },
+    {
+        "domain": "cdn.videy.co",
+        "count": 46,
+        "app": "Stream.io / Videy"
+    },
+    {
+        "domain": "cdnapi.wetvinfo.com",
+        "count": 46,
+        "app": "WeTV"
+    },
+    {
+        "domain": "aps.amap.com",
+        "count": 45,
+        "app": "Amap (Navi)"
+    },
+    {
+        "domain": "api-cloudfront.life360.com",
+        "count": 45,
+        "app": "Life360"
+    },
+    {
+        "domain": "ac9293e5fb5d2d1d2.awsglobalaccelerator.com",
+        "count": 45,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "e75799d8293d.ap-southeast-1.sdk.awswaf.com",
+        "count": 45,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "b-0005t.b-msedge.net",
+        "count": 44,
+        "app": "Microsoft 365 / Services / Edge"
+    },
+    {
+        "domain": "realtime-jogja.qiscus.com",
+        "count": 44,
+        "app": "Qiscus"
+    },
+    {
+        "domain": "p16-images-sign-sg.tokopedia-static.net",
+        "count": 44,
+        "app": "Tokopedia"
+    },
+    {
+        "domain": "cosapi.wetvinfo.com",
+        "count": 44,
+        "app": "WeTV"
+    },
+    {
+        "domain": "demo.ip-api.com",
+        "count": 44,
+        "app": "IP Check Services"
+    },
+    {
+        "domain": "api.livechatinc.com",
+        "count": 43,
+        "app": "LiveChat / Zendesk Assets"
+    },
+    {
+        "domain": "download.aoemobile.com",
+        "count": 43,
+        "app": "AoE Mobile"
+    },
+    {
+        "domain": "media.tenor.com",
+        "count": 42,
+        "app": "Giphy / Tenor"
+    },
+    {
+        "domain": "hkspeed.igamecj.com",
+        "count": 42,
+        "app": "Tencent Games / PUBG"
+    },
+    {
+        "domain": "www.yammer.com",
+        "count": 41,
+        "app": "Yammer"
+    },
+    {
+        "domain": "wap.sogou.com",
+        "count": 41,
+        "app": "Sogou"
+    },
+    {
+        "domain": "cdn.livechatinc.com",
+        "count": 41,
+        "app": "LiveChat / Zendesk Assets"
+    },
+    {
+        "domain": "qmmdnndzgssq.online",
+        "count": 40,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "play-aws.wetvinfo.com",
+        "count": 40,
+        "app": "WeTV"
+    },
+    {
+        "domain": "a66e5b8d30b652954.awsglobalaccelerator.com",
+        "count": 39,
+        "app": "AWS / CloudFront / S3 / Global Accelerator"
+    },
+    {
+        "domain": "mqtt-cluster11.transsion-os.com",
+        "count": 39,
+        "app": "Transsion Services (Infinix/Tecno/Itel)"
+    },
+    {
+        "domain": "tips.wetvinfo.com",
+        "count": 39,
+        "app": "WeTV"
+    },
+    {
+        "domain": "mqtt-cluster08.transsion-os.com",
+        "count": 38,
+        "app": "Transsion Services (Infinix/Tecno/Itel)"
+    },
+    {
+        "domain": "mikhmon.online",
+        "count": 38,
+        "app": "Local ISP Tools (Mikhmon/E-ISP)"
+    },
+    {
+        "domain": "bits.bytedance.net",
+        "count": 37,
+        "app": "TikTok / ByteDance Analytics"
+    },
+    {
+        "domain": "dc1-cert.ksn.kaspersky-labs.com",
+        "count": 37,
+        "app": "Kaspersky"
+    },
+    {
+        "domain": "client.smartthings.com",
+        "count": 37,
+        "app": "Samsung/LG Smart Services"
+    },
+    {
+        "domain": "gateway.paylater.gofin.co.id",
+        "count": 37,
+        "app": "GoPay (Gojek)"
+    },
+    {
+        "domain": "1-1437630465-1025551704065-347.rt.yammer.com",
+        "count": 37,
+        "app": "Yammer"
+    },
+    {
+        "domain": "latency.discord.media",
+        "count": 36,
+        "app": "Discord"
+    },
+    {
+        "domain": "cdn.marmot-cloud.com",
+        "count": 36,
+        "app": "Infrastructure / Edge"
+    },
+    {
+        "domain": "i0.hdslb.com",
+        "count": 36,
+        "app": "Bilibili"
+    },
+    {
+        "domain": "location.life360.com",
+        "count": 36,
+        "app": "Life360"
+    },
+    {
+        "domain": "neo.character.ai",
+        "count": 36,
+        "app": "Character.ai"
+    },
+    {
+        "domain": "apis-data10.tctrf551psv.xyz",
+        "count": 36,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "m.iazyu14io.com",
+        "count": 35,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "KIC.recommend.lgtvcommon.com",
+        "count": 34,
+        "app": "Samsung/LG Smart Services"
+    },
+    {
+        "domain": "pub-cfg.secu100.net",
+        "count": 34,
+        "app": "Infrastructure Security (Secu100)"
+    },
+    {
+        "domain": "gw.alipayobjects.com",
+        "count": 33,
+        "app": "Alipay"
+    },
+    {
+        "domain": "ocra-grab.api.sinch.com",
+        "count": 33,
+        "app": "Sinch Communications"
+    },
+    {
+        "domain": "h72naxx2gb-ms-prod.easebar.com",
+        "count": 33,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "avatarapi.wesingapp.com",
+        "count": 32,
+        "app": "StarMaker / WeSing / Smule"
+    },
+    {
+        "domain": "tdw.telkomsel.com",
+        "count": 31,
+        "app": "Telkom Group (IndiHome/Telkomsel)"
+    },
+    {
+        "domain": "lf16-pkgcdn.pitaya-clientai.com",
+        "count": 31,
+        "app": "TikTok / ByteDance Analytics"
+    },
+    {
+        "domain": "api.paynicorn.com",
+        "count": 31,
+        "app": "Paynicorn"
+    },
+    {
+        "domain": "ifota.realmemobile.com",
+        "count": 31,
+        "app": "Realme / Oppo Services"
+    },
+    {
+        "domain": "ntp1.cs.wisc.edu",
+        "count": 31,
+        "app": "NTP Time Servers"
+    },
+    {
+        "domain": "phinf.wevpstatic.net",
+        "count": 31,
+        "app": "WeTV"
+    },
+    {
+        "domain": "www.qq.com",
+        "count": 30,
+        "app": "Tencent / QQ Portals"
+    },
+    {
+        "domain": "ipv4only.arpa",
+        "count": 30,
+        "app": "DNS Root / Standard"
+    },
+    {
+        "domain": "ipinfo.io",
+        "count": 30,
+        "app": "IP Check Services"
+    },
+    {
+        "domain": "lf19-pkgcdn.pitaya-clientai.com",
+        "count": 30,
+        "app": "TikTok / ByteDance Analytics"
+    },
+    {
+        "domain": "mqtt-cluster13.transsion-os.com",
+        "count": 30,
+        "app": "Transsion Services (Infinix/Tecno/Itel)"
+    },
+    {
+        "domain": "api.pango-cloud.com",
+        "count": 30,
+        "app": "Pangle / Advertising (Pxf)"
+    },
+    {
+        "domain": "speedtest.internetkeluarga.com",
+        "count": 29,
+        "app": "Ookla Speedtest & Measurement"
+    },
+    {
+        "domain": "mobile.likee.com",
+        "count": 29,
+        "app": "Viu / Likee"
+    },
+    {
+        "domain": "ik.imagekit.io",
+        "count": 29,
+        "app": "Infrastructure / Edge"
+    },
+    {
+        "domain": "api22-normal-i18n-mya.dola.com",
+        "count": 29,
+        "app": "Temu / Dola"
+    },
+    {
+        "domain": "p19-images-sign-sg.tokopedia-static.net",
+        "count": 29,
+        "app": "Tokopedia"
+    },
+    {
+        "domain": "cdn.cookielaw.org",
+        "count": 28,
+        "app": "Consent Management (OneTrust/CookieLaw)"
+    },
+    {
+        "domain": "content.offerwall.unity3d.com",
+        "count": 28,
+        "app": "Unity (Ads / Engine)"
+    },
+    {
+        "domain": "path1.xtracloud.net",
+        "count": 28,
+        "app": "Infrastructure / Edge"
+    },
+    {
+        "domain": "a50fdfc09b384b8c.threatcast.guardsquare.com",
+        "count": 27,
+        "app": "Guardsquare Telemetry"
+    },
+    {
+        "domain": "secure.livechatinc.com",
+        "count": 27,
+        "app": "LiveChat / Zendesk Assets"
+    },
+    {
+        "domain": "pesam.stun.service.konami.net",
+        "count": 27,
+        "app": "Konami / eFootball"
+    },
+    {
+        "domain": "p16-images-common-sign-sg.tokopedia-static.net",
+        "count": 27,
+        "app": "Tokopedia"
+    },
+    {
+        "domain": "www.samsungotn.net",
+        "count": 27,
+        "app": "Samsung/LG Smart Services"
+    },
+    {
+        "domain": "wnsop.twns.qq.com",
+        "count": 26,
+        "app": "Tencent / QQ Portals"
+    },
+    {
+        "domain": "radiomap.vcdn.pos.here.com",
+        "count": 26,
+        "app": "HERE Maps"
+    },
+    {
+        "domain": "path3.xtracloud.net",
+        "count": 25,
+        "app": "Infrastructure / Edge"
+    },
+    {
+        "domain": "mgmt-file-upload-eu-central-1-prod.sentinelone.net",
+        "count": 25,
+        "app": "SentinelOne Security"
+    },
+    {
+        "domain": "aws-zt.uvfuns.com",
+        "count": 25,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "umroh.ff.garena.co.id",
+        "count": 24,
+        "app": "Garena (Free Fire / Others)"
+    },
+    {
+        "domain": "auto.omicdn.com",
+        "count": 24,
+        "app": "Omi Dating"
+    },
+    {
+        "domain": "braze-images.com",
+        "count": 24,
+        "app": "Braze (Marketing/Engagement)"
+    },
+    {
+        "domain": "hb.kg.qq.com",
+        "count": 24,
+        "app": "Tencent / QQ Portals"
+    },
+    {
+        "domain": "rappler.com",
+        "count": 24,
+        "app": "Rappler"
+    },
+    {
+        "domain": "titokshopsea.pxf.io",
+        "count": 24,
+        "app": "Pangle / Advertising (Pxf)"
+    },
+    {
+        "domain": "tg.zztfly.com",
+        "count": 24,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "sportdata-dra.things.dbankcloud.com",
+        "count": 24,
+        "app": "Huawei Services"
+    },
+    {
+        "domain": "improxy.starmakerstudios.com",
+        "count": 24,
+        "app": "StarMaker / WeSing / Smule"
+    },
+    {
+        "domain": "shealth-api.samsunghealth.com",
+        "count": 23,
+        "app": "Samsung/LG Smart Services"
+    },
+    {
+        "domain": "assets.talia.telkomsel.com",
+        "count": 23,
+        "app": "Telkom Group (IndiHome/Telkomsel)"
+    },
+    {
+        "domain": "eu.mqtt.wiz.world",
+        "count": 23,
+        "app": "Philips Hue / WiZ"
+    },
+    {
+        "domain": "caps.pegadaian.co.id",
+        "count": 23,
+        "app": "Pegadaian"
+    },
+    {
+        "domain": "likee.com",
+        "count": 23,
+        "app": "Viu / Likee"
+    },
+    {
+        "domain": "app.m2026sud.link",
+        "count": 23,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "s.yimg.com",
+        "count": 23,
+        "app": "Yahoo"
+    },
+    {
+        "domain": "h72naxx2gb.update.easebar.com",
+        "count": 23,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "cdn.medal.tv",
+        "count": 22,
+        "app": "Medal.tv (Gaming Clips)"
+    },
+    {
+        "domain": "bx-0004.bx-msedge.net",
+        "count": 22,
+        "app": "Microsoft 365 / Services / Edge"
+    },
+    {
+        "domain": "fota-cloud-dn.ospserver.net",
+        "count": 22,
+        "app": "Samsung/LG Smart Services"
+    },
+    {
+        "domain": "game-assistant.transsion-os.com",
+        "count": 22,
+        "app": "Transsion Services (Infinix/Tecno/Itel)"
+    },
+    {
+        "domain": "BCMLS2.glpals.com",
+        "count": 22,
+        "app": "Generic Mobile Trackers / CDNs"
+    },
+    {
+        "domain": "samsungnewsapi.picks.my",
+        "count": 22,
+        "app": "Samsung/LG Smart Services"
+    },
+    {
+        "domain": "inference.location.live.net",
+        "count": 22,
+        "app": "Microsoft 365 / Services / Edge"
+    },
+    {
+        "domain": "r.msftstatic.com",
+        "count": 22,
+        "app": "Microsoft 365 / Services / Edge"
+    },
+    {
+        "domain": "path2.xtracloud.net",
+        "count": 22,
+        "app": "Infrastructure / Edge"
+    },
+    {
+        "domain": "gpi2.life360.com",
+        "count": 21,
+        "app": "Life360"
+    },
+    {
+        "domain": "mpc2-prod-26-is5qnl632q-uc.a.run.app",
+        "count": 21,
+        "app": "Google Drive / Cloud Run"
+    },
+    {
+        "domain": "tdwstcontent.telkomsel.com",
+        "count": 21,
+        "app": "Telkom Group (IndiHome/Telkomsel)"
+    },
+    {
+        "domain": "d.docs.live.net",
+        "count": 21,
+        "app": "Microsoft 365 / Services / Edge"
+    },
+    {
+        "domain": "xtrapath3.izatcloud.net",
+        "count": 21,
+        "app": "Infrastructure / Edge"
+    },
+    {
+        "domain": "mpc-prod-28-1053047382554.us-central1.run.app",
+        "count": 21,
+        "app": "Google Drive / Cloud Run"
+    },
+    {
+        "domain": "eas3.msg.t-mobile.com",
+        "count": 21,
+        "app": "T-Mobile Services"
+    },
+    {
+        "domain": "drpf-h72naxx2gb.proxima.nie.easebar.com",
+        "count": 21,
+        "app": "NetEase Games"
+    },
+    {
+        "domain": "ayers.carchasegames2026.com",
+        "count": 20,
+        "app": "CarChase Games"
+    }
+]
