@@ -25,6 +25,26 @@ if (REDIS_ENABLED) {
     }
 }
 
+// Custom replacer for Set/Map
+function jsonReplacer(key, value) {
+    if (value instanceof Set) {
+        return { _type: "Set", value: Array.from(value) };
+    }
+    if (value instanceof Map) {
+        return { _type: "Map", value: Array.from(value.entries()) };
+    }
+    return value;
+}
+
+// Custom reviver for Set/Map
+function jsonReviver(key, value) {
+    if (value && typeof value === "object") {
+        if (value._type === "Set") return new Set(value.value);
+        if (value._type === "Map") return new Map(value.value);
+    }
+    return value;
+}
+
 /**
  * Persist an object to a Redis Hash
  */
@@ -33,7 +53,7 @@ export async function saveToHash(key, obj) {
     try {
         const flatObj = {};
         for (const [k, v] of Object.entries(obj)) {
-            flatObj[k] = typeof v === "object" ? JSON.stringify(v) : v;
+            flatObj[k] = typeof v === "object" ? JSON.stringify(v, jsonReplacer) : v;
         }
         if (Object.keys(flatObj).length > 0) {
             await redis.hmset(key, flatObj);
@@ -55,7 +75,7 @@ export async function loadFromHash(key) {
         const obj = {};
         for (const [k, v] of Object.entries(data)) {
             try {
-                obj[k] = JSON.parse(v);
+                obj[k] = JSON.parse(v, jsonReviver);
             } catch {
                 obj[k] = v;
             }
