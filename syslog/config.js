@@ -67,6 +67,7 @@ export const DOMAIN_THREAT_FEEDS = {
   // CATATAN: File ini berukuran +/- 14MB
   tracking_ads: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/pro.txt",
   easyprivacy: "https://v.firebog.net/hosts/Easyprivacy.txt",
+  onehosts_xtra: "https://badmojr.github.io/1Hosts/Xtra/domains.txt",
 
   // ── Cryptomining ─────────────────────────────────────────────────────────
   // PERBAIKAN: CoinBlockerLists sudah tidak aktif (403), menggunakan Hagezi TIF

@@ -5,7 +5,8 @@ export const domainFingerprints = [
   // === VIDEO STREAMING ===
   { pattern: /youtube\.com|ytimg\.com|googlevideo\.com|yt3\.ggpht\.com/i, app: "YouTube", category: "Video Streaming" },
   { pattern: /netflix\.com|nflxvideo\.net|nflximg\.net|nflxext\.com/i, app: "Netflix", category: "Video Streaming" },
-  { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly/i, app: "TikTok", category: "Video Streaming" },
+  { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly|tiktokcdn-eu\.com|tiktokpangle\.us|i18n-pglstatp\.com/i, app: "TikTok", category: "Video Streaming" },
+  { pattern: /snackvideo\.in|kwaipros?\.com|kwai-pro\.com|kwai\.net/i, app: "SnackVideo / Kwai", category: "Video Streaming" },
   { pattern: /twitch\.tv|twitchcdn\.net|jtvnw\.net/i, app: "Twitch", category: "Video Streaming" },
   { pattern: /vimeo\.com|vimeocdn\.com/i, app: "Vimeo", category: "Video Streaming" },
   { pattern: /dailymotion\.com/i, app: "Dailymotion", category: "Video Streaming" },
@@ -24,6 +25,7 @@ export const domainFingerprints = [
   { pattern: /v\.qq\.com|qq\.com.*video/i, app: "Tencent Video", category: "Video Streaming" },
   { pattern: /plex\.tv|plex\.media/i, app: "Plex", category: "Video Streaming" },
   { pattern: /mubi\.com/i, app: "MUBI", category: "Video Streaming" },
+  { pattern: /mydramawave\.com/i, app: "MyDramaWave", category: "Video Streaming" },
 
   // === SOCIAL MEDIA ===
   { pattern: /facebook\.com|fbcdn\.net|fb\.com|fbsbx\.com|facebook\.net/i, app: "Facebook", category: "Social Media" },
@@ -229,6 +231,7 @@ export const domainFingerprints = [
   { pattern: /taboola\.com/i, app: "Taboola", category: "Advertising" },
   { pattern: /outbrain\.com/i, app: "Outbrain", category: "Advertising" },
   { pattern: /appsflyer\.com/i, app: "AppsFlyer", category: "Advertising" },
+  { pattern: /appsflyersdk\.com/i, app: "AppsFlyer", category: "Advertising" },
   { pattern: /adjust\.com|adjust\.io/i, app: "Adjust", category: "Advertising" },
   { pattern: /branch\.io/i, app: "Branch", category: "Advertising" },
   { pattern: /amplitude\.com/i, app: "Amplitude", category: "Advertising" },
@@ -251,6 +254,9 @@ export const domainFingerprints = [
   { pattern: /quantserve\.com/i, app: "Quantcast", category: "Advertising" },
   { pattern: /comscore\.com|scorecardresearch\.com/i, app: "Comscore/Scorecard", category: "Advertising" },
   { pattern: /adsserver|adservice|ads\.|advertising\./i, app: "Generic Ads", category: "Advertising" },
+  { pattern: /mythad\.com/i, app: "MythAd", category: "Advertising" },
+  { pattern: /adaether\.com/i, app: "Adaether", category: "Advertising" },
+  { pattern: /pangle\.io/i, app: "Pangle (TikTok Ads)", category: "Advertising" },
 
   // === VPN & PROXY ===
   // Priority: common consumer VPNs, circumvention tools and commercial proxy providers
@@ -367,10 +373,11 @@ export const domainFingerprints = [
   // === CDN & INFRASTRUCTURE ===
   // Priority: CDNs, edge platforms, object storage, library CDNs and regional providers
   { pattern: /cloudflare\.com|cloudflare\.net|cloudflareinsights\.com/i, app: "Cloudflare", category: "CDN & Infra" },
-  { pattern: /akamai\.com|akamaihd\.net|akamaized\.net|akadns\.net/i, app: "Akamai", category: "CDN & Infra" },
+  { pattern: /akamai\.com|akamaihd\.net|akamaized\.net|akadns\.net|whoami\.akamai\.net/i, app: "Akamai", category: "CDN & Infra" },
   { pattern: /fastly\.net|fastly\.com/i, app: "Fastly", category: "CDN & Infra" },
   { pattern: /edgecast\.com|llnwd\.net|lldns\.net/i, app: "Edgecast", category: "CDN & Infra" },
   { pattern: /azureedge\.net|azure\.com|azure\.net/i, app: "Azure CDN", category: "CDN & Infra" },
+  { pattern: /ap4r\.com/i, app: "Unknown / ap4r", category: "CDN & Infra" },
   { pattern: /cloudfront\.net|s3\.amazonaws\.com|amazonaws\.com|awsstatic\.com/i, app: "AWS / CloudFront / S3", category: "CDN & Infra" },
   { pattern: /gcorecdn\.net|gcorelabs\.com/i, app: "Gcore", category: "CDN & Infra" },
   { pattern: /stackpathcdn\.com|stackpath\.com/i, app: "StackPath", category: "CDN & Infra" },
@@ -428,9 +435,12 @@ export const domainFingerprints = [
   { pattern: /f5\.com/i, app: "F5", category: "Security" },
   { pattern: /sucuri\.net/i, app: "Sucuri", category: "Security" },
 
-  // === OS UPDATES ===
+  // === OS UPDATES & DEVICE SERVICES ===
+  { pattern: /heytapmobile\.com|heytapdl\.com|allawnos\.com|allawntech\.com/i, app: "HeyTap (Oppo)", category: "Device Services" },
+  { pattern: /time\.android\.com/i, app: "Android Devices (NTP)", category: "Device Services" },
+  { pattern: /shalltry\.com/i, app: "Shalltry (Transsion)", category: "Device Services" },
   { pattern: /windowsupdate\.com|update\.microsoft\.com|delivery\.mp\.microsoft\.com|update\.delivery\.microsoft\.com/i, app: "Windows Update", category: "OS Updates" },
-  { pattern: /apple\.com\/.*update|appldnld\.apple\.com|swscan\.apple\.com|swcdn\.apple\.com/i, app: "Apple Updates", category: "OS Updates" },
+  { pattern: /apple\.com\/.*update|appldnld\.apple\.com|swscan\.apple\.com|swcdn\.apple\.com|apple-dns\.net/i, app: "Apple Updates/Services", category: "OS Updates" },
   { pattern: /android\.googleapis\.com|play\.googleapis\.com|play\.google\.com/i, app: "Android/Play Store", category: "OS Updates" },
   { pattern: /dl\.google\.com|update\.googleapis\.com|clients2\.google\.com/i, app: "Chrome / Google Updates", category: "OS Updates" },
   { pattern: /google\.com\/chromium|chromeos\.google\.com|dl-cdn\.chromium\.org/i, app: "Chrome OS / Chromium Updates", category: "OS Updates" },
@@ -483,6 +493,7 @@ export const domainFingerprints = [
   { pattern: /unsplash\.com/i, app: "Unsplash", category: "Design" },
   { pattern: /pexels\.com/i, app: "Pexels", category: "Design" },
   { pattern: /pixabay\.com/i, app: "Pixabay", category: "Design" },
+  { pattern: /capcutapi\.com/i, app: "CapCut", category: "Design" },
 
   // === CRYPTO & WEB3 ===
   { pattern: /binance\.com|binance\.me|bnbstatic\.com/i, app: "Binance", category: "Crypto" },
