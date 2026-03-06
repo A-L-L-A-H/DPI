@@ -816,7 +816,15 @@ server.on("message", (msg, rinfo) => {
         }
         if (domThreats.length > 0) {
           if (!(st.domains instanceof Set)) {
-            st.domains = new Set(st.domains);
+            try {
+              if (st.domains && typeof st.domains[Symbol.iterator] === 'function') {
+                st.domains = new Set(st.domains);
+              } else {
+                st.domains = new Set();
+              }
+            } catch (e) {
+              st.domains = new Set();
+            }
           }
           st.domains.add(domain);
         }
