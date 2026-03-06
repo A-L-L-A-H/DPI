@@ -1395,6 +1395,49 @@ fastify.get("/manage/senders", async (request, reply) => {
 
 // Helpers moved to ./utils.js
 
+// ── Unmapped ASNs Endpoint ──
+fastify.get("/api/v1/unmapped-asns", async (request, reply) => {
+  const unmappedASNs = {};
+
+  // Aggregate ASN counts across all syslog senders
+  for (const [senderIP, s] of Object.entries(realtimeSummary)) {
+    for (const [asnKey, count] of Object.entries(s.asnCounts || {})) {
+      if (asnKey === "Unknown|Unknown") continue;
+
+      // Extract ASN Number from the key format "ASN_ID|Org_Name"
+      const [asnStr, orgName] = asnKey.split("|");
+      const asnNum = parseInt(asnStr, 10);
+
+      if (asnNum) {
+        // Check if ASN exists in our fingerprints
+        const mappedInfo = getAsnInfo(asnNum);
+
+        // If it's NOT mapped in fingerprints.js
+        if (!mappedInfo) {
+          if (!unmappedASNs[asnNum]) {
+            unmappedASNs[asnNum] = {
+              asn: asnNum,
+              org: orgName || "Unknown",
+              count: 0
+            };
+          }
+          unmappedASNs[asnNum].count += count;
+        }
+      }
+    }
+  }
+
+  // Convert to array and sort descending by query count
+  const sortedUnmapped = Object.values(unmappedASNs)
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    ok: true,
+    totalUnmapped: sortedUnmapped.length,
+    unmappedASNs: sortedUnmapped
+  };
+});
+
 // Memory & stats endpoint — comprehensive dashboard data
 fastify.get("/api/v1/stats", async (request, reply) => {
   const mem = process.memoryUsage();
