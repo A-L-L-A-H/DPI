@@ -105,7 +105,7 @@ export const SIZE_CACHE_TTL_MS = 15 * 1000;
 
 // ── TTLs ──────────────────────────────────────────────────────────────────────
 
-export const PENDING_TTL_MS = 60 * 1000;
+export const PENDING_TTL_MS = 10 * 1000;
 export const SUMMARY_STALE_TTL_MS = 24 * 60 * 60 * 1000;
 
 // ── Periodic Interval Schedule ────────────────────────────────────────────────

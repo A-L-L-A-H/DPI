@@ -287,7 +287,7 @@ function formatUptime(seconds) {
 }
 
 // Pending queries untuk matching query → done query
-const pendingQueries = {};
+const pendingQueries = new Map();
 
 // Realtime summary per syslog sender (keyed by rinfo.address = device sending syslog)
 const realtimeSummary = {
@@ -403,7 +403,7 @@ function getCachedSizes() {
   if (now - cachedSizes.computedAt > SIZE_CACHE_TTL_MS) {
     cachedSizes = {
       summarySize: roughSizeOfObject(realtimeSummary),
-      pendingSize: roughSizeOfObject(pendingQueries),
+      pendingSize: roughSizeOfObject(pendingQueries) + (pendingQueries.size * 50), // Map size approx
       geoCacheSize: roughSizeOfObject(geoCache),
       computedAt: now,
     };
@@ -768,7 +768,7 @@ server.on("message", (msg, rinfo) => {
     const id = queryMatch[2];
     const domain = queryMatch[3];
     if (isDomainIgnored(domain)) return;
-    pendingQueries[id] = { srcIP, domain, syslogSender, ts: Date.now() };
+    pendingQueries.set(id, { srcIP, domain, syslogSender, ts: Date.now() });
     return;
   }
 
@@ -780,13 +780,14 @@ server.on("message", (msg, rinfo) => {
     const dstIP = doneMatch[3];
 
     if (isDomainIgnored(domain)) {
-      delete pendingQueries[id];
+      pendingQueries.delete(id);
       return;
     }
 
-    if (pendingQueries[id]) {
-      const srcIP = pendingQueries[id].srcIP; // DNS query source
-      const sender = pendingQueries[id].syslogSender || syslogSender; // syslog sender
+    const pending = pendingQueries.get(id);
+    if (pending) {
+      const srcIP = pending.srcIP; // DNS query source
+      const sender = pending.syslogSender || syslogSender; // syslog sender
 
       // --- Update realtime summary (keyed by syslog sender, NOT query srcIP) ---
       const now = new Date().toISOString();
@@ -1041,7 +1042,7 @@ server.on("message", (msg, rinfo) => {
       // });
 
       // Hapus pending
-      delete pendingQueries[id];
+      pendingQueries.delete(id);
     }
     return;
   }
@@ -1051,14 +1052,14 @@ server.bind(UDP_PORT, () => {
   console.log(`DNS Syslog listener running on UDP ${UDP_PORT}`);
 });
 
-// Auto-cleanup stale pending queries (older than 60 seconds)
+// Auto-cleanup stale pending queries (older than Configured TTL)
 
 setInterval(() => {
   const now = Date.now();
   let cleaned = 0;
-  for (const id in pendingQueries) {
-    if (now - pendingQueries[id].ts > PENDING_TTL_MS) {
-      delete pendingQueries[id];
+  for (const [id, data] of pendingQueries.entries()) {
+    if (now - data.ts > PENDING_TTL_MS) {
+      pendingQueries.delete(id);
       cleaned++;
     }
   }
@@ -1498,7 +1499,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
 
   // ── Pending queries analysis ──
   const now = Date.now();
-  const pendingEntries = Object.entries(pendingQueries);
+  const pendingEntries = Array.from(pendingQueries.entries());
   const pendingCount = pendingEntries.length;
   const sortedPending = pendingEntries
     .map(([id, data]) => ({ id, ...data, ageMs: now - data.ts }))
@@ -2734,7 +2735,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
           (sum, c) => sum + c.total,
           0,
         ),
-        pendingQueriesCount: Object.keys(pendingQueries).length,
+        pendingQueriesCount: pendingQueries.size,
         geoCacheEntries: geoCache.size,
       },
       estimatedDataSize: {

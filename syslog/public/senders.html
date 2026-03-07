@@ -322,6 +322,7 @@
       <h1><span class="icon">🖧</span> Sender Hosts Manager</h1>
       <div class="header-actions">
         <button class="btn btn-ghost" onclick="loadSenders()">⟳ Refresh</button>
+        <button class="btn btn-danger" onclick="clearCache()" id="btnClearCache">⚠ Clear Cache</button>
         <button class="btn btn-primary" onclick="openModal()">+ Add Sender</button>
       </div>
     </div>
@@ -574,6 +575,27 @@
         loadSenders();
       } catch (e) {
         showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    // ── Clear Cache ──
+    async function clearCache() {
+      if (!confirm(`Warning: This will clear all historical summaries and Redis cache immediately. Are you sure?`)) return;
+      
+      const btn = document.getElementById('btnClearCache');
+      if (btn) btn.innerHTML = '⌛ Clearing...';
+
+      try {
+        const res = await fetch('/api/v1/redis/clear');
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+
+        showToast(`Cache cleared successfully`, 'success');
+        loadSenders();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      } finally {
+        if (btn) btn.innerHTML = '⚠ Clear Cache';
       }
     }
 
