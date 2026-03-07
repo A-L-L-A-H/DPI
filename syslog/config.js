@@ -51,39 +51,31 @@ export const THREAT_CATEGORIES = ["Malware", "Phishing", "Spam", "Tor"];
  * - Ukuran: Beberapa feed (Hagezi/StevenBlack) melebihi 10MB.
  */
 export const DOMAIN_THREAT_FEEDS = {
-  // ── Malware & Exploit ──────────────────────────────────────────────────────
-  malware_domain: "https://urlhaus.abuse.ch/downloads/text/",
-  // PERBAIKAN: Feodotracker domain list sudah 404, pindah ke ThreatFox Hostfile
-  c2_botnet: "https://threatfox.abuse.ch/downloads/hostfile.txt",
-  // PERBAIKAN: Hagezi ransomware.txt, personal.txt, dan spam.mails.txt sudah digabung ke TIF (Threat Intelligence Feeds)
-  ransomware: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.txt",
+  // ── Threat Intelligence (Malware, Phishing, Scam, Spam, Crypto) ─────────────
+  // Hagezi TIF is highly recommended and combines multiple specific threats
+  threat_intel: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/tif.txt",
 
-  // ── Phishing & Scam ────────────────────────────────────────────────────────
-  phishing_domain: "https://phishing.army/download/phishing_army_blocklist.txt",
-  openphish: "https://openphish.com/feed.txt",
-  scam: "https://raw.githubusercontent.com/durablenapkin/scamblocklist/master/hosts.txt",
+  // ── Specific Content Categories ────────────────────────────────────────────
+  adult_content: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/nsfw-onlydomains.txt",
+  gambling: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/gambling-onlydomains.txt",
+  piracy: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/anti.piracy-onlydomains.txt",
 
-  // ── Tracking & Ads ────────────────────────────────────────────────────────
-  // CATATAN: File ini berukuran +/- 14MB
-  tracking_ads: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/pro.txt",
-  easyprivacy: "https://v.firebog.net/hosts/Easyprivacy.txt",
-  onehosts_xtra: "https://badmojr.github.io/1Hosts/Xtra/domains.txt",
+  // ── Infrastructure & Security ──────────────────────────────────────────────
+  badware_hoster: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/hoster-onlydomains.txt",
+  proxy_bypass: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/doh-vpn-proxy-bypass-onlydomains.txt",
+  url_shortener: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/urlshortener-onlydomains.txt",
 
-  // ── Cryptomining ─────────────────────────────────────────────────────────
-  // PERBAIKAN: CoinBlockerLists sudah tidak aktif (403), menggunakan Hagezi TIF
-  cryptomining: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.txt",
+  // ── Advanced Threats ───────────────────────────────────────────────────────
+  fake_scam: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/fake-onlydomains.txt",
+  popup_ads: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/popupads-onlydomains.txt",
 
-  // ── Stalkerware / Spy ─────────────────────────────────────────────────────
-  // PERBAIKAN: Menggunakan Hagezi TIF (Personal/Spyware list lama sudah 404)
-  stalkerware: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.txt",
+  // ── Newly Registered Domains (NRD) ─────────────────────────────────────────
+  nrd_7d: "https://cebeerre.github.io/dnsblocklists/NRD/nrd7_asterisk.txt",
+  nrd_14d: "https://cebeerre.github.io/dnsblocklists/NRD/nrd14-8_asterisk.txt",
 
-  // ── Spam ─────────────────────────────────────────────────────────────────
-  // PERBAIKAN: Menggunakan Hagezi TIF
-  spam_domain: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.txt",
-
-  // ── Adult Content ─────────────────────────────────────────────────────────
-  // CATATAN: File ini berukuran +/- 16MB
-  adult_content: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts",
+  // ── Legacy/Additional Malware Sources ──────────────────────────────────────
+  malware_abuse_ch: "https://urlhaus.abuse.ch/downloads/text/",
+  c2_threatfox: "https://threatfox.abuse.ch/downloads/hostfile.txt",
 };
 
 // ── HTTP Fetch Settings ───────────────────────────────────────────────────────
@@ -93,11 +85,10 @@ export const FETCH_TIMEOUT_MS = 30_000; // Dinaikkan ke 30s karena file besar bu
 export const BLOCKLIST_MAX_PAYLOAD_BYTES = 5 * 1024 * 1024; // 5 MB untuk IP Blocklist
 
 /**
- * PERBAIKAN: Dinaikkan ke 25MB. 
- * Alasannya: Feed 'pro.txt' (Hagezi) dan 'porn/hosts' (StevenBlack) 
- * saat ini sudah mencapai 14-18MB. Jika diset 4MB, fetch akan gagal.
+ * PERBAIKAN: Dinaikkan ke 100MB. 
+ * Alasannya: Feed 'nrd_7d' dan list besar lainnya saat ini melebihi 25MB.
  */
-export const DOMAIN_FEED_MAX_PAYLOAD_BYTES = 25 * 1024 * 1024;
+export const DOMAIN_FEED_MAX_PAYLOAD_BYTES = 100 * 1024 * 1024;
 
 // ── In-Memory Cache Sizes & Eviction ─────────────────────────────────────────
 

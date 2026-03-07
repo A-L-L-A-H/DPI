@@ -436,7 +436,6 @@ export const domainFingerprints = [
   { pattern: /amex\.com|americanexpress\.com/i, app: "American Express", category: "Fintech & Multi-Finance" },
 
   // Other regional providers
-  { pattern: /ipay88\.com/i, app: "iPay88", category: "Fintech & Multi-Finance" },
   { pattern: /payu\.com/i, app: "PayU", category: "Fintech & Multi-Finance" },
   { pattern: /razorpay\.com/i, app: "Razorpay", category: "Fintech & Multi-Finance" },
   { pattern: /paynicorn\.com/i, app: "Paynicorn", category: "Fintech & Multi-Finance" },
@@ -508,7 +507,6 @@ export const domainFingerprints = [
   { pattern: /vercel\.app|vercel\.com/i, app: "Vercel", category: "Cloud & Storage" },
   { pattern: /netlify\.app|netlify\.com|cdn\.netlify\.com/i, app: "Netlify", category: "Cloud & Storage" },
   { pattern: /firebaseapp\.com|firebaseio\.com/i, app: "Firebase Hosting", category: "Cloud & Storage" },
-  { pattern: /herokuapp\.com|heroku\.com/i, app: "Heroku", category: "Cloud & Storage" },
 
   // Object storage / spaces
   { pattern: /digitaloceanspaces\.com|digitaloceancdn\.com|digitalocean\.com/i, app: "DigitalOcean Spaces/CDN", category: "Network & Infrastructure" },
@@ -614,7 +612,6 @@ export const domainFingerprints = [
   { pattern: /cleanbrowsing\.org/i, app: "CleanBrowsing DNS", category: "Network & Infrastructure" },
   { pattern: /dyndns\.com|dynect\.net/i, app: "Dyn / DynDNS", category: "Network & Infrastructure" },
   { pattern: /route53\.amazonaws\.com|awsdns/i, app: "AWS Route 53", category: "Network & Infrastructure" },
-  { pattern: /netnod\.se/i, app: "Netnod (NTP/DNS)", category: "Network & Infrastructure" },
   { pattern: /doh\.dns\.google|doh\.cloudflare\.com|doh\.nextdns\.io|doh\.adguard\.com|doh\.cleanbrowsing\.org|doh\.pub/i, app: "DNS (DoH) Endpoints", category: "Network & Infrastructure" },
   { pattern: /level3\.net/i, app: "Level3 / Lumen DNS", category: "Network & Infrastructure" },
   { pattern: /avatar\.net\.id|myrepublic\.co\.id|exatel\.net\.id/i, app: "Infrastructure / ISP (Internal/Partner)", category: "Network & Infrastructure" },
@@ -622,7 +619,6 @@ export const domainFingerprints = [
   // === EDUCATION & EDTECH ===
   { pattern: /ruangguru\.com/i, app: "Ruangguru", category: "Education & Science" },
   { pattern: /semanticscholar\.org/i, app: "Semantic Scholar", category: "Education & Science" },
-  { pattern: /google\.com\/scholar/i, app: "Google Scholar", category: "Education & Science" },
   { pattern: /zenius\.net/i, app: "Zenius", category: "Education & Science" },
   { pattern: /brainly\.co\.id|brainly\.com/i, app: "Brainly", category: "Education & Science" },
   { pattern: /quizizz\.com/i, app: "Quizizz", category: "Education & Science" },
@@ -719,12 +715,12 @@ export const domainFingerprints = [
   { pattern: /ups\.com/i, app: "UPS", category: "Logistics & Delivery" },
 
   // === ADULT CONTENT & GAMBLING (Often heavily filtered) ===
-  { pattern: /pornhub\.com|phncdn\.com/i, app: "Pornhub", category: "Adult Content" },
-  { pattern: /xvideos\.com|xvideos-cdn\.com/i, app: "XVideos", category: "Adult Content" },
-  { pattern: /xnxx\.com/i, app: "XNXX", category: "Adult Content" },
+  { pattern: /pornhub(\d+)?\.com|phncdn\.com/i, app: "Pornhub", category: "Adult Content" },
+  { pattern: /xvideos(\d+)?\.com|xvideos-cdn\.com/i, app: "XVideos", category: "Adult Content" },
+  { pattern: /xnxx(\d+)?\.com/i, app: "XNXX", category: "Adult Content" },
   { pattern: /onlyfans\.com/i, app: "OnlyFans", category: "Adult Content" },
   { pattern: /chaturbate\.com/i, app: "Chaturbate", category: "Adult Content" },
-  { pattern: /xhamster\.com/i, app: "xHamster", category: "Adult Content" },
+  { pattern: /xhamster(\d+)?\.com/i, app: "xHamster", category: "Adult Content" },
   { pattern: /slot|judi|casino|poker|togel/i, app: "Gambling Sites", category: "Gambling" }, // Generic catch-all for Indonesian gambling terms
   { pattern: /bet365\.com|365lpodds\.com/i, app: "Bet365 / Gambling Infrastructure", category: "Gambling" },
   { pattern: /bn888888\.com/i, app: "Generic Gambling (BN888)", category: "Gambling" },
@@ -784,7 +780,6 @@ export const domainFingerprints = [
   { pattern: /lge\.com|lgsmarttv\.com|lgtvsdp\.com|lgappstv\.com/i, app: "LG Smart TV (webOS)", category: "IoT & Smart Home" },
   { pattern: /roku\.com|rokutime\.com|logs\.roku\.com/i, app: "Roku", category: "IoT & Smart Home" },
   { pattern: /vizio\.com|tvinteractive\.tv/i, app: "Vizio SmartCast", category: "IoT & Smart Home" },
-  { pattern: /apple\.com\/apple-tv/i, app: "Apple TV", category: "IoT & Smart Home" },
   { pattern: /hisense\.com|vidaa\.com/i, app: "Hisense / Vidaa", category: "IoT & Smart Home" },
   { pattern: /tcl\.com/i, app: "TCL Smart TV", category: "IoT & Smart Home" },
 
@@ -802,9 +797,6 @@ export const domainFingerprints = [
   { pattern: /medal\.tv/i, app: "Medal.tv (Gaming Clips)", category: "Gaming" },
 
   { pattern: /mobilelegends\.com|moonton\.com|youngjoygame\.com/i, app: "Mobile Legends / Moonton", category: "Gaming" },
-  { pattern: /megaxus\.com/i, app: "Megaxus", category: "Gaming" },
-  { pattern: /playpark\.com|asiasoft\.net/i, app: "PlayPark / Asiasoft", category: "Gaming" },
-  { pattern: /lytogame\.com|lyto\.net/i, app: "Lyto", category: "Gaming" },
   { pattern: /kurogame\.com/i, app: "Kuro Games", category: "Gaming" },
   { pattern: /levelinfinite\.com|proximabeta\.com|swiftserve\.com/i, app: "Level Infinite (Tencent)", category: "Gaming" },
 
@@ -824,7 +816,6 @@ export const domainFingerprints = [
   // === LOCAL STREAMING (INDONESIA) ===
 
   { pattern: /rctiplus\.com|mncstudios\.com/i, app: "RCTI+", category: "Video Streaming" },
-  { pattern: /visionplus\.id/i, app: "Vision+", category: "Video Streaming" },
   { pattern: /maxstream\.tv/i, app: "Maxstream", category: "Video Streaming" },
   { pattern: /mola\.tv/i, app: "Mola TV", category: "Video Streaming" },
   { pattern: /cubmu\.com/i, app: "CubMu", category: "Video Streaming" },
@@ -850,7 +841,6 @@ export const domainFingerprints = [
 
   // === DEVELOPER PLATFORMS & CI/CD ===
   { pattern: /gitlab\.com|gitlab\.io|glcdn\.net/i, app: "GitLab", category: "Software & Dev Tools" },
-  { pattern: /bitbucket\.org/i, app: "Bitbucket", category: "Software & Dev Tools" },
   { pattern: /circleci\.com/i, app: "CircleCI", category: "Software & Dev Tools" },
   { pattern: /travis-ci\.org|travis-ci\.com/i, app: "Travis CI", category: "Software & Dev Tools" },
   { pattern: /jenkins\.io/i, app: "Jenkins", category: "Software & Dev Tools" },
@@ -893,8 +883,6 @@ export const domainFingerprints = [
   { pattern: /app-measurement\.com|crashlytics\.com|gvt1\.com/i, app: "Google Firebase/Crashlytics", category: "Advertising & Analytics" },
   { pattern: /sentry\.io/i, app: "Sentry Error Tracking", category: "Advertising & Analytics" },
   { pattern: /bugsnag\.com/i, app: "Bugsnag Error Tracking", category: "Advertising & Analytics" },
-  { pattern: /mixpanel\.com/i, app: "Mixpanel", category: "Advertising & Analytics" },
-  { pattern: /amplitude\.com/i, app: "Amplitude", category: "Advertising & Analytics" },
   { pattern: /flurry\.com/i, app: "Flurry Analytics", category: "Advertising & Analytics" },
   { pattern: /onesignal\.com/i, app: "OneSignal Push", category: "Advertising & Analytics" },
   { pattern: /pusher\.com/i, app: "Pusher WebSockets", category: "Advertising & Analytics" },
@@ -916,7 +904,6 @@ export const domainFingerprints = [
 
   // === VPN / CIRCUMVENTION EXTRA ===
   { pattern: /protonmail\.com|proton\.me/i, app: "ProtonMail", category: "Security & VPN" },
-  { pattern: /duckduckgo\.com/i, app: "DuckDuckGo", category: "Software & Dev Tools" },
   { pattern: /brave\.com/i, app: "Brave Browser/Search", category: "Software & Dev Tools" },
 
   { pattern: /tailscale\.com/i, app: "Tailscale", category: "Security & VPN" },
@@ -983,7 +970,6 @@ export const domainFingerprints = [
 
   // === PODCASTS & AUDIO PLATFORMS ===
   { pattern: /podcasts\.apple\.com/i, app: "Apple Podcasts", category: "Music & Audio" },
-  { pattern: /google\.com\/podcasts/i, app: "Google Podcasts", category: "Music & Audio" },
   { pattern: /stitcher\.com/i, app: "Stitcher", category: "Music & Audio" },
   { pattern: /pocketcasts\.com/i, app: "Pocket Casts", category: "Music & Audio" },
   { pattern: /castbox\.fm/i, app: "Castbox", category: "Music & Audio" },
@@ -1074,102 +1060,22 @@ export const domainFingerprints = [
 
   // === DEVELOPER TOOLS ===
   // === FILE SHARING & TORRENTING ===
-  { pattern: /mediafire\.com/i, app: "MediaFire", category: "Cloud & Storage" },
-  { pattern: /mega\.nz|mega\.co\.nz/i, app: "MEGA", category: "Cloud & Storage" },
-  { pattern: /zippyshare\.com/i, app: "Zippyshare", category: "Cloud & Storage" }, // Legacy but common
-  { pattern: /4shared\.com/i, app: "4shared", category: "Cloud & Storage" },
-  { pattern: /rapidgator\.net/i, app: "Rapidgator", category: "Cloud & Storage" },
-  { pattern: /uptobox\.com/i, app: "Uptobox", category: "Cloud & Storage" },
-  { pattern: /1fichier\.com/i, app: "1fichier", category: "Cloud & Storage" },
-  { pattern: /thepiratebay\.org/i, app: "The Pirate Bay", category: "Cloud & Storage" }, // Explicit Torrent
-  { pattern: /1337x\.to/i, app: "1337x", category: "Cloud & Storage" },
-  { pattern: /rarbg\.to|rarbgget\.org/i, app: "RARBG (Archives)", category: "Cloud & Storage" },
-  { pattern: /nyaa\.si/i, app: "Nyaa", category: "Cloud & Storage" },
 
   // === ANALYTICS & TELEMETRY BACKGROUND NOISE ===
-  { pattern: /appsflyer\.com|appsflyerhq\.com/i, app: "AppsFlyer Telemetry", category: "Advertising & Analytics" },
-  { pattern: /adjust\.com/i, app: "Adjust Analytics", category: "Advertising & Analytics" },
 
-  { pattern: /app-measurement\.com|crashlytics\.com|gvt1\.com/i, app: "Google Firebase/Crashlytics", category: "Advertising & Analytics" },
-  { pattern: /sentry\.io/i, app: "Sentry Error Tracking", category: "Advertising & Analytics" },
-  { pattern: /bugsnag\.com/i, app: "Bugsnag Error Tracking", category: "Advertising & Analytics" },
-  { pattern: /mixpanel\.com/i, app: "Mixpanel", category: "Advertising & Analytics" },
-  { pattern: /amplitude\.com/i, app: "Amplitude", category: "Advertising & Analytics" },
-  { pattern: /flurry\.com/i, app: "Flurry Analytics", category: "Advertising & Analytics" },
-  { pattern: /onesignal\.com/i, app: "OneSignal Push", category: "Advertising & Analytics" },
-  { pattern: /pusher\.com/i, app: "Pusher WebSockets", category: "Advertising & Analytics" },
-  { pattern: /braze-images\.com/i, app: "Braze (Marketing/Engagement)", category: "Advertising & Analytics" },
-  { pattern: /life360\.com/i, app: "Life360", category: "Advertising & Analytics" },
-  { pattern: /guardsquare\.com/i, app: "Guardsquare Telemetry", category: "Advertising & Analytics" },
-  { pattern: /elastic-cloud\.com/i, app: "Elastic Cloud (APM/Logging)", category: "Advertising & Analytics" },
-  { pattern: /onetrust\.io|cookielaw\.org/i, app: "Consent Management (OneTrust/CookieLaw)", category: "Advertising & Analytics" },
-  { pattern: /pitaya-clientai\.com/i, app: "Pitaya (ByteDance Analytics)", category: "Advertising & Analytics" },
-  { pattern: /sentinelone\.net/i, app: "SentinelOne Security", category: "Advertising & Analytics" },
-  { pattern: /usercentrics\.eu/i, app: "Usercentrics Consent Management", category: "Advertising & Analytics" },
-  { pattern: /optifyr\.com/i, app: "Optifyr Analytics", category: "Advertising & Analytics" },
-  { pattern: /11cf8895af\.com|poscaschwarz\.cfd|2250c8daae\.com|4c4a520279\.com|gov-img\.site/i, app: "Generic Ad/Tracker Network", category: "Advertising & Analytics" },
-  { pattern: /beyondture\.com|chsipalysank\.com|qmmdnndzgssq\.online|iazyu14io\.com|zztfly\.com|sud\.link|psv\.xyz|glpals\.com|uvfuns\..*/i, app: "Generic Mobile Trackers / CDNs", category: "Advertising & Analytics" },
 
   // === CLOUD GAMING ===
-  { pattern: /geforcenow\.com|nvidiagrid\.net/i, app: "Nvidia GeForce NOW", category: "Gaming" },
-  { pattern: /xbox\.com\/play|xcloud/i, app: "Xbox Cloud Gaming", category: "Gaming" },
 
   // === VPN / CIRCUMVENTION EXTRA ===
-  { pattern: /protonmail\.com|proton\.me/i, app: "ProtonMail", category: "Security & VPN" },
-  { pattern: /duckduckgo\.com/i, app: "DuckDuckGo", category: "Software & Dev Tools" },
-  { pattern: /brave\.com/i, app: "Brave Browser/Search", category: "Software & Dev Tools" },
 
-  { pattern: /tailscale\.com/i, app: "Tailscale", category: "Security & VPN" },
-  { pattern: /zerotier\.com/i, app: "ZeroTier", category: "Security & VPN" },
-  { pattern: /cloudflareclient\.com/i, app: "WARP Client", category: "Security & VPN" },
 
   // === WEB APIs, CDNs & CLOUD EDGES (HIGH VOLUME) ===
-  { pattern: /api\.github\.com|raw\.githubusercontent\.com/i, app: "GitHub API/Raw", category: "Cloud & Storage" },
-  { pattern: /api\.stripe\.com|m\.stripe\.network|b\.stripe\.com/i, app: "Stripe API", category: "Fintech & Multi-Finance" },
-  { pattern: /api\.twitter\.com/i, app: "Twitter API", category: "Social Media & Media" },
-  { pattern: /graph\.facebook\.com|graph\.instagram\.com/i, app: "Facebook Graph API", category: "Social Media & Media" },
-  { pattern: /api\.spotify\.com|apresolve\.spotify\.com/i, app: "Spotify API", category: "Music & Audio" },
-  { pattern: /discord\.com\/api/i, app: "Discord API", category: "Messaging & Calling" },
-  { pattern: /api\.telegram\.org/i, app: "Telegram API", category: "Messaging & Calling" },
-  { pattern: /firestore\.googleapis\.com|firebaselogging-pa\.googleapis\.com/i, app: "Firebase Backend", category: "Cloud & Storage" },
-  { pattern: /googleapis\.l\.google\.com|mtalk\.google\.com/i, app: "Google Cloud Internal", category: "Cloud & Storage" },
-  { pattern: /s3-[a-z0-9-]+\.amazonaws\.com/i, app: "AWS S3 Buckets", category: "Cloud & Storage" },
-  { pattern: /dynamodb\.[a-z0-9-]+\.amazonaws\.com/i, app: "AWS DynamoDB", category: "Cloud & Storage" },
-  { pattern: /workers\.dev|pages\.dev/i, app: "Cloudflare Workers/Pages", category: "Cloud & Storage" },
-  { pattern: /mapfastly\.net|fastlylib\.net/i, app: "Fastly Edge", category: "Network & Infrastructure" },
-  { pattern: /akamaiedge\.net|edgekey\.net/i, app: "Akamai Edge", category: "Network & Infrastructure" },
-  { pattern: /hwcdn\.net|highwinds\.com/i, app: "Highwinds CDN", category: "Network & Infrastructure" },
-  { pattern: /b-cdn\.net|bunnyenv\.com/i, app: "BunnyCDN", category: "Network & Infrastructure" },
 
   // === SOFTWARE DISTRIBUTION & PACKAGE MANAGERS ===
-  { pattern: /registry\.npmjs\.org|yarnpkg\.com/i, app: "NPM Registry", category: "Software & Dev Tools" },
-  { pattern: /packagist\.org/i, app: "Composer (PHP)", category: "Software & Dev Tools" },
-  { pattern: /rubygems\.org/i, app: "RubyGems", category: "Software & Dev Tools" },
-  { pattern: /maven\.apache\.org|repo1\.maven\.org/i, app: "Maven Central", category: "Software & Dev Tools" },
-  { pattern: /docker\.io|registry-1\.docker\.io|ghcr\.io/i, app: "Docker Registry", category: "Software & Dev Tools" },
-  { pattern: /quay\.io/i, app: "Quay (Red Hat)", category: "Software & Dev Tools" },
-  { pattern: /pkg\.go\.dev|sum\.golang\.org/i, app: "Go Modules", category: "Software & Dev Tools" },
-  { pattern: /crates\.io/i, app: "Cargo (Rust)", category: "Software & Dev Tools" },
 
   // === ONLINE COLLABORATION & WHITECARDS ===
-  { pattern: /miro\.com/i, app: "Miro", category: "Business & Productivity" },
-  { pattern: /mural\.co/i, app: "MURAL", category: "Business & Productivity" },
-  { pattern: /lucidchart\.com|lucid\.app/i, app: "Lucidchart", category: "Business & Productivity" },
-  { pattern: /framer\.com|framer\.app/i, app: "Framer", category: "Business & Productivity" },
-  { pattern: /invisionapp\.com/i, app: "InVision", category: "Business & Productivity" },
-  { pattern: /balsamiq\.com/i, app: "Balsamiq", category: "Business & Productivity" },
 
   // === MOBILE BANKING & DIGITAL WALLET (SPECIFIC APIs/DOMAINS) ===
-  { pattern: /jakone\.mobi|bankdki\.co\.id/i, app: "JakOne (Bank DKI)", category: "Banking & Digital Wallet" },
-  { pattern: /bsimobile\.co\.id|bankbsi\.co\.id/i, app: "BSI Mobile", category: "Banking & Digital Wallet" },
-  { pattern: /jago\.com|bankjago\.com/i, app: "Bank Jago", category: "Banking & Digital Wallet" },
-  { pattern: /jenius\.com|btpn\.com/i, app: "Jenius (BTPN)", category: "Banking & Digital Wallet" },
-  { pattern: /seabank\.co\.id/i, app: "SeaBank", category: "Banking & Digital Wallet" },
-  { pattern: /blubybcadigital\.id/i, app: "blu by BCA Digital", category: "Banking & Digital Wallet" },
-  { pattern: /aladinbank\.id/i, app: "Aladin Bank", category: "Banking & Digital Wallet" },
-  { pattern: /neobank\.co\.id|bankneo\.co\.id/i, app: "NeoBank", category: "Banking & Digital Wallet" },
-  { pattern: /linebank\.co\.id/i, app: "LINE Bank", category: "Banking & Digital Wallet" },
-  { pattern: /allobank\.com/i, app: "Allo Bank", category: "Banking & Digital Wallet" },
 
   { pattern: /isaku-apps\.com/i, app: "iSaku", category: "Fintech & Multi-Finance" },
   { pattern: /astrapay\.com/i, app: "AstraPay", category: "Fintech & Multi-Finance" },
@@ -1177,101 +1083,26 @@ export const domainFingerprints = [
   { pattern: /mypertamina\.id/i, app: "MyPertamina", category: "Software & Dev Tools" },
 
   // === JOB SEEKING & FREELANCE ===
-  { pattern: /linkedin\.com.*jobs/i, app: "LinkedIn Jobs", category: "Software & Dev Tools" },
-  { pattern: /jobstreet\.co\.id|jobstreet\.com/i, app: "JobStreet", category: "Software & Dev Tools" },
-  { pattern: /glints\.com/i, app: "Glints", category: "Software & Dev Tools" },
-  { pattern: /kalibrr\.com/i, app: "Kalibrr", category: "Software & Dev Tools" },
-  { pattern: /upwork\.com/i, app: "Upwork", category: "Business & Productivity" },
-  { pattern: /fiverr\.com/i, app: "Fiverr", category: "Business & Productivity" },
-  { pattern: /freelancer\.com/i, app: "Freelancer", category: "Business & Productivity" },
-  { pattern: /sribulancer\.com/i, app: "Sribulancer", category: "Business & Productivity" },
 
   // === PODCASTS & AUDIO PLATFORMS ===
-  { pattern: /podcasts\.apple\.com/i, app: "Apple Podcasts", category: "Music & Audio" },
-  { pattern: /google\.com\/podcasts/i, app: "Google Podcasts", category: "Music & Audio" },
-  { pattern: /stitcher\.com/i, app: "Stitcher", category: "Music & Audio" },
-  { pattern: /pocketcasts\.com/i, app: "Pocket Casts", category: "Music & Audio" },
-  { pattern: /castbox\.fm/i, app: "Castbox", category: "Music & Audio" },
-  { pattern: /anchor\.fm/i, app: "Anchor (Spotify)", category: "Music & Audio" },
-  { pattern: /ivoox\.com/i, app: "iVoox", category: "Music & Audio" },
-  { pattern: /audible\.com|audible\.co/i, app: "Audible", category: "Music & Audio" },
 
   // === NEWS AGGREGATORS & FORUMS ===
-  { pattern: /flipboard\.com/i, app: "Flipboard", category: "News & Media" },
-  { pattern: /feedly\.com/i, app: "Feedly", category: "News & Media" },
-  { pattern: /kaskus\.co\.id/i, app: "Kaskus", category: "Social Media & Media" },
-  { pattern: /kompasiana\.com/i, app: "Kompasiana", category: "Social Media & Media" },
-  { pattern: /hipwee\.com/i, app: "Hipwee", category: "Social Media & Media" },
 
   // === ONLINE FORMS & SURVEYS ===
-  { pattern: /docs\.google\.com\/forms/i, app: "Google Forms", category: "Business & Productivity" },
-  { pattern: /typeform\.com/i, app: "Typeform", category: "Business & Productivity" },
-  { pattern: /surveygizmo\.com|alchemer\.com/i, app: "Alchemer/SurveyGizmo", category: "Business & Productivity" },
-  { pattern: /surveymonkey\.com/i, app: "SurveyMonkey", category: "Business & Productivity" },
-  { pattern: /jotform\.com/i, app: "Jotform", category: "Business & Productivity" },
-  { pattern: /qualtrics\.com/i, app: "Qualtrics", category: "Business & Productivity" },
 
   // === AI DATASETS, APIS & TRAINING CRAWLERS ===
-  { pattern: /huggingface\.co|hf\.co|huggingface\.js/i, app: "Hugging Face (Models/Data)", category: "AI & Machine Learning" },
-  { pattern: /api\.openai\.com/i, app: "OpenAI API", category: "AI & Machine Learning" },
-  { pattern: /api\.anthropic\.com/i, app: "Anthropic API", category: "AI & Machine Learning" },
-  { pattern: /generativelanguage\.googleapis\.com/i, app: "Gemini API", category: "AI & Machine Learning" },
-  { pattern: /civitai\.com/i, app: "Civitai (AI Models)", category: "AI & Machine Learning" },
-  { pattern: /runwayml\.com/i, app: "Runway ML", category: "AI & Machine Learning" },
-  { pattern: /elevenlabs\.io/i, app: "ElevenLabs (Audio AI)", category: "AI & Machine Learning" },
-  { pattern: /commoncrawl\.org|bot\.commoncrawl\.org/i, app: "Common Crawl (AI Dataset)", category: "AI & Machine Learning" },
-  { pattern: /openai\.com\/gptbot|chatgpt-user/i, app: "GPTBot Crawler", category: "AI & Machine Learning" },
-  { pattern: /anthropic\.com\/claude-bot/i, app: "ClaudeBot Crawler", category: "AI & Machine Learning" },
 
   // === CRYPTO RPC NODES & WEB3 INFRASTRUCTURE ===
-  { pattern: /infura\.io|mainnet\.infura\.io/i, app: "Infura (Web3 RPC)", category: "Fintech & Multi-Finance" },
-  { pattern: /alchemy\.com|alchemyapi\.io/i, app: "Alchemy (Web3 RPC)", category: "Fintech & Multi-Finance" },
-  { pattern: /moralis\.io/i, app: "Moralis (Web3 API)", category: "Fintech & Multi-Finance" },
-  { pattern: /etherscan\.io|api\.etherscan\.io/i, app: "Etherscan", category: "Fintech & Multi-Finance" },
-  { pattern: /bscscan\.com/i, app: "BscScan", category: "Fintech & Multi-Finance" },
-  { pattern: /solscan\.io/i, app: "Solscan", category: "Fintech & Multi-Finance" },
 
   // === REMOTE DESKTOP & IT SUPPORT ===
-  { pattern: /teamviewer\.com/i, app: "TeamViewer", category: "Software & Dev Tools" },
-  { pattern: /anydesk\.com/i, app: "AnyDesk", category: "Software & Dev Tools" },
-  { pattern: /rustdesk\.com/i, app: "RustDesk", category: "Software & Dev Tools" },
-  { pattern: /logmein\.com/i, app: "LogMeIn", category: "Software & Dev Tools" },
-  { pattern: /screenconnect\.com|connectwise\.com/i, app: "ConnectWise", category: "Software & Dev Tools" },
-  { pattern: /splashtop\.com/i, app: "Splashtop", category: "Software & Dev Tools" },
-  { pattern: /ngrok\.com|ngrok\.io/i, app: "Ngrok (Tunnels)", category: "Software & Dev Tools" },
 
   // === MALWARE, C2 & HIGH-RISK TRAFFIC (Basic Signatures) ===
-  { pattern: /pastebin\.com/i, app: "Pastebin (Often Malware payloads)", category: "Suspicious & Malicious" },
-  { pattern: /discordapp\.com\/attachments|cdn\.discordapp\.com/i, app: "Discord CDN (Malware/Payloads)", category: "Suspicious & Malicious" },
-  { pattern: /ngrok\.io/i, app: "Ngrok Tunnels (Often Phishing/C2)", category: "Suspicious & Malicious" },
-  { pattern: /duckdns\.org/i, app: "DuckDNS (Dynamic DNS/C2)", category: "Suspicious & Malicious" },
-  { pattern: /no-ip\.com|hopto\.org|zapto\.org|sytes\.net/i, app: "No-IP (Dynamic DNS/C2)", category: "Suspicious & Malicious" },
-  { pattern: /coinhive\.com|minergate\.com|nanopool\.org|ethermine\.org/i, app: "Crypto Miners (Web/Pools)", category: "Suspicious & Malicious" },
 
   // === AD TECH & USER PROFILING (Deeper Level) ===
-  { pattern: /crto\.com|criteo\.com/i, app: "Criteo Retargeting", category: "Advertising & Analytics" },
-  { pattern: /doubleclick\.net/i, app: "DoubleClick (Google Ads)", category: "Advertising & Analytics" },
-  { pattern: /scorecardresearch\.com/i, app: "ScorecardResearch (Tracker)", category: "Advertising & Analytics" },
-  { pattern: /quantserve\.com|quantcast\.com/i, app: "Quantcast (Tracker)", category: "Advertising & Analytics" },
-  { pattern: /outbrainimg\.com|outbrain\.com/i, app: "Outbrain (Native Ads)", category: "Advertising & Analytics" },
-  { pattern: /taboola\.com|trc\.taboola\.com/i, app: "Taboola (Native Ads)", category: "Advertising & Analytics" },
-  { pattern: /adsafeprotected\.com/i, app: "Integral Ad Science (IAS)", category: "Advertising & Analytics" },
-  { pattern: /moatads\.com/i, app: "Moat (Ad Verification)", category: "Advertising & Analytics" },
-  { pattern: /split\.io|rtcplus\.com/i, app: "Analytics & Logging (Split.io / RTCPlus)", category: "Advertising & Analytics" },
 
   // === SMARTPHONE OS TELEMETRY ===
-  { pattern: /icloud\.com|apple-cloudkit\.com|gsa\.apple\.com|ls\.apple\.com|gs-loc\.apple\.com/i, app: "Apple iOS Telemetry/Services", category: "Software & Dev Tools" },
-  { pattern: /android\.clients\.google\.com|play\.googleapis\.com|app-measurement\.com/i, app: "Android Telemetry/Services", category: "Software & Dev Tools" },
-  { pattern: /account\.xiaomi\.com|tracking\.miui\.com|data\.mistat\.xiaomi\.com/i, app: "Xiaomi MIUI Telemetry", category: "Software & Dev Tools" },
-  { pattern: /oppo\.com|heytap\.com|coloros\.com/i, app: "Oppo/ColorOS Telemetry", category: "Software & Dev Tools" },
-  { pattern: /vivo\.com|vivoglobal\.com/i, app: "Vivo / FuntouchOS Telemetry", category: "Software & Dev Tools" },
-  { pattern: /samsungdm\.com|secb2b\.com|samsungosp\.com/i, app: "Samsung Knox / OneUI Telemetry", category: "Software & Dev Tools" },
 
   // === TELEPHONY & CELLULAR NETWORK ===
-  { pattern: /stun.*|turn.*|coturn\..*/i, app: "STUN/TURN Service (WebRTC/VoIP)", category: "Network & Infrastructure" },
-  { pattern: /t-mobile\.com/i, app: "T-Mobile Services", category: "Network & Infrastructure" },
-  { pattern: /3gppnetwork\.org/i, app: "Wi-Fi Calling / VoLTE", category: "Network & Infrastructure" },
-  { pattern: /sinch\.com/i, app: "Sinch Communications", category: "Network & Infrastructure" },
 
   // === DEVELOPER TOOLS ===
   { pattern: /speedtest.*|ookla.*|mamura\.net|intercloud-digital\.com|jlm\.net|supercorridor\.co|restumedia\.com|internetkeluarga\.com|dinetkan\.com|morizt\.id/i, app: "Ookla Speedtest & Measurement", category: "Software & Dev Tools" },
@@ -1418,7 +1249,6 @@ export const domainFingerprints = [
   { pattern: /mobilegamestats\.com/i, app: "Mobile Game Analytics", category: "Advertising & Analytics" },
   { pattern: /pastilsrenneguid\.cyou|meowingdipalapielet\.cfd|funderjuletututni\.cyou|kiackepeus\.cyou/i, app: "Generic Ad/Tracker (Suspect)", category: "Advertising & Analytics" },
   { pattern: /gjacky\.com/i, app: "Generic CDN/Tracker", category: "Network & Infrastructure" },
-  { pattern: /commonservice\.io/i, app: "Common Services CDN", category: "Network & Infrastructure" },
   { pattern: /domepi\.xyz/i, app: "Generic Tracker/Ads", category: "Advertising & Analytics" },
   { pattern: /cgaapp\.com/i, app: "CGA App (Chinese Mobile)", category: "Social Media & Media" },
   { pattern: /jtexpress\.(?:com\.cn|co\.id|com)/i, app: "J&T Express", category: "Logistics & Delivery" },
@@ -1505,7 +1335,6 @@ export const domainFingerprints = [
   { pattern: /voice\.gcloudcs\.com/i, app: "Google Cloud Voice API", category: "Cloud & Storage" },
 
   { pattern: /trtc\.time\.tencent-cloud\.com/i, app: "Tencent TRTC (RTC)", category: "Network & Infrastructure" },
-  { pattern: /kissoflife\.me/i, app: "Kiss of Life Fan Community", category: "Social Media & Media" },
   { pattern: /adskeren-dewi11\.com/i, app: "Online Gambling (Illegal)", category: "Gambling" },
   { pattern: /connectivitycheck\.gstatic\.cn/i, app: "Google Connectivity Check", category: "Network & Infrastructure" },
   { pattern: /cdn0\.agoda\.net/i, app: "Agoda CDN", category: "Network & Infrastructure" },
@@ -1533,7 +1362,6 @@ export const domainFingerprints = [
   { pattern: /cloudflareok\.com/i, app: "Cloudflare Validation", category: "Network & Infrastructure" },
   { pattern: /rapidssl\.com/i, app: "RapidSSL Certificate", category: "Network & Infrastructure" },
   { pattern: /yimg\.jp/i, app: "Yahoo Japan CDN", category: "Software & Dev Tools" },
-  { pattern: /stape\.io/i, app: "Stape GTM Server-Side", category: "Advertising & Analytics" },
   { pattern: /sensors\.binance\.cloud/i, app: "Binance Analytics", category: "Fintech & Multi-Finance" },
   { pattern: /bytegsdk\.com|ttdns2\.com/i, app: "ByteDance SDK DNS", category: "Network & Infrastructure" },
   { pattern: /poltech3\.com/i, app: "Suspect Ad Server", category: "Advertising & Analytics" },
@@ -1550,7 +1378,6 @@ export const domainFingerprints = [
   { pattern: /quran\.com/i, app: "Quran.com", category: "Education & Science" },
   { pattern: /disqus\.com/i, app: "Disqus Comments", category: "Social Media & Media" },
   { pattern: /payu\.in|payu\.com/i, app: "PayU Payment", category: "Fintech & Multi-Finance" },
-  { pattern: /wise\.com|transferwise\.com/i, app: "Wise Money Transfer", category: "Fintech & Multi-Finance" },
   { pattern: /outfit7\.com/i, app: "Outfit7 (Talking Tom)", category: "Gaming" },
   { pattern: /trustpositif\.komdigi\.go\.id|komdigi\.go\.id/i, app: "Kominfo TrustPositif (ID Gov)", category: "Network & Infrastructure" },
   { pattern: /zynga\.com/i, app: "Zynga Games", category: "Gaming" },
@@ -1568,13 +1395,11 @@ export const domainFingerprints = [
   { pattern: /eaizzxhro\.com/i, app: "Generic Suspect Domain", category: "Advertising & Analytics" },
 
   { pattern: /craigslist\.org/i, app: "Craigslist", category: "Social Media & Media" },
-  { pattern: /halojeindonesia\.com/i, app: "Halo JNE (Logistics)", category: "Logistics & Delivery" },
   { pattern: /deliveree\.com/i, app: "Deliveree (Logistics)", category: "Logistics & Delivery" },
   { pattern: /indosatooredoo\.com|myim3.*\.indosatooredoo\.com/i, app: "Indosat Ooredoo", category: "Network & Infrastructure" },
   { pattern: /xlaxiata\.co\.id|myxl\.id|gede\.ciam\.xlaxiata/i, app: "XL Axiata", category: "Network & Infrastructure" },
   { pattern: /gcdn\.co/i, app: "GCDN Infrastructure", category: "Network & Infrastructure" },
   { pattern: /verisign\.com/i, app: "Verisign (Security/DNS)", category: "Network & Infrastructure" },
-  { pattern: /gstatic\.cn/i, app: "Google Services (China)", category: "Network & Infrastructure" },
   { pattern: /microsoft365\.com/i, app: "Microsoft 365", category: "Cloud & Storage" },
   { pattern: /bingapis\.com/i, app: "Bing Search APIs", category: "Software & Dev Tools" },
   { pattern: /google\.cn/i, app: "Google China", category: "Software & Dev Tools" },
@@ -1620,7 +1445,6 @@ export const domainFingerprints = [
   { pattern: /tokyo-cdn\.com/i, app: "Tokyo CDN (Gaming Assets)", category: "Gaming" },
   { pattern: /ryl\.web\.id/i, app: "RYL Game Indonesia", category: "Gaming" },
   { pattern: /mo\.com/i, app: "Mo.com Ad Network", category: "Advertising & Analytics" },
-  { pattern: /daumcdn\.net|daum\.net/i, app: "Daum (Korean Portal)", category: "Software & Dev Tools" },
   { pattern: /others-cdn\.com/i, app: "Generic Video CDN", category: "Video Streaming" },
   { pattern: /rajabandotdamai3\.com|dofikure\.xyz|qcqso\.top|zaltreon\.xyz|mordexia\.xyz|598282485421\.com|java138bz\.com|slwh-dfh\.com|point-of-entry\.com|targetmewing\.site|bluetides\.xyz|synovn\.cyou|hightid\.fun/i, app: "Suspect / Gambling / Adults", category: "Gambling" },
   { pattern: /gsm-api\.net/i, app: "GSM API (Mobile)", category: "Network & Infrastructure" },
@@ -3845,4 +3669,31 @@ export function getAsnInfo(asn) {
     return asnMapping[asn];
   }
   return null;
+}
+
+/**
+ * Validates domain fingerprints for duplicates and logic errors.
+ * Throws an error if duplicates are found.
+ */
+export function validateFingerprints() {
+  const patterns = new Map();
+  const errors = [];
+
+  domainFingerprints.forEach((fp, index) => {
+    const pStr = fp.pattern.toString();
+    if (patterns.has(pStr)) {
+      errors.push(`Duplicate pattern ${pStr} found at index ${index} (previously at index ${patterns.get(pStr)})`);
+    } else {
+      patterns.set(pStr, index);
+    }
+  });
+
+  if (errors.length > 0) {
+    console.error("CRITICAL: Fingerprint Validation Failed!");
+    errors.forEach(err => console.error(" - " + err));
+    return false;
+  }
+
+  console.log("Fingerprint validation passed: " + domainFingerprints.length + " patterns verified.");
+  return true;
 }

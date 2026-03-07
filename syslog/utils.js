@@ -56,7 +56,7 @@ export function lookupGeo(ip) {
       geo.countryCode = cResult.country?.isoCode ?? null;
       geo.continent = cResult.continent?.names?.en ?? null;
     }
-  } catch {}
+  } catch { }
 
   try {
     if (cityReader) {
@@ -71,7 +71,7 @@ export function lookupGeo(ip) {
       if (!geo.continent)
         geo.continent = cityResult.continent?.names?.en ?? null;
     }
-  } catch {}
+  } catch { }
 
   try {
     if (asnReader) {
@@ -79,7 +79,7 @@ export function lookupGeo(ip) {
       geo.asn = asnResult.autonomousSystemNumber ?? null;
       geo.asnOrg = asnResult.autonomousSystemOrganization ?? null;
     }
-  } catch {}
+  } catch { }
 
   // Evict oldest entries before inserting a new one
   if (geoCache.size >= GEO_CACHE_MAX_SIZE) {
@@ -178,7 +178,7 @@ function compileBlocklistCidrs(category) {
 async function ensureCacheDir() {
   try {
     await fs.mkdir(BLOCKLIST_CACHE_DIR, { recursive: true });
-  } catch {}
+  } catch { }
 }
 
 async function fetchTextWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
@@ -290,9 +290,57 @@ export async function updateBlocklists() {
     }
   }
 
+  // Final validation and deduplication across categories
+  validateBlocklists();
+
   // Invalidate per-IP threat cache after any blocklist update
   clearThreatCache();
   console.log("[blocklist] threat result cache cleared");
+}
+
+/**
+ * Validates and optimizes blocklists by removing cross-category duplicates
+ * and redundant IPs (those already covered by CIDRs).
+ */
+export function validateBlocklists() {
+  const allIps = new Map(); // ip -> category
+  let totalDeduplicated = 0;
+  let totalRedundant = 0;
+
+  for (const c of THREAT_CATEGORIES) {
+    const list = blocklists[c];
+
+    // 1. Cross-category Deduplication
+    for (const ip of list.ips) {
+      if (allIps.has(ip)) {
+        const otherCat = allIps.get(ip);
+        if (otherCat !== c) {
+          // console.log(`[blocklist] info: IP ${ip} removed from ${c} (already in ${otherCat})`);
+          list.ips.delete(ip);
+          totalDeduplicated++;
+        }
+      } else {
+        allIps.set(ip, c);
+      }
+    }
+
+    // 2. IP-in-CIDR Redundancy Check
+    // We check if an IP in category A is covered by a CIDR in category A
+    for (const ip of list.ips) {
+      for (const cidrObj of list.compiledCidrs) {
+        if (cidrObj.contains(ip)) {
+          // console.log(`[blocklist] info: IP ${ip} removed from ${c} (redundant, covered by ${cidrObj.toDisplayString()})`);
+          list.ips.delete(ip);
+          totalRedundant++;
+          break;
+        }
+      }
+    }
+  }
+
+  if (totalDeduplicated > 0 || totalRedundant > 0) {
+    console.log(`[blocklist] optimization complete: removed ${totalDeduplicated} duplicates and ${totalRedundant} redundant IPs.`);
+  }
 }
 
 // checkThreat — O(1) for IPs already in cache, otherwise:

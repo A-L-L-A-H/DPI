@@ -67,28 +67,78 @@ function fetchText(url) {
 
 export async function loadDomainThreats() {
   const newstore = {};
+  const allDomains = new Set();
+  let totalDeduplicated = 0;
 
+  // 1. Group categories by URL to avoid redundant fetches and memory
+  const urlGroups = new Map(); // url -> category[]
   for (const [category, url] of Object.entries(FEEDS)) {
+    if (!urlGroups.has(url)) urlGroups.set(url, []);
+    urlGroups.get(url).push(category);
+  }
+
+  // 2. Fetch and parse each unique URL
+  const uniqueSources = [];
+  for (const [url, categories] of urlGroups.entries()) {
     try {
       const raw = await fetchText(url);
-      newstore[category] = new Set(
-        raw
-          .split(/\r?\n/)
-          .filter((l) => l && !l.startsWith("#"))
-          .map((d) => d.trim().toLowerCase())
-          .filter(Boolean),
-      );
-      console.log(
-        `[domain] loaded ${category}: ${newstore[category].size} entries`,
-      );
+      const domainsFromUrl = new Set();
+      const lines = raw.split(/\r?\n/);
+
+      for (let line of lines) {
+        line = line.trim();
+        if (!line || line.startsWith("#")) continue;
+
+        const parts = line.split(/\s+/);
+        let domain = "";
+        if (parts.length >= 2 && (parts[0] === "0.0.0.0" || parts[0] === "127.0.0.1")) {
+          domain = parts[1].toLowerCase();
+        } else {
+          domain = parts[0].toLowerCase();
+        }
+        if (domain) domainsFromUrl.add(domain);
+      }
+
+      uniqueSources.push({
+        url,
+        categories,
+        domains: domainsFromUrl,
+        size: domainsFromUrl.size
+      });
     } catch (e) {
-      console.error(
-        `[domain] failed to load ${category} from ${url}:`,
-        e.message,
-      );
-      // Keep existing data for this category if available, else empty
-      newstore[category] = store[category] ?? new Set();
+      console.error(`[domain] failed to fetch ${url}:`, e.message);
+      // Fallback: put empty sets for these categories or keep old if available
+      for (const cat of categories) {
+        newstore[cat] = store[cat] ?? new Set();
+      }
     }
+  }
+
+  // 3. Sort sources by weight (smallest number of domains first)
+  // This ensures specific feeds own the domain before large generic feeds do.
+  uniqueSources.sort((a, b) => a.size - b.size);
+
+  // 4. Attribution with cross-source deduplication
+  for (const source of uniqueSources) {
+    const optimizedSet = new Set();
+    for (const domain of source.domains) {
+      if (allDomains.has(domain)) {
+        totalDeduplicated++;
+        continue;
+      }
+      allDomains.add(domain);
+      optimizedSet.add(domain);
+    }
+
+    // Shared URL categories Point to the same optimized Set instance
+    for (const cat of source.categories) {
+      newstore[cat] = optimizedSet;
+      console.log(`[domain] loaded ${cat}: ${optimizedSet.size} entries (source total: ${source.size})`);
+    }
+  }
+
+  if (totalDeduplicated > 0) {
+    console.log(`[domain] optimization complete: removed ${totalDeduplicated} cross-category duplicates.`);
   }
 
   store = newstore;
@@ -108,13 +158,22 @@ export function checkDomain(domain) {
   // Return cached result if available
   if (domainCheckCache.has(lower)) return domainCheckCache.get(lower);
 
-  const hits = [];
-  for (const [category, list] of Object.entries(store)) {
-    if (list.has(lower)) hits.push(category);
+  const hits = new Set();
+  const parts = lower.split(".");
+
+  // Recursive check: www.xvideos2.com -> xvideos2.com -> com (last part ignored)
+  for (let i = 0; i < parts.length - 1; i++) {
+    const sub = parts.slice(i).join(".");
+    for (const [category, list] of Object.entries(store)) {
+      if (list.has(sub)) hits.add(category);
+    }
+    // Optimization: if we found a hit on a specific subdomain, we can often stop, 
+    // but for threat feeds we want all matching categories (e.g. Malicious + Phishing).
   }
 
-  domainCheckCache.set(lower, hits);
-  return hits;
+  const result = Array.from(hits);
+  domainCheckCache.set(lower, result);
+  return result;
 }
 
 export function getDomainSummary() {

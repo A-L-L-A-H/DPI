@@ -2,7 +2,7 @@ import dgram from "dgram";
 import Fastify from "fastify";
 import fs from "fs";
 import path from "path";
-import { detectApp, getAsnInfo } from "./fingerprints.js";
+import { detectApp, getAsnInfo, validateFingerprints } from "./fingerprints.js";
 import {
   API_PORT,
   API_HOST,
@@ -43,9 +43,37 @@ function detectAppCached(domain) {
     if (!result.app) {
       const threats = checkDomain(domain);
       if (threats && threats.length > 0) {
+        const topThreat = threats[0];
+        let appName = "Threats (Feed)";
+        let catName = "Threats";
+
+        // Mapping feed keys to friendly identities
+        if (topThreat === "adult_content") {
+          appName = "Pornography (Feed Match)";
+          catName = "Threats";
+        } else if (["malware_domain", "c2_botnet", "ransomware"].includes(topThreat)) {
+          appName = "Malware (Feed)";
+          catName = "Threats";
+        } else if (["phishing_domain", "openphish", "scam"].includes(topThreat)) {
+          appName = "Phishing/Scam (Feed)";
+          catName = "Threats";
+        } else if (topThreat === "cryptomining") {
+          appName = "Cryptomining (Feed)";
+          catName = "Threats";
+        } else if (topThreat === "stalkerware") {
+          appName = "Spyware (Feed)";
+          catName = "Threats";
+        } else if (topThreat === "spam_domain") {
+          appName = "Spam (Feed)";
+          catName = "Threats";
+        } else if (["tracking_ads", "easyprivacy", "onehosts_xtra"].includes(topThreat)) {
+          appName = "Ads/Tracking (Feed)";
+          catName = "Advertising & Analytics";
+        }
+
         result = {
-          app: `Blocked: ${threats[0]}`,
-          category: "Threats"
+          app: appName,
+          category: catName
         };
       }
     }
@@ -70,6 +98,12 @@ const fastify = Fastify({ logger: true });
 
 // Initialize MaxMind databases & helpers (moved to ./utils.js)
 await initMaxMind();
+
+// Validate fingerprints before serving
+if (!validateFingerprints()) {
+  console.error("CRITICAL: Server startup aborted due to fingerprint validation failure.");
+  process.exit(1);
+}
 // Load blocklists from configured sources
 await updateBlocklists();
 // refresh blocklists every 6 hours
