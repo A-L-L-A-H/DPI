@@ -1696,7 +1696,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     const cBuckets = (queryTimeSeries.clientPerMinute[senderIP] || []).filter(
       (e) => e.ts > fiveMinAgoISO,
     );
-    const cRecentCount = cBuckets.reduce((s2, e) => s2 + e.count, 0);
+    const cRecentCount = cBuckets.reduce((sum, e) => sum + e.count, 0);
     const cRate =
       cBuckets.length > 0
         ? Number((cRecentCount / Math.min(cBuckets.length, 5)).toFixed(2))
