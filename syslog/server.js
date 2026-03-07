@@ -35,6 +35,7 @@ import {
   checkDomain,
   getDomainSummary,
 } from "./domainThreats.js";
+import { sendTelegramAlert } from "./alert/telegram.js";
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
 // so we can safely cache results for the lifetime of the process.
@@ -1260,16 +1261,12 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   // --- Aggregasi per Category (pre-aggregated) ---
   const topCategories = Object.entries(summary.categoryCounts)
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => {
-      // collect up to 10 real domain samples for this app-category
-      const samples = analyzeCategoryDomainSamples[category] || [];
-      return {
-        category,
-        count,
-        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
-        samples,
-      };
-    });
+    .map(([category, count]) => ({
+      category,
+      count,
+      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+      samples: analyzeCategoryDomainSamples[category] || [],
+    }));
 
   return {
     ip,
@@ -1797,6 +1794,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
         ...geo,
         asnCompany: asnInfo?.company || null,
         asnType: asnInfo?.type || null,
+        threats: summary.dstIPThreats[dstIP] || [],
       };
     });
 
@@ -2706,7 +2704,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
             {
               senderIP,
               total: senderThreatTotal,
-              threats: s.threatCounts || {},
+              threats: s.threatCounts || {}
             },
           ]
           : [],
