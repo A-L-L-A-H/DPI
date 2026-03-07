@@ -888,6 +888,14 @@ server.on("message", (msg, rinfo) => {
           totalThreatsAllTime += ipThreats.length;
           summary.threatCountAllTime += ipThreats.length;
           tickThreatTimeSeries(ipThreats, sender);
+          // === ALERT: Send Telegram notification with rate limit for IP ===
+          const safeDstIP = dstIP.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
+          const safeSender = sender.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
+          const safeSrcIP = srcIP.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
+          const safeCats = ipThreats.map(cat => cat.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1')).join(", ");
+          const safeTime = nowStr.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
+          const alertMsg = `🚨 *Threat IP Detected!*\nDstIP: \`${safeDstIP}\`\nCategory: *${safeCats}*\nSender: \`${safeSender}\`\nSrcIP: \`${safeSrcIP}\`\nTime: ${safeTime}`;
+          sendTelegramAlert(alertMsg);
         }
       } catch (e) {
         // ignore threat lookup errors

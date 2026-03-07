@@ -1,4 +1,4 @@
-import fetch from "node-fetch";
+import axios from "axios";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -18,18 +18,12 @@ export async function sendTelegramAlert(message) {
     parse_mode: "MarkdownV2"
   };
   try {
-    const res = await fetch(TELEGRAM_API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
+    const res = await axios.post(TELEGRAM_API_URL, payload, {
+      headers: { "Content-Type": "application/json" }
     });
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Telegram API error: ${res.status} ${errText}`);
-    }
-    return await res.json();
+    return res.data;
   } catch (e) {
-    console.error("[alert][telegram] Failed to send alert:", e.message);
+    console.error("[alert][telegram] Failed to send alert:", e.response?.data || e.message);
     return null;
   }
 }
