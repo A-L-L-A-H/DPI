@@ -3822,7 +3822,7 @@ export function detectApp(domain) {
       return { app: fp.app, category: fp.category };
     }
   }
-  return { app: null, category: "Software & Dev Tools" };
+  return { app: null, category: "Unknown" };
 }
 
 // Get friendly ASN info
