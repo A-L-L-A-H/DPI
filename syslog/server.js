@@ -2,7 +2,14 @@ import dgram from "dgram";
 import Fastify from "fastify";
 import fs from "fs";
 import path from "path";
-import { detectApp, getAsnInfo, validateFingerprints } from "./fingerprints.js";
+import {
+  detectApp,
+  getAsnInfo,
+  validateFingerprints,
+  domainFingerprints,
+  loadManualFingerprints,
+  manualDomainStore,
+} from "./fingerprints.js";
 import {
   API_PORT,
   API_HOST,
@@ -26,7 +33,6 @@ import {
   loadDomainThreats,
   checkDomain,
   getDomainSummary,
-  checkManualOverride,
 } from "./domainThreats.js";
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
@@ -34,20 +40,15 @@ import {
 // This eliminates repeated fingerprint scanning for the same domain across all
 // hot-path processing and every stats request.
 const _detectAppCache = new Map(); // domain -> { app, category }
+
+export function clearDetectAppCache() {
+  _detectAppCache.clear();
+  console.log("[server] detectApp cache cleared.");
+}
+
 function detectAppCached(domain) {
   let result = _detectAppCache.get(domain);
   if (!result) {
-    // 0. High Priority Manual Override (from extra.json)
-    const manualHit = checkManualOverride(domain);
-    if (manualHit) {
-      result = {
-        app: manualHit.category,
-        category: manualHit.type || "Other"
-      };
-      _detectAppCache.set(domain, result);
-      return result;
-    }
-
     result = detectApp(domain);
 
     // If native fingerprint leaves app as null, check if it's a known threat
@@ -124,9 +125,18 @@ setInterval(() => {
   );
 }, BLOCKLIST_REFRESH_INTERVAL_MS); // 6 hours
 
+// Load manual fingerprints from extra.json
+loadManualFingerprints();
+clearDetectAppCache();
+validateFingerprints();
+console.log(`[fingerprints] Initialized with ${manualDomainStore.size} manual classifications.`);
+
 // Load domain-based threat feeds
 await loadDomainThreats();
+
 setInterval(() => {
+  loadManualFingerprints();
+  clearDetectAppCache();
   loadDomainThreats().catch((e) => console.error("[domain] update failed", e));
 }, DOMAIN_THREAT_REFRESH_INTERVAL_MS); // 6 hours
 

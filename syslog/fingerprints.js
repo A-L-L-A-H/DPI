@@ -1,5 +1,34 @@
-// Domain patterns → App & Category fingerprinting
-// Format: { pattern: regex, app: string, category: string }
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import path from 'path';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Memory to hold manual overrides from extra.json: domain -> { app, category }
+export let manualDomainStore = new Map();
+
+export function loadManualFingerprints() {
+  try {
+    const extraPath = path.join(__dirname, '..', 'extra.json');
+    if (fs.existsSync(extraPath)) {
+      const extraRaw = fs.readFileSync(extraPath, 'utf8');
+      const extraArr = JSON.parse(extraRaw);
+
+      manualDomainStore.clear();
+      for (const item of extraArr) {
+        if (item.domain && item.category) {
+          manualDomainStore.set(item.domain.toLowerCase(), {
+            app: item.category,
+            category: item.type || "Other"
+          });
+        }
+      }
+      console.log(`[fingerprints] loaded ${manualDomainStore.size} manual classifications from extra.json`);
+    }
+  } catch (e) {
+    console.error(`[fingerprints] failed to load extra.json:`, e.message);
+  }
+}
 
 export const domainFingerprints = [
   // === VIDEO STREAMING ===
@@ -3655,6 +3684,19 @@ export const asnMapping = {
 
 // Detect app & category from domain
 export function detectApp(domain) {
+  if (!domain) return { app: null, category: "Unknown" };
+  const lower = domain.toLowerCase();
+
+  // 1. High Priority Manual Override (including subdomains)
+  const parts = lower.split(".");
+  for (let i = 0; i < parts.length - 1; i++) {
+    const sub = parts.slice(i).join(".");
+    if (manualDomainStore.has(sub)) {
+      return manualDomainStore.get(sub);
+    }
+  }
+
+  // 2. Pattern Match
   for (const fp of domainFingerprints) {
     if (fp.pattern.test(domain)) {
       return { app: fp.app, category: fp.category };

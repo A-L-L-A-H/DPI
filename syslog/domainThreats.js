@@ -15,9 +15,6 @@ let store = {}; // category -> Set(domains)
 // same rate and would be invalidated together with the feed reload.
 let domainCheckCache = new Map(); // domain -> string[]  (hit categories)
 
-// Memory to hold extra.json manual overrides: domain -> { category, type }
-let manualDomainStore = new Map();
-
 function fetchText(url) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, (res) => {
@@ -146,29 +143,8 @@ export async function loadDomainThreats() {
 
   store = newstore;
 
-  // 5. Load Manual Classifications (extra.json)
-  try {
-    const extraPath = new URL('../extra.json', import.meta.url);
-    if (fs.existsSync(extraPath)) {
-      const extraRaw = fs.readFileSync(extraPath, 'utf8');
-      const extraArr = JSON.parse(extraRaw);
-
-      manualDomainStore.clear();
-      for (const item of extraArr) {
-        if (item.domain && item.category) {
-          manualDomainStore.set(item.domain.toLowerCase(), item);
-        }
-      }
-      console.log(`[domain] loaded ${manualDomainStore.size} manual classifications from extra.json`);
-    } else {
-      manualDomainStore.clear();
-    }
-  } catch (e) {
-    console.error(`[domain] failed to load extra.json:`, e.message);
-  }
-
   // Invalidate per-domain result cache after any reload
-  domainCheckCache = new Map();
+  domainCheckCache.clear();
   console.log("[domain] domain check cache cleared");
 
   return store;
@@ -198,20 +174,6 @@ export function checkDomain(domain) {
   const result = Array.from(hits);
   domainCheckCache.set(lower, result);
   return result;
-}
-
-export function checkManualOverride(domain) {
-  if (!domain) return null;
-  const lower = domain.toLowerCase();
-  const parts = lower.split(".");
-  // Recursive check
-  for (let i = 0; i < parts.length; i++) {
-    const sub = parts.slice(i).join(".");
-    if (manualDomainStore.has(sub)) {
-      return manualDomainStore.get(sub); // Returns { domain, category, type }
-    }
-  }
-  return null;
 }
 
 
