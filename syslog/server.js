@@ -9,9 +9,8 @@ import {
   UDP_PORT,
   SENDER_HOSTS_FILE,
   IGNORED_DOMAINS_FILE,
-  SENDERS_PAGE_HTML,
+  INDEX_PAGE_HTML,
   SIZE_CACHE_TTL_MS,
-  PENDING_TTL_MS,
   SUMMARY_STALE_TTL_MS,
   PENDING_CLEANUP_INTERVAL_MS,
   SUMMARY_CLEANUP_INTERVAL_MS,
@@ -1435,8 +1434,12 @@ fastify.post("/api/v1/ignored-domains", async (request, reply) => {
 });
 
 // ── Static management pages ──
-fastify.get("/manage/senders", async (request, reply) => {
-  const html = fs.readFileSync(SENDERS_PAGE_HTML, "utf-8");
+fastify.get("/", async (request, reply) => {
+  const html = fs.readFileSync(INDEX_PAGE_HTML, "utf-8");
+  reply.type("text/html").send(html);
+});
+fastify.get("/stats", async (request, reply) => {
+  const html = fs.readFileSync(INDEX_PAGE_HTML, "utf-8");
   reply.type("text/html").send(html);
 });
 

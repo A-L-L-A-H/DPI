@@ -39,7 +39,7 @@ export const MAXMIND_ASN_DB = "GeoLite2-ASN.mmdb";
 export const BLOCKLIST_DIR = path.join(__dirname, "blocklists");
 export const BLOCKLIST_CACHE_DIR = path.join(BLOCKLIST_DIR, "cache");
 export const BLOCKLIST_SOURCES_FILE = path.join(BLOCKLIST_DIR, "sources.json");
-export const SENDERS_PAGE_HTML = path.join(__dirname, "public", "senders.html");
+export const INDEX_PAGE_HTML = path.join(__dirname, "public", "index.html");
 
 // ── Threat Categories & Domain Feed URLs ──────────────────────────────────────
 
