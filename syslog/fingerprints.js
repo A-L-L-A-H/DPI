@@ -4,7 +4,7 @@
 export const domainFingerprints = [
   // === VIDEO STREAMING ===
   { pattern: /youtube\.com|ytimg\.com|googlevideo\.com|yt3\.ggpht\.com/i, app: "YouTube", category: "Video Streaming" },
-  { pattern: /netflix\.com|nflxvideo\.net|nflximg\.net|nflximg\.com|nflxext\.com|nflxso\.net/i, app: "Netflix", category: "Video Streaming" },
+  { pattern: /netflix\.(?:com|net)|nflxvideo\.net|nflximg\.net|nflximg\.com|nflxext\.com|nflxso\.net/i, app: "Netflix", category: "Video Streaming" },
   { pattern: /tiktok\.com|tiktokv\.com|tiktokcdn\.com|musical\.ly|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokpangle\.us|i18n-pglstatp\.com|ibyteimg\.com|isnssdk\.com|byteglb\.com|byteoversea\.net|ibytedtos\.com|tiktokrow-cdn\.com|ttlivecdn\.com|byteeffecttos-g\.com|ttwstatic\.com|ovscdns\.net|sgsnssdk\.com|tiktokglobalshop\.com|tiktokv\.eu|tiktokv\.us|tiktokv\.in/i, app: "TikTok", category: "Video Streaming" },
   { pattern: /snackvideo\.(?:in|com)|kwaipros?\.com|kwai-pro\.com|kwai\.net|kwai\.com|kuaishou\.com/i, app: "SnackVideo / Kwai / Kuaishou", category: "Video Streaming" },
   { pattern: /twitch\.tv|twitchcdn\.net|jtvnw\.net/i, app: "Twitch", category: "Video Streaming" },
@@ -37,6 +37,7 @@ export const domainFingerprints = [
   { pattern: /mydramawave\.com/i, app: "MyDramaWave", category: "Video Streaming" },
   { pattern: /free-reels\.com/i, app: "Free-Reels", category: "Video Streaming" },
   { pattern: /stream-io-api\.com|videy\.co|dramahue\.com|idrama\.video/i, app: "Streaming Misc / Drama", category: "Video Streaming" },
+  { pattern: /flareflow\.tv/i, app: "FlareFlow TV", category: "Video Streaming" },
 
   // === SOCIAL MEDIA ===
   { pattern: /facebook\.com|fbcdn\.net|fb\.com|fbsbx\.com|facebook\.net|graph\.meta\.com/i, app: "Facebook / Meta", category: "Social Media & Media" },
@@ -48,6 +49,7 @@ export const domainFingerprints = [
   { pattern: /threads\.net/i, app: "Threads", category: "Social Media & Media" },
   { pattern: /giphy\.com|tenor\.com/i, app: "Giphy / Tenor", category: "Social Media & Media" },
   { pattern: /wattpad\.com/i, app: "Wattpad", category: "Social Media & Media" },
+  { pattern: /hita\.chat/i, app: "Hita Chat", category: "Social Media & Media" },
   { pattern: /linktr\.ee|heylink\.me/i, app: "Linktree / HeyLink", category: "Social Media & Media" },
   { pattern: /wemember\.io/i, app: "WeMember", category: "Social Media & Media" },
   { pattern: /lemon8-app\.com/i, app: "Lemon8 (ByteDance)", category: "Social Media & Media" },
@@ -121,6 +123,7 @@ export const domainFingerprints = [
 
   { pattern: /mihoyo\.com|hoyoverse\.com|genshin\.hoyoverse/i, app: "Genshin/HoYoverse", category: "Gaming" },
   { pattern: /pubg\.com|pubgmobile\.com|igamecj\.com|gpubgm\.com/i, app: "PUBG", category: "Gaming" },
+  { pattern: /overwolf\.com/i, app: "Overwolf", category: "Gaming" },
 
   { pattern: /supercell\.com|haydaygame\.com|clashofclans\.com|sc-gw\.com/i, app: "Supercell", category: "Gaming" },
 
@@ -614,6 +617,7 @@ export const domainFingerprints = [
   { pattern: /netnod\.se/i, app: "Netnod (NTP/DNS)", category: "Network & Infrastructure" },
   { pattern: /doh\.dns\.google|doh\.cloudflare\.com|doh\.nextdns\.io|doh\.adguard\.com|doh\.cleanbrowsing\.org|doh\.pub/i, app: "DNS (DoH) Endpoints", category: "Network & Infrastructure" },
   { pattern: /level3\.net/i, app: "Level3 / Lumen DNS", category: "Network & Infrastructure" },
+  { pattern: /avatar\.net\.id|myrepublic\.co\.id|exatel\.net\.id/i, app: "Infrastructure / ISP (Internal/Partner)", category: "Network & Infrastructure" },
 
   // === EDUCATION & EDTECH ===
   { pattern: /ruangguru\.com/i, app: "Ruangguru", category: "Education & Science" },
@@ -723,6 +727,7 @@ export const domainFingerprints = [
   { pattern: /xhamster\.com/i, app: "xHamster", category: "Adult Content" },
   { pattern: /slot|judi|casino|poker|togel/i, app: "Gambling Sites", category: "Gambling" }, // Generic catch-all for Indonesian gambling terms
   { pattern: /bet365\.com|365lpodds\.com/i, app: "Bet365 / Gambling Infrastructure", category: "Gambling" },
+  { pattern: /bn888888\.com/i, app: "Generic Gambling (BN888)", category: "Gambling" },
   { pattern: /lk21official\.cc|lk21\.party|layarkaca21/i, app: "LK21 (Indonesian Streaming)", category: "Video Streaming" },
 
   // === SOFTWARE, TECH & DEV TOOLS ===
@@ -741,6 +746,8 @@ export const domainFingerprints = [
   { pattern: /oracle\.com/i, app: "Oracle", category: "Software & Dev Tools" },
   { pattern: /cisco\.com/i, app: "Cisco", category: "Software & Dev Tools" },
   { pattern: /ibm\.com/i, app: "IBM", category: "Software & Dev Tools" },
+  { pattern: /oray\.net|phddns.*\.oray\.net/i, app: "Oray / Sunlogin", category: "Software & Dev Tools" },
+  { pattern: /firefox\.com/i, app: "Firefox / Mozilla", category: "Software & Dev Tools" },
 
   // === AUTOMOTIVE & RIDE HAILING ===
   { pattern: /toyota\.astra\.co\.id/i, app: "Toyota Astra", category: "Ride Hailing & Maps" },
@@ -770,6 +777,7 @@ export const domainFingerprints = [
   { pattern: /philips-hue\.com|meethue\.com|wiz\.world/i, app: "Philips Hue / WiZ", category: "IoT & Smart Home" },
   { pattern: /easy4ipcloud\.com|ak380\.com/i, app: "Dahua / Imou / Cloud IoT", category: "IoT & Smart Home" },
   { pattern: /tenda\.com\.cn|iot-dns\.com/i, app: "Tenda IoT", category: "IoT & Smart Home" },
+  { pattern: /samsungknox\.com/i, app: "Samsung Knox", category: "IoT & Smart Home" },
 
   // === SMART TV & STREAMING DEVICES ===
   { pattern: /samsungcloud\.com|samsungqbe\.com|samsungrm\.net|samsungacr\.com/i, app: "Samsung Smart TV", category: "IoT & Smart Home" },
@@ -1813,6 +1821,12 @@ export const asnMapping = {
   138886: { company: "PT Data Buana Nusantara", type: "Network & Infrastructure" },
   133841: { company: "Indonesia Broadband Access", type: "Network & Infrastructure" },
   4622: { company: "Indonesia Network Information Center", type: "Network & Infrastructure" },
+  58392: { company: "PT. Sewiwi Indonesia", type: "Network & Infrastructure" },
+  38784: { company: "PT. Global Inti Corporatama", type: "Network & Infrastructure" },
+  140460: { company: "PT Nitnet Media Teknologi", type: "Network & Infrastructure" },
+  45722: { company: "Widya Intersat Nusantara (WinNet)", type: "Network & Infrastructure" },
+  142360: { company: "PT Internet Mulia Untuk Negeri", type: "Network & Infrastructure" },
+  149340: { company: "PT Digital Hasanah Indonesia", type: "Network & Infrastructure" },
 
   // === NEW GLOBAL NETWORKS (FROM BATCH) ===
   9121: { company: "Turk Telekom", type: "Network & Infrastructure" },
