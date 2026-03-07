@@ -1,34 +1,63 @@
 import dgram from "dgram";
 import Fastify from "fastify";
 import fs from "fs";
-import path from "path";
+import { loadWebhookRules } from "./alert/webhook/webhookConfig.js";
+import {
+  fireThreatEvent,
+  fireNewSenderEvent,
+} from "./alert/webhook/webhookEngine.js";
+import { registerWebhookRoutes } from "./alert/webhook/webhookRoutes.js";
+
 import {
   detectApp,
   getAsnInfo,
   validateFingerprints,
-  domainFingerprints,
   loadManualFingerprints,
   manualDomainStore,
 } from "./fingerprints.js";
 import { buildStatsPayload } from "./statsBuilder.js";
 import {
+  pendingQueries,
+  realtimeSummary,
+  srcIPSummary,
+  queryTimeSeries,
+  threatTimeSeries,
+  senderThreatTimeSeries,
+  categoryTimeSeries,
+  categoryTimeSeriesIndex,
+  senderCategoryTimeSeries,
+  senderCategoryTimeSeriesIndex,
+  globalCounters,
+  startTime,
+  cachedSizes,
+} from "./state.js";
+import {
+  senderHosts,
+  loadSenderHosts,
+  saveSenderHosts,
+  ignoredDomainsStore,
+  loadIgnoredDomains,
+  saveIgnoredDomains,
+  isDomainIgnored,
+  formatUptime,
+} from "./senderHosts.js";
+import {
+  tickTimeSeries,
+  tickThreatTimeSeries,
+  tickCategoryTimeSeries,
+} from "./timeseries.js";
+import {
   API_PORT,
   API_HOST,
   UDP_PORT,
-  SENDER_HOSTS_FILE,
-  IGNORED_DOMAINS_FILE,
   INDEX_PAGE_HTML,
   SIZE_CACHE_TTL_MS,
   SUMMARY_STALE_TTL_MS,
   PENDING_TTL_MS,
   PENDING_CLEANUP_INTERVAL_MS,
   SUMMARY_CLEANUP_INTERVAL_MS,
-  TIMESERIES_PRUNE_INTERVAL_MS,
-  TIMESERIES_MINUTE_RETENTION_MS,
-  TIMESERIES_HOUR_RETENTION_MS,
   BLOCKLIST_REFRESH_INTERVAL_MS,
   DOMAIN_THREAT_REFRESH_INTERVAL_MS,
-  DEFAULT_IGNORED_DOMAINS,
 } from "./config.js";
 
 import {
@@ -195,8 +224,10 @@ fastify.get("/api/v1/redis/clear", async (req, reply) => {
     // reset in‑memory summaries by clearing their keys (objects are const)
     for (const k of Object.keys(realtimeSummary)) delete realtimeSummary[k];
     for (const k of Object.keys(srcIPSummary)) delete srcIPSummary[k];
-    totalQueriesAllTime = 0;
-    totalThreatsAllTime = 0;
+    globalCounters.totalQueriesAllTime = 0;
+    globalCounters.totalThreatsAllTime = 0;
+    globalCounters.totalThreatenedQueriesAllTime = 0;
+    cachedSizes.computedAt = 0; // force refresh on next request
     reply.code(200);
     return { ok: true, message: "redis cleared" };
   } catch (e) {
@@ -208,163 +239,26 @@ fastify.get("/api/v1/redis/clear", async (req, reply) => {
 // ====== UDP Listener ======
 const server = dgram.createSocket("udp4");
 
-// Load senderHosts mapping dari JSON file
-let senderHosts = {};
-
-function loadSenderHosts() {
-  try {
-    if (fs.existsSync(SENDER_HOSTS_FILE)) {
-      const data = fs.readFileSync(SENDER_HOSTS_FILE, "utf-8");
-      senderHosts = JSON.parse(data);
-      console.log(
-        `[senderHosts] Loaded ${Object.keys(senderHosts).length} entries from ${SENDER_HOSTS_FILE}`,
-      );
-    } else {
-      senderHosts = {};
-      console.log(`[senderHosts] File not found, starting with empty map`);
-    }
-  } catch (e) {
-    console.error(`[senderHosts] Error loading file:`, e.message);
-    senderHosts = {};
-  }
-}
-
-async function saveSenderHosts() {
-  try {
-    await fs.promises.writeFile(
-      SENDER_HOSTS_FILE,
-      JSON.stringify(senderHosts, null, 2),
-      "utf-8",
-    );
-  } catch (e) {
-    console.error(`[senderHosts] Error saving file:`, e.message);
-  }
-}
-
-// Global metrics
+// Load senderHosts and ignoredDomains from their module (senderHosts.js)
 loadSenderHosts();
-
-// ── Ignored Domains Config ──
-let ignoredDomains = [];
-
-function loadIgnoredDomains() {
-  try {
-    if (fs.existsSync(IGNORED_DOMAINS_FILE)) {
-      const data = fs.readFileSync(IGNORED_DOMAINS_FILE, "utf-8");
-      ignoredDomains = JSON.parse(data);
-      console.log(
-        `[ignoredDomains] Loaded ${ignoredDomains.length} entries from ${IGNORED_DOMAINS_FILE}`,
-      );
-    } else {
-      ignoredDomains = [...DEFAULT_IGNORED_DOMAINS];
-      saveIgnoredDomains();
-      console.log(
-        `[ignoredDomains] File not found, created default with ${ignoredDomains.length} entries`,
-      );
-    }
-  } catch (e) {
-    console.error(`[ignoredDomains] Error loading file:`, e.message);
-    ignoredDomains = [...DEFAULT_IGNORED_DOMAINS];
-  }
-}
-
-async function saveIgnoredDomains() {
-  try {
-    await fs.promises.writeFile(
-      IGNORED_DOMAINS_FILE,
-      JSON.stringify(ignoredDomains, null, 2),
-      "utf-8",
-    );
-  } catch (e) {
-    console.error(`[ignoredDomains] Error saving file:`, e.message);
-  }
-}
-
 loadIgnoredDomains();
-
-function isDomainIgnored(domain) {
-  if (!domain) return false;
-  const lower = domain.toLowerCase();
-  return ignoredDomains.some((ignored) =>
-    lower.endsWith(ignored.toLowerCase()),
-  );
-}
-
-function formatUptime(seconds) {
-  const s = Math.max(0, Number(seconds) || 0);
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600)
-    .toString()
-    .padStart(2, "0");
-  const minutes = Math.floor((s % 3600) / 60)
-    .toString()
-    .padStart(2, "0");
-  const secs = Math.floor(s % 60)
-    .toString()
-    .padStart(2, "0");
-  return days > 0
-    ? `${days}d ${hours}:${minutes}:${secs}`
-    : `${hours}:${minutes}:${secs}`;
-}
-
-// Pending queries untuk matching query → done query
-const pendingQueries = new Map();
-
-// Realtime summary per syslog sender (keyed by rinfo.address = device sending syslog)
-const realtimeSummary = {
-  // senderIP -> { domainCounts, dstIPCounts, srcIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, total, firstSeen, lastSeen }
-};
-
-// Realtime summary per DNS query source IP (keyed by srcIP from syslog message)
-// Used by /api/v1/analyze/:ip endpoint
-const srcIPSummary = {
-  // srcIP -> { domainCounts, dstIPCounts, domainToDstIP, countryCounts, asnCounts, appCounts, categoryCounts, threatCounts, dstIPThreats, domainThreats, domainThreatCounts, recent, total, firstSeen, lastSeen, senders: Set }
-};
-
-// ====== Time-series & global counters for dashboard ======
-// Per-minute query counts (rolling 60 minutes)
-const queryTimeSeries = {
-  // perMinute: array of { ts, count } — last 60 minutes
-  perMinute: [],
-  perMinuteIndex: new Map(), // ts -> entry
-  // perHour: array of { ts, count } — last 24 hours
-  perHour: [],
-  perHourIndex: new Map(), // ts -> entry
-  // per-client per-minute for rate calc
-  clientPerMinute: {}, // senderIP -> [{ts, count}]
-  clientPerMinuteIndex: {}, // senderIP -> Map(ts -> entry)
-};
-// Threat time-series (rolling, same buckets)
-const threatTimeSeries = {
-  perMinute: [], // { ts, count }
-  perMinuteIndex: new Map(), // ts -> entry  (O(1) lookup)
-  perHour: [], // { ts, count }
-  perHourIndex: new Map(), // ts -> entry  (O(1) lookup)
-};
-// Per-sender threat time-series (rolling, same buckets as global)
-// senderIP -> { perMinute: [], perMinuteIndex: Map, perHour: [], perHourIndex: Map }
-const senderThreatTimeSeries = {};
-// Per-category per-minute for sparklines
-const categoryTimeSeries = {}; // category -> [{ts, count}]
-const categoryTimeSeriesIndex = {}; // category -> Map(ts -> entry)  (O(1) lookup)
-// Per-sender per-category per-minute for filtered sparklines
-const senderCategoryTimeSeries = {}; // senderIP -> { category -> [{ts, count}] }
-const senderCategoryTimeSeriesIndex = {}; // senderIP -> { category -> Map(ts -> entry) }
-let totalQueriesAllTime = 0;
-let totalThreatsAllTime = 0;
-let totalThreatenedQueriesAllTime = 0;
+loadWebhookRules();
 
 // Load global counters from Redis
 if (redis) {
   try {
     const globalStats = (await redis.hgetall("stats:global")) || {};
-    totalQueriesAllTime = parseInt(globalStats.totalQueries || 0);
-    totalThreatsAllTime = parseInt(globalStats.totalThreats || 0);
-    totalThreatenedQueriesAllTime = parseInt(
+    globalCounters.totalQueriesAllTime = parseInt(
+      globalStats.totalQueries || 0,
+    );
+    globalCounters.totalThreatsAllTime = parseInt(
+      globalStats.totalThreats || 0,
+    );
+    globalCounters.totalThreatenedQueriesAllTime = parseInt(
       globalStats.totalThreatenedQueries || 0,
     );
     console.log(
-      `[redis] loaded global stats: queries=${totalQueriesAllTime}, threats=${totalThreatsAllTime}, threatenedQueries=${totalThreatenedQueriesAllTime}`,
+      `[redis] loaded global stats: queries=${globalCounters.totalQueriesAllTime}, threats=${globalCounters.totalThreatsAllTime}, threatenedQueries=${globalCounters.totalThreatenedQueriesAllTime}`,
     );
 
     // Load realtimeSummary from Redis
@@ -418,293 +312,20 @@ if (redis) {
   }
 }
 
-const startTime = new Date().toISOString();
-
-// Cached expensive size calculations for stats endpoints
-let cachedSizes = {
-  summarySize: 0,
-  pendingSize: 0,
-  geoCacheSize: 0,
-  computedAt: 0,
-};
-
+// getCachedSizes — refresh TTL-based size cache from state.js cachedSizes object
 function getCachedSizes() {
   const now = Date.now();
   if (now - cachedSizes.computedAt > SIZE_CACHE_TTL_MS) {
-    cachedSizes = {
-      summarySize: roughSizeOfObject(realtimeSummary),
-      pendingSize: roughSizeOfObject(pendingQueries) + pendingQueries.size * 50, // Map size approx
-      geoCacheSize: roughSizeOfObject(geoCache),
-      computedAt: now,
-    };
+    cachedSizes.summarySize = roughSizeOfObject(realtimeSummary);
+    cachedSizes.pendingSize =
+      roughSizeOfObject(pendingQueries) + pendingQueries.size * 50;
+    cachedSizes.geoCacheSize = roughSizeOfObject(geoCache);
+    cachedSizes.computedAt = now;
   }
   return cachedSizes;
 }
 
-// Cache latest bucket keys to reduce Date object churn on hot path
-let cachedMinuteBucket = "";
-let cachedMinuteBucketMs = 0;
-let cachedHourBucket = "";
-let cachedHourBucketMs = 0;
-
-// Bucket helper: get minute-bucket key
-function getMinuteBucket() {
-  const now = Date.now();
-  const bucketMs = now - (now % 60000);
-  if (bucketMs !== cachedMinuteBucketMs) {
-    cachedMinuteBucketMs = bucketMs;
-    cachedMinuteBucket = new Date(bucketMs).toISOString();
-  }
-  return cachedMinuteBucket;
-}
-function getHourBucket() {
-  const now = Date.now();
-  const bucketMs = now - (now % 3600000);
-  if (bucketMs !== cachedHourBucketMs) {
-    cachedHourBucketMs = bucketMs;
-    cachedHourBucket = new Date(bucketMs).toISOString();
-  }
-  return cachedHourBucket;
-}
-
-// Increment time-series counters
-function tickTimeSeries(senderIP) {
-  const minKey = getMinuteBucket();
-  const hourKey = getHourBucket();
-
-  // Global per-minute (O(1) via index map)
-  let minEntry = queryTimeSeries.perMinuteIndex.get(minKey);
-  if (!minEntry) {
-    minEntry = { ts: minKey, count: 0 };
-    queryTimeSeries.perMinute.push(minEntry);
-    queryTimeSeries.perMinuteIndex.set(minKey, minEntry);
-  }
-  minEntry.count++;
-
-  // Global per-hour (O(1) via index map)
-  let hourEntry = queryTimeSeries.perHourIndex.get(hourKey);
-  if (!hourEntry) {
-    hourEntry = { ts: hourKey, count: 0 };
-    queryTimeSeries.perHour.push(hourEntry);
-    queryTimeSeries.perHourIndex.set(hourKey, hourEntry);
-  }
-  hourEntry.count++;
-
-  // Per-sender per-minute (O(1) via per-sender index map)
-  if (!queryTimeSeries.clientPerMinute[senderIP]) {
-    queryTimeSeries.clientPerMinute[senderIP] = [];
-    queryTimeSeries.clientPerMinuteIndex[senderIP] = new Map();
-  }
-  let cEntry = queryTimeSeries.clientPerMinuteIndex[senderIP].get(minKey);
-  if (!cEntry) {
-    cEntry = { ts: minKey, count: 0 };
-    queryTimeSeries.clientPerMinute[senderIP].push(cEntry);
-    queryTimeSeries.clientPerMinuteIndex[senderIP].set(minKey, cEntry);
-  }
-  cEntry.count++;
-
-  totalQueriesAllTime++;
-  if (redis) {
-    redis.hincrby("stats:global", "totalQueries", 1).catch(() => {});
-    // Optional: store minute/hour counts in redis as well if needed for real multi-node sync
-    // For now we just focus on global persistence
-  }
-}
-
-// Increment threat time-series counters
-function tickThreatTimeSeries(threatCategories, senderIP) {
-  if (!threatCategories || threatCategories.length === 0) return;
-  const minKey = getMinuteBucket();
-  const hourKey = getHourBucket();
-  const hitCount = threatCategories.length;
-
-  // Global (O(1) via index map)
-  let minEntry = threatTimeSeries.perMinuteIndex.get(minKey);
-  if (!minEntry) {
-    minEntry = { ts: minKey, count: 0 };
-    threatTimeSeries.perMinute.push(minEntry);
-    threatTimeSeries.perMinuteIndex.set(minKey, minEntry);
-  }
-  minEntry.count += hitCount;
-
-  let hourEntry = threatTimeSeries.perHourIndex.get(hourKey);
-  if (!hourEntry) {
-    hourEntry = { ts: hourKey, count: 0 };
-    threatTimeSeries.perHour.push(hourEntry);
-    threatTimeSeries.perHourIndex.set(hourKey, hourEntry);
-  }
-  hourEntry.count += hitCount;
-
-  // Per-sender (O(1) via index map)
-  if (senderIP) {
-    if (!senderThreatTimeSeries[senderIP]) {
-      senderThreatTimeSeries[senderIP] = {
-        perMinute: [],
-        perMinuteIndex: new Map(),
-        perHour: [],
-        perHourIndex: new Map(),
-      };
-    }
-    const sts = senderThreatTimeSeries[senderIP];
-    let sMin = sts.perMinuteIndex.get(minKey);
-    if (!sMin) {
-      sMin = { ts: minKey, count: 0 };
-      sts.perMinute.push(sMin);
-      sts.perMinuteIndex.set(minKey, sMin);
-    }
-    sMin.count += hitCount;
-
-    let sHour = sts.perHourIndex.get(hourKey);
-    if (!sHour) {
-      sHour = { ts: hourKey, count: 0 };
-      sts.perHour.push(sHour);
-      sts.perHourIndex.set(hourKey, sHour);
-    }
-    sHour.count += hitCount;
-  }
-  if (redis) {
-    redis.hincrby("stats:global", "totalThreats", hitCount).catch(() => {});
-  }
-}
-
-// Increment per-category time-series (global + per-sender)
-function tickCategoryTimeSeries(category, senderIP) {
-  if (!category) return;
-  const minKey = getMinuteBucket();
-
-  // Global (O(1) via index map)
-  if (!categoryTimeSeries[category]) {
-    categoryTimeSeries[category] = [];
-    categoryTimeSeriesIndex[category] = new Map();
-  }
-  let entry = categoryTimeSeriesIndex[category].get(minKey);
-  if (!entry) {
-    entry = { ts: minKey, count: 0 };
-    categoryTimeSeries[category].push(entry);
-    categoryTimeSeriesIndex[category].set(minKey, entry);
-  }
-  entry.count++;
-
-  // Per-sender (O(1) via index map)
-  if (senderIP) {
-    if (!senderCategoryTimeSeries[senderIP]) {
-      senderCategoryTimeSeries[senderIP] = {};
-      senderCategoryTimeSeriesIndex[senderIP] = {};
-    }
-    if (!senderCategoryTimeSeries[senderIP][category]) {
-      senderCategoryTimeSeries[senderIP][category] = [];
-      senderCategoryTimeSeriesIndex[senderIP][category] = new Map();
-    }
-    let sEntry = senderCategoryTimeSeriesIndex[senderIP][category].get(minKey);
-    if (!sEntry) {
-      sEntry = { ts: minKey, count: 0 };
-      senderCategoryTimeSeries[senderIP][category].push(sEntry);
-      senderCategoryTimeSeriesIndex[senderIP][category].set(minKey, sEntry);
-    }
-    sEntry.count++;
-  }
-}
-
-// Prune old time-series entries periodically
-// ISO UTC strings are lexicographically sortable, so we compare them directly
-// as strings — zero Date object allocation needed.
-setInterval(() => {
-  const now = Date.now();
-  const oneHourAgoISO = new Date(
-    now - TIMESERIES_MINUTE_RETENTION_MS,
-  ).toISOString();
-  const twentyFourHoursAgoISO = new Date(
-    now - TIMESERIES_HOUR_RETENTION_MS,
-  ).toISOString();
-
-  queryTimeSeries.perMinute = queryTimeSeries.perMinute.filter(
-    (e) => e.ts > oneHourAgoISO,
-  );
-  queryTimeSeries.perMinuteIndex = new Map(
-    queryTimeSeries.perMinute.map((e) => [e.ts, e]),
-  );
-  queryTimeSeries.perHour = queryTimeSeries.perHour.filter(
-    (e) => e.ts > twentyFourHoursAgoISO,
-  );
-  queryTimeSeries.perHourIndex = new Map(
-    queryTimeSeries.perHour.map((e) => [e.ts, e]),
-  );
-  // Prune threat time-series + rebuild indexes
-  threatTimeSeries.perMinute = threatTimeSeries.perMinute.filter(
-    (e) => e.ts > oneHourAgoISO,
-  );
-  threatTimeSeries.perMinuteIndex = new Map(
-    threatTimeSeries.perMinute.map((e) => [e.ts, e]),
-  );
-  threatTimeSeries.perHour = threatTimeSeries.perHour.filter(
-    (e) => e.ts > twentyFourHoursAgoISO,
-  );
-  threatTimeSeries.perHourIndex = new Map(
-    threatTimeSeries.perHour.map((e) => [e.ts, e]),
-  );
-  // Prune per-sender threat time-series + rebuild indexes
-  for (const ip in senderThreatTimeSeries) {
-    const sts = senderThreatTimeSeries[ip];
-    sts.perMinute = sts.perMinute.filter((e) => e.ts > oneHourAgoISO);
-    sts.perMinuteIndex = new Map(sts.perMinute.map((e) => [e.ts, e]));
-    sts.perHour = sts.perHour.filter((e) => e.ts > twentyFourHoursAgoISO);
-    sts.perHourIndex = new Map(sts.perHour.map((e) => [e.ts, e]));
-    if (sts.perMinute.length === 0 && sts.perHour.length === 0) {
-      delete senderThreatTimeSeries[ip];
-    }
-  }
-  // Prune category time-series (keep last 60 min) + rebuild indexes
-  for (const cat in categoryTimeSeries) {
-    categoryTimeSeries[cat] = categoryTimeSeries[cat].filter(
-      (e) => e.ts > oneHourAgoISO,
-    );
-    if (categoryTimeSeries[cat].length === 0) {
-      delete categoryTimeSeries[cat];
-      delete categoryTimeSeriesIndex[cat];
-    } else {
-      categoryTimeSeriesIndex[cat] = new Map(
-        categoryTimeSeries[cat].map((e) => [e.ts, e]),
-      );
-    }
-  }
-  // Prune per-sender category time-series + rebuild indexes
-  for (const ip in senderCategoryTimeSeries) {
-    for (const cat in senderCategoryTimeSeries[ip]) {
-      senderCategoryTimeSeries[ip][cat] = senderCategoryTimeSeries[ip][
-        cat
-      ].filter((e) => e.ts > oneHourAgoISO);
-      if (senderCategoryTimeSeries[ip][cat].length === 0) {
-        delete senderCategoryTimeSeries[ip][cat];
-        if (senderCategoryTimeSeriesIndex[ip])
-          delete senderCategoryTimeSeriesIndex[ip][cat];
-      } else {
-        if (!senderCategoryTimeSeriesIndex[ip])
-          senderCategoryTimeSeriesIndex[ip] = {};
-        senderCategoryTimeSeriesIndex[ip][cat] = new Map(
-          senderCategoryTimeSeries[ip][cat].map((e) => [e.ts, e]),
-        );
-      }
-    }
-    if (Object.keys(senderCategoryTimeSeries[ip]).length === 0) {
-      delete senderCategoryTimeSeries[ip];
-      delete senderCategoryTimeSeriesIndex[ip];
-    }
-  }
-  // Prune per-client (keep last 60 min)
-  for (const ip in queryTimeSeries.clientPerMinute) {
-    queryTimeSeries.clientPerMinute[ip] = queryTimeSeries.clientPerMinute[
-      ip
-    ].filter((e) => e.ts > oneHourAgoISO);
-    if (queryTimeSeries.clientPerMinute[ip].length === 0) {
-      delete queryTimeSeries.clientPerMinute[ip];
-      delete queryTimeSeries.clientPerMinuteIndex[ip];
-    } else {
-      queryTimeSeries.clientPerMinuteIndex[ip] = new Map(
-        queryTimeSeries.clientPerMinute[ip].map((e) => [e.ts, e]),
-      );
-    }
-  }
-}, TIMESERIES_PRUNE_INTERVAL_MS); // every 1 minute
+// Time-series pruning is handled by timeseries.js (its own setInterval on import).
 
 // Cleanup stale sender/src summaries to bound memory growth
 
@@ -863,6 +484,11 @@ server.on("message", (msg, rinfo) => {
           };
           saveSenderHosts();
           console.log(`[senderHosts] Auto-created entry for ${sender}`);
+          // Fire webhook: new syslog sender detected
+          fireNewSenderEvent({
+            senderIP: sender,
+            hostname: senderHosts[sender].hostname,
+          });
         }
       } // ensure realtimeSummary[sender] initialized
 
@@ -907,9 +533,24 @@ server.on("message", (msg, rinfo) => {
             summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
           summary.dstIPThreats[dstIP] = ipThreats;
-          totalThreatsAllTime += ipThreats.length;
+          globalCounters.totalThreatsAllTime += ipThreats.length;
           summary.threatCountAllTime += ipThreats.length;
           tickThreatTimeSeries(ipThreats, sender);
+          // Fire webhook: threat detected via IP blocklist
+          fireThreatEvent({
+            senderIP: sender,
+            hostname: senderHosts[sender]?.hostname || "unknown",
+            srcIP,
+            domain,
+            dstIP,
+            threats: ipThreats,
+            country: geo.country || null,
+            city: geo.city || null,
+            app: app || null,
+            category: category || null,
+            asn: geo.asn || null,
+            asnOrg: geo.asnOrg || null,
+          });
         }
       } catch (e) {
         // ignore threat lookup errors
@@ -927,9 +568,24 @@ server.on("message", (msg, rinfo) => {
             summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
           summary.domainThreats[domain] = domThreats;
-          totalThreatsAllTime += domThreats.length;
+          globalCounters.totalThreatsAllTime += domThreats.length;
           summary.threatCountAllTime += domThreats.length;
           tickThreatTimeSeries(domThreats, sender);
+          // Fire webhook: threat detected via domain feed
+          fireThreatEvent({
+            senderIP: sender,
+            hostname: senderHosts[sender]?.hostname || "unknown",
+            srcIP,
+            domain,
+            dstIP,
+            threats: domThreats,
+            country: geo.country || null,
+            city: geo.city || null,
+            app: app || null,
+            category: category || null,
+            asn: geo.asn || null,
+            asnOrg: geo.asnOrg || null,
+          });
         }
       } catch (e) {
         // ignore domain threat lookup errors
@@ -939,7 +595,7 @@ server.on("message", (msg, rinfo) => {
       const allThreats = [...ipThreats, ...domThreats];
       if (allThreats.length > 0) {
         summary.threatenedQueries = (summary.threatenedQueries || 0) + 1;
-        totalThreatenedQueriesAllTime += 1;
+        globalCounters.totalThreatenedQueriesAllTime += 1;
         if (redis) {
           redis
             .hincrby("stats:global", "totalThreatenedQueries", 1)
@@ -1452,7 +1108,7 @@ fastify.delete("/api/v1/senders/hosts/:senderIP", async (request, reply) => {
 
 // Ignored Domains Endpoints
 fastify.get("/api/v1/ignored-domains", async (request, reply) => {
-  return { ignoredDomains };
+  return { ignoredDomains: ignoredDomainsStore.list };
 });
 
 fastify.post("/api/v1/ignored-domains", async (request, reply) => {
@@ -1462,11 +1118,11 @@ fastify.post("/api/v1/ignored-domains", async (request, reply) => {
   }
   const { domains } = request.body;
   if (Array.isArray(domains)) {
-    ignoredDomains = domains.filter(
+    ignoredDomainsStore.list = domains.filter(
       (d) => typeof d === "string" && d.trim().length > 0,
     );
     await saveIgnoredDomains();
-    return { ok: true, ignoredDomains };
+    return { ok: true, ignoredDomains: ignoredDomainsStore.list };
   }
   reply.code(400);
   return { ok: false, error: "domains must be an array of strings" };
@@ -1539,16 +1195,12 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     senderThreatTimeSeries,
     categoryTimeSeries,
     senderCategoryTimeSeries,
-    globalCounters: {
-      totalThreatsAllTime,
-      totalThreatenedQueriesAllTime,
-      totalQueriesAllTime,
-    },
+    globalCounters,
     senderHosts,
     startTime,
     cachedSizes: getCachedSizes(),
     geoCache,
-    senderIP: null, // global mode
+    senderIP: null, // global mode — pass globalCounters from state.js
   });
 });
 
@@ -1570,11 +1222,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
     senderThreatTimeSeries,
     categoryTimeSeries,
     senderCategoryTimeSeries,
-    globalCounters: {
-      totalThreatsAllTime,
-      totalThreatenedQueriesAllTime,
-      totalQueriesAllTime,
-    },
+    globalCounters,
     senderHosts,
     startTime,
     cachedSizes: getCachedSizes(),
@@ -1623,6 +1271,9 @@ fastify.get("/api/v1/category/:category/domains", async (request, reply) => {
     domains,
   };
 });
+
+// ── Webhook management routes ──────────────────────────────────────────────────
+registerWebhookRoutes(fastify);
 
 // Start Fastify
 fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {

@@ -16,7 +16,8 @@ export const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 export const REDIS_ENABLED = !!process.env.REDIS_URL;
 
 // ── ClickHouse Configuration ──────────────────────────────────────────────────
-export const CLICKHOUSE_URL = process.env.CLICKHOUSE_URL || "http://localhost:8123";
+export const CLICKHOUSE_URL =
+  process.env.CLICKHOUSE_URL || "http://localhost:8123";
 export const CLICKHOUSE_USER = process.env.CLICKHOUSE_USER || "default";
 export const CLICKHOUSE_PASSWORD = process.env.CLICKHOUSE_PASSWORD || "";
 export const CLICKHOUSE_DATABASE = process.env.CLICKHOUSE_DATABASE || "default";
@@ -53,21 +54,30 @@ export const THREAT_CATEGORIES = ["Malware", "Phishing", "Spam", "Tor"];
 export const DOMAIN_THREAT_FEEDS = {
   // ── Threat Intelligence (Malware, Phishing, Scam, Spam, Crypto) ─────────────
   // Hagezi TIF is highly recommended and combines multiple specific threats
-  threat_intel: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/tif.txt",
+  threat_intel:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/tif.txt",
 
   // ── Specific Content Categories ────────────────────────────────────────────
-  adult_content: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/nsfw-onlydomains.txt",
-  gambling: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/gambling-onlydomains.txt",
-  piracy: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/anti.piracy-onlydomains.txt",
+  adult_content:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/nsfw-onlydomains.txt",
+  gambling:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/gambling-onlydomains.txt",
+  piracy:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/anti.piracy-onlydomains.txt",
 
   // ── Infrastructure & Security ──────────────────────────────────────────────
-  badware_hoster: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/hoster-onlydomains.txt",
-  proxy_bypass: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/doh-vpn-proxy-bypass-onlydomains.txt",
-  url_shortener: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/urlshortener-onlydomains.txt",
+  badware_hoster:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/hoster-onlydomains.txt",
+  proxy_bypass:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/doh-vpn-proxy-bypass-onlydomains.txt",
+  url_shortener:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/urlshortener-onlydomains.txt",
 
   // ── Advanced Threats ───────────────────────────────────────────────────────
-  fake_scam: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/fake-onlydomains.txt",
-  popup_ads: "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/popupads-onlydomains.txt",
+  fake_scam:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/fake-onlydomains.txt",
+  popup_ads:
+    "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/wildcard/popupads-onlydomains.txt",
 
   // ── Newly Registered Domains (NRD) ─────────────────────────────────────────
   nrd_7d: "https://cebeerre.github.io/dnsblocklists/NRD/nrd7_asterisk.txt",
@@ -88,7 +98,7 @@ export const FETCH_TIMEOUT_MS = 30_000; // Dinaikkan ke 30s karena file besar bu
 export const BLOCKLIST_MAX_PAYLOAD_BYTES = 5 * 1024 * 1024; // 5 MB untuk IP Blocklist
 
 /**
- * PERBAIKAN: Dinaikkan ke 100MB. 
+ * PERBAIKAN: Dinaikkan ke 100MB.
  * Alasannya: Feed 'nrd_7d' dan list besar lainnya saat ini melebihi 25MB.
  */
 export const DOMAIN_FEED_MAX_PAYLOAD_BYTES = 100 * 1024 * 1024;
@@ -123,4 +133,18 @@ export const TIMESERIES_HOUR_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 // ── Application Defaults ──────────────────────────────────────────────────────
 
-export const DEFAULT_IGNORED_DOMAINS = ["root-servers.net", "pool.ntp.org", "localhost", "local"];
+export const DEFAULT_IGNORED_DOMAINS = [
+  "root-servers.net",
+  "pool.ntp.org",
+  "localhost",
+  "local",
+];
+
+// ── Webhook / Alert Configuration ─────────────────────────────────────────────
+export const WEBHOOK_FILE = path.join(
+  __dirname,
+  "alert",
+  "webhook",
+  "webhooks.json",
+);
+export const WEBHOOK_ENABLED = process.env.WEBHOOK_ENABLED !== "false"; // default: true
