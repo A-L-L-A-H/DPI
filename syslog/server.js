@@ -27,6 +27,7 @@ import {
   loadDomainThreats,
   checkDomain,
   getDomainSummary,
+  checkManualOverride,
 } from "./domainThreats.js";
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
@@ -37,6 +38,17 @@ const _detectAppCache = new Map(); // domain -> { app, category }
 function detectAppCached(domain) {
   let result = _detectAppCache.get(domain);
   if (!result) {
+    // 0. High Priority Manual Override (from extra.json)
+    const manualHit = checkManualOverride(domain);
+    if (manualHit) {
+      result = {
+        app: manualHit.category,
+        category: manualHit.type || "Other"
+      };
+      _detectAppCache.set(domain, result);
+      return result;
+    }
+
     result = detectApp(domain);
 
     // If native fingerprint leaves app as null, check if it's a known threat

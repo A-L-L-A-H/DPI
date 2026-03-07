@@ -1,10 +1,27 @@
 import fs from 'fs';
 import { domainFingerprints } from './fingerprints.js';
 
-const otherPath = '../other.json';
+const otherPath = './other.json';
+const extraPath = './extra.json'; // Extra manual classifications
+
 const otherData = JSON.parse(fs.readFileSync(otherPath, 'utf8'));
+let extraData = [];
+if (fs.existsSync(extraPath)) {
+    try {
+        extraData = JSON.parse(fs.readFileSync(extraPath, 'utf8'));
+    } catch (e) {
+        console.error("Failed to parse extra.json:", e.message);
+    }
+}
 
 const updatedData = otherData.map(item => {
+    // 1. Check extra manual classifications first
+    const extraMatch = extraData.find(e => e.domain === item.domain || item.domain.endsWith(`.${e.domain}`));
+    if (extraMatch) {
+        return { ...item, app: extraMatch.category };
+    }
+
+    // 2. Check general fingerprints
     const found = domainFingerprints.find(fp => fp.pattern.test(item.domain));
     if (found) {
         return {
