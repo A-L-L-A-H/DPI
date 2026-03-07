@@ -19,7 +19,6 @@ import {
   INDEX_PAGE_HTML,
   SIZE_CACHE_TTL_MS,
   SUMMARY_STALE_TTL_MS,
-  PENDING_TTL_MS,
   PENDING_CLEANUP_INTERVAL_MS,
   SUMMARY_CLEANUP_INTERVAL_MS,
   TIMESERIES_PRUNE_INTERVAL_MS,
@@ -35,7 +34,6 @@ import {
   checkDomain,
   getDomainSummary,
 } from "./domainThreats.js";
-import { sendTelegramAlert } from "./alert/telegram.js";
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
 // so we can safely cache results for the lifetime of the process.
@@ -888,14 +886,6 @@ server.on("message", (msg, rinfo) => {
           totalThreatsAllTime += ipThreats.length;
           summary.threatCountAllTime += ipThreats.length;
           tickThreatTimeSeries(ipThreats, sender);
-          // === ALERT: Send Telegram notification with rate limit for IP ===
-          const safeDstIP = dstIP.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
-          const safeSender = sender.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
-          const safeSrcIP = srcIP.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
-          const safeCats = ipThreats.map(cat => cat.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1')).join(", ");
-          const safeTime = nowStr.replace(/([\\`*_\[\]()~>#+\-=|{}.!])/g, '\\$1');
-          const alertMsg = `🚨 *Threat IP Detected!*\nDstIP: \`${safeDstIP}\`\nCategory: *${safeCats}*\nSender: \`${safeSender}\`\nSrcIP: \`${safeSrcIP}\`\nTime: ${safeTime}`;
-          sendTelegramAlert(alertMsg);
         }
       } catch (e) {
         // ignore threat lookup errors
@@ -1269,12 +1259,16 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
   // --- Aggregasi per Category (pre-aggregated) ---
   const topCategories = Object.entries(summary.categoryCounts)
     .sort((a, b) => b[1] - a[1])
-    .map(([category, count]) => ({
-      category,
-      count,
-      percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
-      samples: analyzeCategoryDomainSamples[category] || [],
-    }));
+    .map(([category, count]) => {
+      // collect up to 10 real domain samples for this app-category
+      const samples = analyzeCategoryDomainSamples[category] || [];
+      return {
+        category,
+        count,
+        percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
+        samples,
+      };
+    });
 
   return {
     ip,
@@ -1704,7 +1698,7 @@ fastify.get("/api/v1/stats", async (request, reply) => {
     const cBuckets = (queryTimeSeries.clientPerMinute[senderIP] || []).filter(
       (e) => e.ts > fiveMinAgoISO,
     );
-    const cRecentCount = cBuckets.reduce((sum, e) => sum + e.count, 0);
+    const cRecentCount = cBuckets.reduce((s2, e) => s2 + e.count, 0);
     const cRate =
       cBuckets.length > 0
         ? Number((cRecentCount / Math.min(cBuckets.length, 5)).toFixed(2))
@@ -1802,7 +1796,6 @@ fastify.get("/api/v1/stats", async (request, reply) => {
         ...geo,
         asnCompany: asnInfo?.company || null,
         asnType: asnInfo?.type || null,
-        threats: summary.dstIPThreats[dstIP] || [],
       };
     });
 
@@ -2712,7 +2705,7 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
             {
               senderIP,
               total: senderThreatTotal,
-              threats: s.threatCounts || {}
+              threats: s.threatCounts || {},
             },
           ]
           : [],
