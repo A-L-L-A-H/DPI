@@ -13,7 +13,7 @@ services:
   netflow-engine:
     build: ./netflow-engine
     ports:
-      - "2055:2055/udp"
+      - "5055:2055/udp"
       - "8080"
     restart: unless-stopped
     env_file:
