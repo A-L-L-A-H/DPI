@@ -19,6 +19,8 @@ func ParsePacket(packet []byte) ([]types.FlowRecord, error) {
 		return ParseNetFlowV5(packet)
 	case 9:
 		return ParseNetFlowV9(packet)
+	case 10:
+		return ParseIPFIX(packet)
 	default:
 		return nil, fmt.Errorf("unsupported NetFlow version: %d", version)
 	}
