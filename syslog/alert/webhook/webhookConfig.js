@@ -51,10 +51,9 @@
 
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
+import { WEBHOOK_FILE } from "../../config.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WEBHOOKS_FILE = path.join(__dirname, "webhooks.json");
+const WEBHOOKS_FILE = WEBHOOK_FILE;
 
 // In-memory store: id -> rule object
 const _rules = new Map();
@@ -68,6 +67,7 @@ const _rules = new Map();
 export function loadWebhookRules() {
   _rules.clear();
   try {
+    fs.mkdirSync(path.dirname(WEBHOOKS_FILE), { recursive: true });
     if (fs.existsSync(WEBHOOKS_FILE)) {
       const raw = fs.readFileSync(WEBHOOKS_FILE, "utf-8");
       const arr = JSON.parse(raw);
@@ -94,6 +94,7 @@ export function loadWebhookRules() {
  */
 async function _saveWebhookRules() {
   try {
+    fs.mkdirSync(path.dirname(WEBHOOKS_FILE), { recursive: true });
     // Strip internal runtime fields before saving
     const arr = Array.from(_rules.values()).map((r) => {
       const { _lastFiredAt, ...rest } = r;

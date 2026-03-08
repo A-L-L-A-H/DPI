@@ -6,4 +6,9 @@ services:
     ports:
       - "3000"
       - "514:514/udp"
+    volumes:
+      - syslog_data:/app/data
     command: pnpm start
+
+volumes:
+  syslog_data:

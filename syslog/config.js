@@ -30,8 +30,9 @@ export const API_HOST = "0.0.0.0";
 export const UDP_PORT = 514;
 
 // ── File Paths ────────────────────────────────────────────────────────────────
-export const SENDER_HOSTS_FILE = path.join(__dirname, "senderHosts.json");
-export const IGNORED_DOMAINS_FILE = path.join(__dirname, "ignoredDomains.json");
+export const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+export const SENDER_HOSTS_FILE = path.join(DATA_DIR, "senderHosts.json");
+export const IGNORED_DOMAINS_FILE = path.join(DATA_DIR, "ignoredDomains.json");
 
 export const MAXMIND_COUNTRY_DB = "GeoLite2-Country.mmdb";
 export const MAXMIND_CITY_DB = "GeoLite2-City.mmdb";
@@ -142,9 +143,7 @@ export const DEFAULT_IGNORED_DOMAINS = [
 
 // ── Webhook / Alert Configuration ─────────────────────────────────────────────
 export const WEBHOOK_FILE = path.join(
-  __dirname,
-  "alert",
-  "webhook",
+  DATA_DIR,
   "webhooks.json",
 );
 export const WEBHOOK_ENABLED = process.env.WEBHOOK_ENABLED !== "false"; // default: true

@@ -368,6 +368,49 @@
       color: #555;
     }
 
+    .form-group select {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border 0.15s;
+    }
+
+    .form-group select:focus {
+      border-color: var(--primary);
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+
+    .webhook-layout {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .webhook-target {
+      max-width: 360px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     .form-row {
       display: flex;
       gap: 12px;
@@ -457,6 +500,10 @@
       .form-row {
         flex-direction: column;
         gap: 0;
+      }
+
+      .webhook-layout {
+        grid-template-columns: 1fr;
       }
 
       table {
@@ -561,6 +608,94 @@
         </tbody>
       </table>
     </div>
+
+    <h3 style="margin: 22px 0 12px; font-size: 14px; color: var(--text-muted); text-transform: uppercase;">Webhook Alerts</h3>
+    <div class="summary" style="margin-bottom: 14px;">
+      <div class="card">
+        <div class="card-label">Total Webhooks</div>
+        <div class="card-value blue" id="statWebhookTotal">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Enabled</div>
+        <div class="card-value green" id="statWebhookEnabled">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Disabled</div>
+        <div class="card-value red" id="statWebhookDisabled">—</div>
+      </div>
+    </div>
+    <div class="webhook-layout">
+      <div class="card">
+        <h3 style="margin-bottom: 14px; font-size: 15px;">Add Telegram Webhook</h3>
+        <form id="webhookForm" onsubmit="createWebhook(event)">
+          <div class="form-group">
+            <label>Rule Name *</label>
+            <input type="text" id="whName" placeholder="e.g., Telegram SOC" required />
+          </div>
+          <div class="form-group">
+            <label>Bot Token *</label>
+            <input type="text" id="whBotToken" placeholder="123456:ABC..." required />
+          </div>
+          <div class="form-group">
+            <label>Chat ID *</label>
+            <input type="text" id="whChatId" placeholder="-1001234567890" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Parse Mode</label>
+              <select id="whParseMode">
+                <option value="HTML">HTML</option>
+                <option value="Markdown">Markdown</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Cooldown (ms)</label>
+              <input type="number" id="whCooldownMs" min="1000" value="60000" required />
+            </div>
+          </div>
+          <div class="checkbox-row">
+            <span>Trigger Threat</span>
+            <input type="checkbox" id="whOnThreat" checked />
+          </div>
+          <div class="checkbox-row">
+            <span>Trigger New Sender</span>
+            <input type="checkbox" id="whOnNewSender" />
+          </div>
+          <div class="checkbox-row">
+            <span>Trigger High QPM</span>
+            <input type="checkbox" id="whOnHighQpm" />
+          </div>
+          <div class="form-group">
+            <label>QPM Threshold</label>
+            <input type="number" id="whQpmThreshold" min="1" value="1000" required />
+          </div>
+          <div class="modal-actions" style="margin-top: 14px;">
+            <button type="submit" class="btn btn-primary" id="btnCreateWebhook">+ Add Webhook</button>
+          </div>
+        </form>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Target</th>
+              <th>Triggers</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="webhookTableBody">
+            <tr>
+              <td colspan="6" class="empty">
+                <div class="icon">🔔</div>Loading...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 
   <!-- Modal -->
@@ -607,24 +742,30 @@
   <script>
     const API_SENDERS = '/api/v1/senders/hosts';
     const API_STATS = '/api/v1/stats';
+    const API_WEBHOOKS = '/api/v1/webhooks';
     let senders = [];
+    let webhooks = [];
 
     // ── Load ──
     async function loadData() {
       try {
-        const [sendersRes, statsRes] = await Promise.all([
+        const [sendersRes, statsRes, webhooksRes] = await Promise.all([
           fetch(API_SENDERS),
-          fetch(API_STATS)
+          fetch(API_STATS),
+          fetch(API_WEBHOOKS)
         ]);
 
         const sendersData = await sendersRes.json();
         const statsData = await statsRes.json();
+        const webhooksData = await webhooksRes.json();
 
         senders = sendersData.senders || [];
+        webhooks = webhooksData.webhooks || [];
 
         renderServerStats(statsData);
         renderTable();
         renderSummary();
+        renderWebhookTable();
       } catch (e) {
         showToast('Failed to load data', 'error');
       }
@@ -690,6 +831,138 @@
           </td>
         </tr>`;
       }).join('');
+    }
+
+    function renderWebhookTable() {
+      const tbody = document.getElementById('webhookTableBody');
+      const total = webhooks.length;
+      const enabled = webhooks.filter(w => w.enabled !== false).length;
+      document.getElementById('statWebhookTotal').textContent = total;
+      document.getElementById('statWebhookEnabled').textContent = enabled;
+      document.getElementById('statWebhookDisabled').textContent = total - enabled;
+
+      if (!total) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty"><div class="icon">🔔</div>No webhook rules</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = webhooks.map(w => {
+        const triggers = [];
+        if (w.triggers?.onThreat) triggers.push('threat');
+        if (w.triggers?.onNewSender) triggers.push('new_sender');
+        if (w.triggers?.onHighQpm) triggers.push(`high_qpm>${w.triggers?.qpmThreshold || 1000}`);
+        const target = w.type === 'telegram'
+          ? `chat:${esc(w.telegram?.chatId || '-')}`
+          : esc(w.url?.endpoint || '-');
+        const isEnabled = w.enabled !== false;
+
+        return `<tr>
+          <td>${esc(w.name || 'Unnamed')}</td>
+          <td>${esc(w.type || '-')}</td>
+          <td class="webhook-target">${target}</td>
+          <td>${triggers.length ? esc(triggers.join(', ')) : '<span class="muted">—</span>'}</td>
+          <td>${isEnabled ? '<span style="color: var(--success);">Enabled</span>' : '<span style="color: var(--danger);">Disabled</span>'}</td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-ghost btn-sm" onclick="testWebhook('${esc(w.id)}')">Test</button>
+              <button class="btn btn-ghost btn-sm" onclick="toggleWebhook('${esc(w.id)}', ${!isEnabled})">${isEnabled ? 'Disable' : 'Enable'}</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteWebhook('${esc(w.id)}')">✕</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function createWebhook(e) {
+      e.preventDefault();
+      const body = {
+        name: document.getElementById('whName').value.trim(),
+        type: 'telegram',
+        enabled: true,
+        telegram: {
+          botToken: document.getElementById('whBotToken').value.trim(),
+          chatId: document.getElementById('whChatId').value.trim(),
+          parseMode: document.getElementById('whParseMode').value
+        },
+        triggers: {
+          onThreat: document.getElementById('whOnThreat').checked,
+          onNewSender: document.getElementById('whOnNewSender').checked,
+          onHighQpm: document.getElementById('whOnHighQpm').checked,
+          qpmThreshold: Number(document.getElementById('whQpmThreshold').value) || 1000
+        },
+        cooldownMs: Number(document.getElementById('whCooldownMs').value) || 60000
+      };
+
+      try {
+        const btn = document.getElementById('btnCreateWebhook');
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        const res = await fetch(API_WEBHOOKS, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed to create webhook');
+
+        showToast(`Webhook "${body.name}" added`, 'success');
+        document.getElementById('webhookForm').reset();
+        document.getElementById('whParseMode').value = 'HTML';
+        document.getElementById('whCooldownMs').value = '60000';
+        document.getElementById('whQpmThreshold').value = '1000';
+        document.getElementById('whOnThreat').checked = true;
+        await loadData();
+      } catch (e2) {
+        showToast(`Error: ${e2.message}`, 'error');
+      } finally {
+        const btn = document.getElementById('btnCreateWebhook');
+        btn.disabled = false;
+        btn.textContent = '+ Add Webhook';
+      }
+    }
+
+    async function toggleWebhook(id, enabled) {
+      try {
+        const res = await fetch(`${API_WEBHOOKS}/${id}/toggle`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed to toggle');
+        showToast(`Webhook ${enabled ? 'enabled' : 'disabled'}`, 'success');
+        await loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    async function testWebhook(id) {
+      try {
+        const res = await fetch(`${API_WEBHOOKS}/${id}/test`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event: 'threat' })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || data.message || 'Failed to test');
+        showToast('Test alert sent', 'success');
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    async function deleteWebhook(id) {
+      if (!confirm(`Delete webhook rule ${id}?`)) return;
+      try {
+        const res = await fetch(`${API_WEBHOOKS}/${id}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed to delete');
+        showToast('Webhook deleted', 'success');
+        await loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
     }
 
     // ── Toggle Permit ──

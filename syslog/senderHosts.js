@@ -20,6 +20,7 @@
  */
 
 import fs from "fs";
+import path from "path";
 import {
   SENDER_HOSTS_FILE,
   IGNORED_DOMAINS_FILE,
@@ -49,6 +50,7 @@ export function loadSenderHosts() {
   }
 
   try {
+    fs.mkdirSync(path.dirname(SENDER_HOSTS_FILE), { recursive: true });
     if (fs.existsSync(SENDER_HOSTS_FILE)) {
       const data = fs.readFileSync(SENDER_HOSTS_FILE, "utf-8");
       const parsed = JSON.parse(data);
@@ -70,6 +72,7 @@ export function loadSenderHosts() {
  */
 export async function saveSenderHosts() {
   try {
+    fs.mkdirSync(path.dirname(SENDER_HOSTS_FILE), { recursive: true });
     await fs.promises.writeFile(
       SENDER_HOSTS_FILE,
       JSON.stringify(senderHosts, null, 2),
@@ -96,6 +99,7 @@ export const ignoredDomainsStore = {
  */
 export function loadIgnoredDomains() {
   try {
+    fs.mkdirSync(path.dirname(IGNORED_DOMAINS_FILE), { recursive: true });
     if (fs.existsSync(IGNORED_DOMAINS_FILE)) {
       const data = fs.readFileSync(IGNORED_DOMAINS_FILE, "utf-8");
       ignoredDomainsStore.list = JSON.parse(data);
@@ -122,6 +126,7 @@ export function loadIgnoredDomains() {
  */
 export async function saveIgnoredDomains() {
   try {
+    fs.mkdirSync(path.dirname(IGNORED_DOMAINS_FILE), { recursive: true });
     await fs.promises.writeFile(
       IGNORED_DOMAINS_FILE,
       JSON.stringify(ignoredDomainsStore.list, null, 2),
