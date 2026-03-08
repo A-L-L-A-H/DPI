@@ -16,8 +16,7 @@ services:
       - "5055:2055/udp"
       - "8080"
     restart: unless-stopped
-    env_file:
-      - ./netflow-engine/.env
+
 
 volumes:
   syslog_data:
