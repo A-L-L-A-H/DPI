@@ -45,6 +45,8 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 	flowVersion := "unknown"
 	severity := "unknown"
 	confidence := "unknown"
+	exporterVendor := "unknown"
+	exporterDomainID := "unknown"
 	if event.Details != nil {
 		if v, ok := event.Details["flow_version"]; ok {
 			flowVersion = fmt.Sprintf("%v", v)
@@ -55,6 +57,12 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		if v, ok := event.Details["confidence"]; ok {
 			confidence = fmt.Sprintf("%v", v)
 		}
+		if v, ok := event.Details["exporter_vendor"]; ok {
+			exporterVendor = fmt.Sprintf("%v", v)
+		}
+		if v, ok := event.Details["exporter_domain_id"]; ok {
+			exporterDomainID = fmt.Sprintf("%v", v)
+		}
 	}
 	
 	// Format the message
@@ -62,6 +70,8 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		"⚠️ *DDoS DETECTED!* ⚠️\n\n"+
 			"🛑 *Target IP:* `%s`\n"+
 			"🔢 *Flow Version:* v%s\n"+
+			"🏷 *Exporter Vendor:* %s\n"+
+			"🆔 *Exporter Domain:* %s\n"+
 			"🔥 *Attack Type:* %s\n"+
 			"📊 *Severity:* %s\n"+
 			"🎯 *Confidence:* %s%%\n"+
@@ -72,6 +82,8 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 			"🛡 *Action:* Mitigation Triggered ✅",
 		ipStr,
 		flowVersion,
+		exporterVendor,
+		exporterDomainID,
 		event.AttackType,
 		severity,
 		confidence,

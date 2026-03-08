@@ -6,6 +6,7 @@ import (
 	"netflow-engine/detector"
 	"netflow-engine/internal/utils"
 	"netflow-engine/mitigation"
+	"netflow-engine/parser"
 	"os"
 	"strconv"
 
@@ -44,6 +45,7 @@ func (s *Server) setupRoutes() {
 
 	s.router.GET("/attacks", s.getAttacks)
 	s.router.GET("/flows", s.getRecentFlows) // New endpoint for recent flows
+	s.router.GET("/diagnostics/ipfix", s.getIPFIXDiagnostics)
 	s.router.POST("/block", s.blockIP)
 	
 	// Mitigation endpoints
@@ -106,6 +108,10 @@ func (s *Server) getRecentFlows(c *gin.Context) {
 	// For now, return empty or stub.
 	// In a real system, we'd need a ring buffer of recent flows in Analyzer.
 	c.JSON(http.StatusOK, gin.H{"flows": []string{}, "message": "Recent flows tracking not enabled"})
+}
+
+func (s *Server) getIPFIXDiagnostics(c *gin.Context) {
+	c.JSON(http.StatusOK, parser.GetIPFIXDiagnostics())
 }
 
 func (s *Server) blockIP(c *gin.Context) {

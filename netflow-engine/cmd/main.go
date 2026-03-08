@@ -54,6 +54,7 @@ func loadEnv(filename string) {
 func main() {
 	// Load environment variables
 	loadEnv(".env")
+	parser.ConfigureIPFIXVendorHints(os.Getenv("IPFIX_VENDOR_HINT"), os.Getenv("IPFIX_DOMAIN_VENDOR_MAP"))
 
 	// Configuration
 	udpAddr := ":2055"
@@ -200,8 +201,6 @@ func main() {
 			for _, flow := range flowBatch {
 				statsAnalyzer.ProcessFlow(flow)
 			}
-			// Return batch to pool
-			parser.ReturnFlowsToPool(flowBatch)
 		}
 	}, &analyzerWg)
 

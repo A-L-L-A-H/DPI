@@ -6,22 +6,15 @@ import (
 	"netflow-engine/internal/types"
 )
 
-// ParsePacket dispatches the packet to the correct parser based on version
+// ParsePacket only accepts IPFIX (version 10)
 func ParsePacket(packet []byte) ([]types.FlowRecord, error) {
 	if len(packet) < 2 {
 		return nil, fmt.Errorf("packet too short")
 	}
 
 	version := binary.BigEndian.Uint16(packet[0:2])
-
-	switch version {
-	case 5:
-		return ParseNetFlowV5(packet)
-	case 9:
-		return ParseNetFlowV9(packet)
-	case 10:
-		return ParseIPFIX(packet)
-	default:
-		return nil, fmt.Errorf("unsupported NetFlow version: %d", version)
+	if version != 10 {
+		return nil, fmt.Errorf("unsupported flow version: %d (IPFIX v10 only)", version)
 	}
+	return ParseIPFIX(packet)
 }

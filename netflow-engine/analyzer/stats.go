@@ -57,6 +57,8 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 	stats.BPS += uint64(flow.Bytes)
 	stats.Flows++
 	stats.FlowVersion = flow.FlowVersion
+	stats.ExporterDomainID = flow.ExporterDomainID
+	stats.ExporterVendor = flow.ExporterVendor
 
 	switch flow.Protocol {
 	case 1: // ICMP

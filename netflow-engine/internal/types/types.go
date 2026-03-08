@@ -7,6 +7,8 @@ type FlowRecord struct {
 	SrcPort    uint16
 	DstPort    uint16
 	FlowVersion uint16
+	ExporterDomainID uint32
+	ExporterVendor   string
 	Protocol   uint8
 	Packets    uint32
 	Bytes      uint32
@@ -21,6 +23,8 @@ type TrafficStats struct {
 	BPS      uint64 // Total Bytes (Accumulated)
 	Flows    uint64
 	FlowVersion uint16
+	ExporterDomainID uint32
+	ExporterVendor   string
 	LastSeen int64 // Unix timestamp of last update
 	
 	// Extended metrics for DDoS detection

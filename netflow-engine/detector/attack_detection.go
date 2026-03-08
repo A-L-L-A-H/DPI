@@ -204,6 +204,8 @@ func (d *DetectionEngine) detect() {
 					"ntp_pps":        ntpPPS,
 					"icmp_pps":       icmpPPS,
 					"flow_version":   stat.FlowVersion,
+					"exporter_vendor": stat.ExporterVendor,
+					"exporter_domain_id": stat.ExporterDomainID,
 					"severity":       severity,
 					"confidence":     confidence,
 					"baseline_pps":   uint64(basePPS),
