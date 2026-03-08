@@ -10,5 +10,12 @@ services:
       - syslog_data:/app/data
     command: pnpm start
 
+  netflow-engine:
+    build: ./netflow-engine
+    ports:
+      - "2055:2055/udp"
+      - "8080"
+    restart: unless-stopped
+
 volumes:
   syslog_data:
