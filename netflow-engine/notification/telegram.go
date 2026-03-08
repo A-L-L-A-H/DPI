@@ -17,17 +17,21 @@ type Notifier interface {
 
 // TelegramNotifier sends alerts to Telegram
 type TelegramNotifier struct {
-	BotToken string
-	ChatID   string
-	client   *http.Client
+	BotToken     string
+	ChatID       string
+	AppName      string
+	SourceServer string
+	client       *http.Client
 }
 
 // NewTelegramNotifier creates a new Telegram notifier
-func NewTelegramNotifier(token, chatID string) *TelegramNotifier {
+func NewTelegramNotifier(token, chatID, appName, sourceServer string) *TelegramNotifier {
 	return &TelegramNotifier{
-		BotToken: token,
-		ChatID:   chatID,
-		client:   &http.Client{Timeout: 10 * time.Second},
+		BotToken:     token,
+		ChatID:       chatID,
+		AppName:      appName,
+		SourceServer: sourceServer,
+		client:       &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
@@ -45,13 +49,17 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 			"🛑 *Target IP:* `%s`\n"+
 			"🔥 *Attack Type:* %s\n"+
 			"🚀 *Speed:* %d PPS / %d Mbps\n"+
-			"⏱ *Time:* %s\n\n"+
+			"⏱ *Time:* %s\n"+
+			"🖥 *Source Server:* `%s`\n"+
+			"📦 *App:* `%s`\n\n"+
 			"🛡 *Action:* Mitigation Triggered ✅",
 		ipStr,
 		event.AttackType,
 		event.PPS,
 		event.BPS/1024/1024*8, // Convert Bytes/s to Mbps roughly
 		time.Unix(event.Timestamp, 0).Format("15:04:05"),
+		t.SourceServer,
+		t.AppName,
 	)
 
 	// Send to Telegram API

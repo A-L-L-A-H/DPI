@@ -102,6 +102,10 @@ func (d *DetectionEngine) detect() {
 
 	d.analyzer.WalkStats(func(stat *types.TrafficStats) {
 		// This callback runs under a Read Lock. Keep it fast.
+		firstOctet := byte(stat.SrcIP >> 24)
+		if stat.SrcIP == 0 || firstOctet == 0 || firstOctet == 127 || firstOctet >= 224 {
+			return
+		}
 		
 		d.mu.RLock() // Need lock for lastStats map access
 		last, ok := d.lastStats[stat.SrcIP]

@@ -34,6 +34,11 @@ func ParseNetFlowV5(packet []byte) ([]types.FlowRecord, error) {
 	// Bounds check elimination hint
 	_ = packet[NetFlowV5HeaderSize-1]
 
+	version := binary.BigEndian.Uint16(packet[0:2])
+	if version != 5 {
+		return nil, fmt.Errorf("unsupported NetFlow version: %d", version)
+	}
+
 	count := binary.BigEndian.Uint16(packet[2:4])
 	
 	// Safety check: count shouldn't exceed max possible records in a UDP packet

@@ -106,10 +106,26 @@ func main() {
 	// Initialize Notification
 	telegramToken := os.Getenv("TELEGRAM_BOT_TOKEN")
 	telegramChatID := os.Getenv("TELEGRAM_CHAT_ID")
+	appName := os.Getenv("APP_NAME")
+	if appName == "" {
+		appName = os.Getenv("app_name")
+	}
+	if appName == "" {
+		appName = "netflow-engine"
+	}
+	sourceServer := os.Getenv("SOURCE_SERVER")
+	if sourceServer == "" {
+		host, hostErr := os.Hostname()
+		if hostErr == nil && host != "" {
+			sourceServer = host
+		} else {
+			sourceServer = "unknown"
+		}
+	}
 	var notifier notification.Notifier
 
 	if telegramToken != "" && telegramChatID != "" {
-		notifier = notification.NewTelegramNotifier(telegramToken, telegramChatID)
+		notifier = notification.NewTelegramNotifier(telegramToken, telegramChatID, appName, sourceServer)
 		log.Printf("Telegram notification enabled for chat ID: %s", telegramChatID)
 	} else {
 		log.Println("Telegram notification disabled (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
@@ -160,11 +176,14 @@ func main() {
 	// These workers read raw packets and parse them into flow records
 	internal.StartWorkerPool(numWorkers, func() {
 		for packet := range packetQueue {
-			flows, err := parser.ParseNetFlowV5(packet)
+			flows, err := parser.ParsePacket(packet)
 			if err != nil {
 				// Log error but continue processing other packets
 				// In high volume, maybe rate limit logging
 				// log.Printf("Error parsing packet: %v", err)
+				continue
+			}
+			if len(flows) == 0 {
 				continue
 			}
 			

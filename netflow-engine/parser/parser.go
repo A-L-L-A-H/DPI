@@ -18,11 +18,7 @@ func ParsePacket(packet []byte) ([]types.FlowRecord, error) {
 	case 5:
 		return ParseNetFlowV5(packet)
 	case 9:
-		// NetFlow v9 implementation is pending
-		if err := ParseNetFlowV9(packet); err != nil {
-			return nil, err
-		}
-		return nil, nil // Should return flows once implemented
+		return ParseNetFlowV9(packet)
 	default:
 		return nil, fmt.Errorf("unsupported NetFlow version: %d", version)
 	}
