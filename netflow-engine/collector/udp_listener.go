@@ -5,6 +5,17 @@ import (
 	"log"
 	"net"
 	"sync"
+	"sync/atomic"
+	"time"
+)
+
+var (
+	startedAtUnix    int64
+	packetsReceived  uint64
+	bytesReceived    uint64
+	packetsEnqueued  uint64
+	packetsDropped   uint64
+	readErrors       uint64
 )
 
 // UDPCollector handles receiving NetFlow packets
@@ -43,6 +54,9 @@ func (c *UDPCollector) Start() error {
 	}
 
 	log.Printf("UDP Collector started on %s", c.Address)
+	if atomic.LoadInt64(&startedAtUnix) == 0 {
+		atomic.CompareAndSwapInt64(&startedAtUnix, 0, time.Now().Unix())
+	}
 
 	c.wg.Add(1)
 	go c.listenLoop()
@@ -64,6 +78,7 @@ func (c *UDPCollector) listenLoop() {
 			// ReadFromUDP blocks until a packet arrives or connection is closed
 			n, _, err := c.conn.ReadFromUDP(buf)
 			if err != nil {
+				atomic.AddUint64(&readErrors, 1)
 				// Check if the error is due to closed connection
 				select {
 				case <-c.quit:
@@ -75,6 +90,8 @@ func (c *UDPCollector) listenLoop() {
 			}
 
 			if n > 0 {
+				atomic.AddUint64(&packetsReceived, 1)
+				atomic.AddUint64(&bytesReceived, uint64(n))
 				// Copy the packet data to avoid race conditions when reusing buf
 				packetData := make([]byte, n)
 				copy(packetData, buf[:n])
@@ -82,8 +99,10 @@ func (c *UDPCollector) listenLoop() {
 				// Non-blocking push to queue if possible, or drop if full
 				select {
 				case c.PacketQueue <- packetData:
+					atomic.AddUint64(&packetsEnqueued, 1)
 					// Packet queued
 				default:
+					atomic.AddUint64(&packetsDropped, 1)
 					// Use a metric here in production instead of logging every drop
 					// log.Println("Warning: Packet queue full, dropping packet")
 				}
@@ -100,4 +119,21 @@ func (c *UDPCollector) Stop() {
 	}
 	c.wg.Wait()
 	log.Println("UDP Collector stopped")
+}
+
+func GetDiagnostics() map[string]interface{} {
+	started := atomic.LoadInt64(&startedAtUnix)
+	uptime := int64(0)
+	if started > 0 {
+		uptime = time.Now().Unix() - started
+	}
+	return map[string]interface{}{
+		"started_at_unix":   started,
+		"uptime_seconds":    uptime,
+		"packets_received":  atomic.LoadUint64(&packetsReceived),
+		"bytes_received":    atomic.LoadUint64(&bytesReceived),
+		"packets_enqueued":  atomic.LoadUint64(&packetsEnqueued),
+		"packets_dropped":   atomic.LoadUint64(&packetsDropped),
+		"read_errors":       atomic.LoadUint64(&readErrors),
+	}
 }

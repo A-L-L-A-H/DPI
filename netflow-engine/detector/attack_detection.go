@@ -75,6 +75,10 @@ type DetectionEngine struct {
 	mitigationManager *mitigation.Manager
 	notifier          notification.Notifier
 	isDetecting       atomic.Bool // Flag to prevent concurrent detection runs
+	detectCycles      uint64
+	skippedCycles     uint64
+	lastDetectUnix    int64
+	lastDetectDurNs   int64
 }
 
 // NewDetectionEngine creates a new detection engine
@@ -118,15 +122,27 @@ func (d *DetectionEngine) Stop() {
 
 // detect runs the detection logic using Zero-Allocation Iterator
 func (d *DetectionEngine) detect() {
+	start := time.Now()
 	if !d.isDetecting.CompareAndSwap(false, true) {
+		atomic.AddUint64(&d.skippedCycles, 1)
 		log.Println("[DETECTOR] Warning: Previous detection cycle still running, skipping this tick.")
 		return
 	}
 	defer d.isDetecting.Store(false)
+	atomic.AddUint64(&d.detectCycles, 1)
+	atomic.StoreInt64(&d.lastDetectUnix, start.Unix())
+	defer atomic.StoreInt64(&d.lastDetectDurNs, time.Since(start).Nanoseconds())
 	now := time.Now().Unix()
 	newLastStats := make(map[uint32]types.TrafficStats)
+	newBaselinePPS := make(map[uint32]float64)
+	newBaselineBPS := make(map[uint32]float64)
 	detectedAttacks := make([]types.AttackEvent, 0)
 	detectedIPs := make(map[uint32]struct{})
+	d.mu.RLock()
+	lastStatsSnapshot := d.lastStats
+	baselinePPSSnapshot := d.baselinePPS
+	baselineBPSSnapshot := d.baselineBPS
+	d.mu.RUnlock()
 
 	d.analyzer.WalkStats(func(stat *types.TrafficStats) {
 		firstOctet := byte(stat.SrcIP >> 24)
@@ -134,11 +150,9 @@ func (d *DetectionEngine) detect() {
 			return
 		}
 
-		d.mu.RLock()
-		last, ok := d.lastStats[stat.SrcIP]
-		basePPS := d.baselinePPS[stat.SrcIP]
-		baseBPS := d.baselineBPS[stat.SrcIP]
-		d.mu.RUnlock()
+		last, ok := lastStatsSnapshot[stat.SrcIP]
+		basePPS := baselinePPSSnapshot[stat.SrcIP]
+		baseBPS := baselineBPSSnapshot[stat.SrcIP]
 
 		var pps, bps, udpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
 		if ok {
@@ -219,10 +233,8 @@ func (d *DetectionEngine) detect() {
 		alpha := d.tuning.BaselineAlpha
 		newBasePPS := (1-alpha)*basePPS + alpha*float64(pps)
 		newBaseBPS := (1-alpha)*baseBPS + alpha*float64(bps)
-		d.mu.Lock()
-		d.baselinePPS[stat.SrcIP] = newBasePPS
-		d.baselineBPS[stat.SrcIP] = newBaseBPS
-		d.mu.Unlock()
+		newBaselinePPS[stat.SrcIP] = newBasePPS
+		newBaselineBPS[stat.SrcIP] = newBaseBPS
 		newLastStats[stat.SrcIP] = *stat
 	})
 
@@ -273,6 +285,8 @@ func (d *DetectionEngine) detect() {
 			d.attacks = d.attacks[len(d.attacks)-1000:]
 		}
 	}
+	d.baselinePPS = newBaselinePPS
+	d.baselineBPS = newBaselineBPS
 	d.lastStats = newLastStats
 	d.mu.Unlock()
 
@@ -330,4 +344,19 @@ func (d *DetectionEngine) GetAttacks() []types.AttackEvent {
 	result := make([]types.AttackEvent, len(d.attacks))
 	copy(result, d.attacks)
 	return result
+}
+
+func (d *DetectionEngine) GetDiagnostics() map[string]interface{} {
+	d.mu.RLock()
+	attackStates := len(d.attackStates)
+	bufferedAttacks := len(d.attacks)
+	d.mu.RUnlock()
+	return map[string]interface{}{
+		"detect_cycles":            atomic.LoadUint64(&d.detectCycles),
+		"skipped_cycles":           atomic.LoadUint64(&d.skippedCycles),
+		"last_detect_unix":         atomic.LoadInt64(&d.lastDetectUnix),
+		"last_detect_duration_ms":  atomic.LoadInt64(&d.lastDetectDurNs) / int64(time.Millisecond),
+		"active_attack_states":     attackStates,
+		"buffered_attacks_in_mem":  bufferedAttacks,
+	}
 }

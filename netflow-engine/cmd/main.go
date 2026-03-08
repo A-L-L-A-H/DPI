@@ -187,10 +187,12 @@ func main() {
 			if len(flows) == 0 {
 				continue
 			}
-			
-			// Push batch to flowQueue
-			// This is efficient: passing a slice pointer
-			flowQueue <- flows
+			select {
+			case flowQueue <- flows:
+				parser.RecordFlowBatchEnqueued(len(flows))
+			default:
+				parser.RecordFlowBatchDropped(len(flows))
+			}
 		}
 	}, &parserWg)
 

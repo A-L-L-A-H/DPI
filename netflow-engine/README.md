@@ -33,9 +33,21 @@ A high-performance NetFlow collector and traffic analysis engine written in Go.
 
 3. **API Endpoints**:
    - `GET /stats`: Global traffic statistics.
+   - `GET /stats/:ipsender`: Statistik untuk sender IP tertentu (IPv4/IPv6 tervalidasi).
+   - `GET /analyze/:ipclient`: Analisis pola aktivitas untuk client IP tertentu (IPv4/IPv6 tervalidasi).
    - `GET /top?limit=10`: Top traffic sources.
    - `GET /attacks`: Detected attack events.
+   - `GET /diagnostics/pipeline`: Diagnostik collector, parser, analyzer, dan detector.
    - `POST /block`: Block an IP (JSON: `{"ip": "1.2.3.4"}`).
+
+4. **Response Pattern untuk Endpoint IP Intelligence**:
+   - Success: `{"success": true, "data": {...}}`
+   - Error: `{"success": false, "error": {"code": "...", "message": "..."}}`
+   - Status error yang digunakan: `400` (invalid IP), `404` (data tidak ditemukan), `429` (rate limit).
+
+5. **Rate Limit Endpoint IP Intelligence**:
+   - Endpoint `/stats/:ipsender` dan `/analyze/:ipclient` dibatasi per client IP per endpoint.
+   - Default: 60 request per menit.
 
 ## Configuration
 

@@ -3,12 +3,15 @@ package api
 import (
 	"net/http"
 	"netflow-engine/analyzer"
+	"netflow-engine/collector"
 	"netflow-engine/detector"
+	"netflow-engine/internal/types"
 	"netflow-engine/internal/utils"
 	"netflow-engine/mitigation"
 	"netflow-engine/parser"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -19,16 +22,23 @@ type Server struct {
 	detector          *detector.DetectionEngine
 	mitigationManager *mitigation.Manager
 	router            *gin.Engine
+	rateLimiter       *endpointRateLimiter
 }
 
 // NewServer creates a new API server
 func NewServer(a *analyzer.Analyzer, d *detector.DetectionEngine, m *mitigation.Manager) *Server {
+	return newServerWithRateLimit(a, d, m, 60, time.Minute)
+}
+
+func newServerWithRateLimit(a *analyzer.Analyzer, d *detector.DetectionEngine, m *mitigation.Manager, limit int, window time.Duration) *Server {
 	r := gin.Default()
+	limiter := newEndpointRateLimiter(limit, window)
 	s := &Server{
 		analyzer:          a,
 		detector:          d,
 		mitigationManager: m,
 		router:            r,
+		rateLimiter:       limiter,
 	}
 	s.setupRoutes()
 	return s
@@ -36,23 +46,26 @@ func NewServer(a *analyzer.Analyzer, d *detector.DetectionEngine, m *mitigation.
 
 func (s *Server) setupRoutes() {
 	s.router.GET("/stats", s.getStats)
+	s.router.GET("/stats/:ipsender", s.rateLimiter.middleware(), s.getStatsBySender)
 	s.router.GET("/top", s.getTopSources)
-	
+
 	// New Top Talker endpoints
 	s.router.GET("/top/sources", s.getTopSources)           // Alias for /top
 	s.router.GET("/top/destinations", s.getTopDestinations) // Top Destinations
 	s.router.GET("/top/ports", s.getTopPorts)               // Top Ports
 
 	s.router.GET("/attacks", s.getAttacks)
-	s.router.GET("/flows", s.getRecentFlows) // New endpoint for recent flows
+	s.router.GET("/analyze/:ipclient", s.rateLimiter.middleware(), s.analyzeClient)
+	s.router.GET("/flows", s.getRecentFlows)
 	s.router.GET("/diagnostics/ipfix", s.getIPFIXDiagnostics)
+	s.router.GET("/diagnostics/pipeline", s.getPipelineDiagnostics)
 	s.router.POST("/block", s.blockIP)
-	
+
 	// Mitigation endpoints
 	mitigationGroup := s.router.Group("/mitigation")
 	{
 		mitigationGroup.POST("/mikrotik", s.configureMikroTik)
-		mitigationGroup.GET("/script", s.getGenericBlockScript) 
+		mitigationGroup.GET("/script", s.getGenericBlockScript)
 		mitigationGroup.GET("/script/:ip", s.getBlockScript)
 		mitigationGroup.GET("/script/batch", s.getBatchBlockScript)
 	}
@@ -64,8 +77,111 @@ func (s *Server) Run(addr string) error {
 }
 
 func (s *Server) getStats(c *gin.Context) {
-	stats := s.analyzer.GetStats()
-	c.JSON(http.StatusOK, stats)
+	limit := parseLimit(c, 100, 1, 5000)
+	stats := s.analyzer.GetStatsLimited(limit)
+	c.JSON(http.StatusOK, gin.H{
+		"stats":                stats,
+		"returned":             len(stats),
+		"total_active_sources": s.analyzer.CountSourceStats(),
+	})
+}
+
+func (s *Server) getStatsBySender(c *gin.Context) {
+	rawIP := c.Param("ipsender")
+	parsed, ok := parseIPParam(rawIP)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "invalid_ip",
+				"message": "Invalid IP address format",
+			},
+		})
+		return
+	}
+	ipv4, isIPv4 := ipv4ToUint32(parsed)
+	if !isIPv4 {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "data_not_found",
+				"message": "No data found for the provided IP",
+			},
+		})
+		return
+	}
+
+	stat, found := s.analyzer.GetSourceStat(ipv4)
+	if !found {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "data_not_found",
+				"message": "No data found for the provided IP",
+			},
+		})
+		return
+	}
+	attackCount := countAttacksByIP(s.detector.GetAttacks(), ipv4)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    buildStatsPayload(parsed, stat, attackCount),
+	})
+}
+
+func (s *Server) analyzeClient(c *gin.Context) {
+	rawIP := c.Param("ipclient")
+	parsed, ok := parseIPParam(rawIP)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "invalid_ip",
+				"message": "Invalid IP address format",
+			},
+		})
+		return
+	}
+	ipv4, isIPv4 := ipv4ToUint32(parsed)
+	if !isIPv4 {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "data_not_found",
+				"message": "No data found for the provided IP",
+			},
+		})
+		return
+	}
+	stat, found := s.analyzer.GetSourceStat(ipv4)
+	if !found {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "data_not_found",
+				"message": "No data found for the provided IP",
+			},
+		})
+		return
+	}
+
+	attacks := s.detector.GetAttacks()
+	attackCount := countAttacksByIP(attacks, ipv4)
+	riskLevel := "low"
+	if attackCount > 0 || stat.SYNPackets > 10000 || stat.DNSPackets > 10000 {
+		riskLevel = "medium"
+	}
+	if attackCount > 5 || stat.SYNPackets > 100000 || stat.DNSPackets > 100000 {
+		riskLevel = "high"
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"client":   buildStatsPayload(parsed, stat, attackCount),
+			"analysis": gin.H{"risk_level": riskLevel, "attack_count": attackCount},
+		},
+	})
 }
 
 func (s *Server) getTopSources(c *gin.Context) {
@@ -104,14 +220,26 @@ func (s *Server) getAttacks(c *gin.Context) {
 }
 
 func (s *Server) getRecentFlows(c *gin.Context) {
-	// Not implemented in analyzer yet, but requested in prompt.
-	// For now, return empty or stub.
-	// In a real system, we'd need a ring buffer of recent flows in Analyzer.
-	c.JSON(http.StatusOK, gin.H{"flows": []string{}, "message": "Recent flows tracking not enabled"})
+	limit := parseLimit(c, 100, 1, 5000)
+	flows := s.analyzer.GetRecentFlows(limit)
+	c.JSON(http.StatusOK, gin.H{
+		"flows":    flows,
+		"returned": len(flows),
+	})
 }
 
 func (s *Server) getIPFIXDiagnostics(c *gin.Context) {
 	c.JSON(http.StatusOK, parser.GetIPFIXDiagnostics())
+}
+
+func (s *Server) getPipelineDiagnostics(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"collector": collector.GetDiagnostics(),
+		"parser":    parser.GetParserDiagnostics(),
+		"ipfix":     parser.GetIPFIXDiagnostics(),
+		"analyzer":  s.analyzer.GetDiagnostics(),
+		"detector":  s.detector.GetDiagnostics(),
+	})
 }
 
 func (s *Server) blockIP(c *gin.Context) {
@@ -122,7 +250,7 @@ func (s *Server) blockIP(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	
+
 	ip := utils.ParseIP(req.IP)
 	if ip == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid IP"})
@@ -130,7 +258,7 @@ func (s *Server) blockIP(c *gin.Context) {
 	}
 
 	s.mitigationManager.BlockIP(ip)
-	
+
 	c.JSON(http.StatusOK, gin.H{"status": "blocked", "ip": req.IP})
 }
 
@@ -140,19 +268,19 @@ func (s *Server) configureMikroTik(c *gin.Context) {
 		Username string `json:"username" binding:"required"`
 		Password string `json:"password" binding:"required"`
 	}
-	
+
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	
+
 	os.Setenv("MIKROTIK_ADDR", req.Address)
 	os.Setenv("MIKROTIK_USER", req.Username)
 	os.Setenv("MIKROTIK_PASS", req.Password)
-	
+
 	mitigator := mitigation.NewMikroTikMitigator(req.Address, req.Username, req.Password)
 	s.mitigationManager.AddMitigator(mitigator)
-	
+
 	c.JSON(http.StatusOK, gin.H{"status": "configured", "mitigator": "MikroTik-API", "address": req.Address})
 }
 
@@ -166,7 +294,7 @@ func (s *Server) getBlockScript(c *gin.Context) {
 
 	mitigator := mitigation.NewMikroTikMitigator("", "", "")
 	script := mitigator.GenerateBlockScript(ip)
-	
+
 	c.JSON(http.StatusOK, gin.H{
 		"ip":     ipStr,
 		"script": script,
@@ -177,7 +305,7 @@ func (s *Server) getBlockScript(c *gin.Context) {
 func (s *Server) getGenericBlockScript(c *gin.Context) {
 	mitigator := mitigation.NewMikroTikMitigator("", "", "")
 	script := mitigator.GenerateBlockScript(0) // 0 signals generic template
-	
+
 	c.JSON(http.StatusOK, gin.H{
 		"script": script,
 		"type":   "routeros",
@@ -188,24 +316,49 @@ func (s *Server) getGenericBlockScript(c *gin.Context) {
 func (s *Server) getBatchBlockScript(c *gin.Context) {
 	// Get currently detected attacks from Detector
 	attacks := s.detector.GetAttacks()
-	
+
 	// Deduplicate IPs
 	uniqueIPs := make(map[uint32]struct{})
 	var ipList []uint32
-	
+
 	for _, attack := range attacks {
 		if _, exists := uniqueIPs[attack.IP]; !exists {
 			uniqueIPs[attack.IP] = struct{}{}
 			ipList = append(ipList, attack.IP)
 		}
 	}
-	
+
 	mitigator := mitigation.NewMikroTikMitigator("", "", "")
 	script := mitigator.GenerateBatchBlockScript(ipList)
-	
+
 	c.JSON(http.StatusOK, gin.H{
 		"script": script,
 		"count":  len(ipList),
 		"type":   "routeros",
 	})
+}
+
+func parseLimit(c *gin.Context, defaultValue, minValue, maxValue int) int {
+	limitStr := c.DefaultQuery("limit", strconv.Itoa(defaultValue))
+	limit, err := strconv.Atoi(limitStr)
+	if err != nil {
+		return defaultValue
+	}
+	if limit < minValue {
+		return minValue
+	}
+	if limit > maxValue {
+		return maxValue
+	}
+	return limit
+}
+
+func countAttacksByIP(attacks []types.AttackEvent, ip uint32) int {
+	count := 0
+	for _, attack := range attacks {
+		if attack.IP == ip {
+			count++
+		}
+	}
+	return count
 }
