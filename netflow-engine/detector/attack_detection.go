@@ -8,6 +8,7 @@ import (
 	"netflow-engine/notification"
 	"netflow-engine/storage"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,6 +43,7 @@ type DetectionEngine struct {
 	redisStore        *storage.RedisStore
 	mitigationManager *mitigation.Manager
 	notifier          notification.Notifier
+	isDetecting       atomic.Bool // Flag to prevent concurrent detection runs
 }
 
 // NewDetectionEngine creates a new detection engine
@@ -81,6 +83,13 @@ func (d *DetectionEngine) Stop() {
 
 // detect runs the detection logic using Zero-Allocation Iterator
 func (d *DetectionEngine) detect() {
+	// Prevent concurrent runs if previous run is still processing
+	if !d.isDetecting.CompareAndSwap(false, true) {
+		log.Println("[DETECTOR] Warning: Previous detection cycle still running, skipping this tick.")
+		return
+	}
+	defer d.isDetecting.Store(false)
+
 	// Optimization: Do NOT call GetStats() which allocates a huge slice.
 	// Instead, use WalkStats with a callback.
 	
