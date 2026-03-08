@@ -236,44 +236,105 @@ function parseThreatReason(reason) {
 }
 
 function buildThreatRiskBreakdown(recentThreats) {
-  const histogram = {
-    low_0_39: 0,
-    medium_40_64: 0,
-    high_65_84: 0,
-    critical_85_100: 0,
-  };
-  const reasonAgg = {};
-  let scoredEvents = 0;
+  const acc = createRiskBreakdownAccumulator();
 
   for (const r of recentThreats || []) {
-    const score = Number(r?.threatScore);
-    if (Number.isFinite(score)) {
-      scoredEvents += 1;
-      if (score >= 85) histogram.critical_85_100 += 1;
-      else if (score >= 65) histogram.high_65_84 += 1;
-      else if (score >= 40) histogram.medium_40_64 += 1;
-      else histogram.low_0_39 += 1;
-    }
+    accumulateRiskBreakdown(acc, r?.threatScore, r?.threatReasons || []);
+  }
+  return serializeRiskBreakdown(acc);
+}
 
-    for (const reason of r?.threatReasons || []) {
-      const parsed = parseThreatReason(reason);
-      if (!reasonAgg[parsed.key]) {
-        reasonAgg[parsed.key] = {
-          key: parsed.key,
-          hits: 0,
-          totalDelta: 0,
-          positiveHits: 0,
-          negativeHits: 0,
-        };
-      }
-      reasonAgg[parsed.key].hits += 1;
-      reasonAgg[parsed.key].totalDelta += parsed.delta;
-      if (parsed.delta > 0) reasonAgg[parsed.key].positiveHits += 1;
-      if (parsed.delta < 0) reasonAgg[parsed.key].negativeHits += 1;
-    }
+function createRiskBreakdownAccumulator() {
+  return {
+    scoredEvents: 0,
+    histogram: {
+      low_0_39: 0,
+      medium_40_64: 0,
+      high_65_84: 0,
+      critical_85_100: 0,
+    },
+    reasons: {},
+  };
+}
+
+function ensureRiskBreakdownAccumulator(obj) {
+  const base = obj && typeof obj === "object" ? obj : {};
+  if (!Number.isFinite(base.scoredEvents)) base.scoredEvents = 0;
+  if (!base.histogram || typeof base.histogram !== "object") {
+    base.histogram = {
+      low_0_39: 0,
+      medium_40_64: 0,
+      high_65_84: 0,
+      critical_85_100: 0,
+    };
+  }
+  base.histogram.low_0_39 = Number(base.histogram.low_0_39 || 0);
+  base.histogram.medium_40_64 = Number(base.histogram.medium_40_64 || 0);
+  base.histogram.high_65_84 = Number(base.histogram.high_65_84 || 0);
+  base.histogram.critical_85_100 = Number(base.histogram.critical_85_100 || 0);
+  if (!base.reasons || typeof base.reasons !== "object") base.reasons = {};
+  return base;
+}
+
+function accumulateRiskBreakdown(accumulator, scoreInput, reasonsInput) {
+  const acc = ensureRiskBreakdownAccumulator(accumulator);
+  const score = Number(scoreInput);
+  if (Number.isFinite(score)) {
+    acc.scoredEvents += 1;
+    if (score >= 85) acc.histogram.critical_85_100 += 1;
+    else if (score >= 65) acc.histogram.high_65_84 += 1;
+    else if (score >= 40) acc.histogram.medium_40_64 += 1;
+    else acc.histogram.low_0_39 += 1;
   }
 
-  const topReasonContributors = Object.values(reasonAgg)
+  for (const reason of reasonsInput || []) {
+    const parsed = parseThreatReason(reason);
+    if (!acc.reasons[parsed.key]) {
+      acc.reasons[parsed.key] = {
+        key: parsed.key,
+        hits: 0,
+        totalDelta: 0,
+        positiveHits: 0,
+        negativeHits: 0,
+      };
+    }
+    acc.reasons[parsed.key].hits += 1;
+    acc.reasons[parsed.key].totalDelta += parsed.delta;
+    if (parsed.delta > 0) acc.reasons[parsed.key].positiveHits += 1;
+    if (parsed.delta < 0) acc.reasons[parsed.key].negativeHits += 1;
+  }
+  return acc;
+}
+
+function mergeRiskBreakdownAccumulator(target, source) {
+  const t = ensureRiskBreakdownAccumulator(target);
+  const s = ensureRiskBreakdownAccumulator(source);
+  t.scoredEvents += s.scoredEvents;
+  t.histogram.low_0_39 += s.histogram.low_0_39;
+  t.histogram.medium_40_64 += s.histogram.medium_40_64;
+  t.histogram.high_65_84 += s.histogram.high_65_84;
+  t.histogram.critical_85_100 += s.histogram.critical_85_100;
+  for (const [key, v] of Object.entries(s.reasons)) {
+    if (!t.reasons[key]) {
+      t.reasons[key] = {
+        key,
+        hits: 0,
+        totalDelta: 0,
+        positiveHits: 0,
+        negativeHits: 0,
+      };
+    }
+    t.reasons[key].hits += Number(v.hits || 0);
+    t.reasons[key].totalDelta += Number(v.totalDelta || 0);
+    t.reasons[key].positiveHits += Number(v.positiveHits || 0);
+    t.reasons[key].negativeHits += Number(v.negativeHits || 0);
+  }
+  return t;
+}
+
+function serializeRiskBreakdown(accumulator) {
+  const acc = ensureRiskBreakdownAccumulator(accumulator);
+  const topReasonContributors = Object.values(acc.reasons)
     .sort((a, b) => {
       const byImpact = Math.abs(b.totalDelta) - Math.abs(a.totalDelta);
       if (byImpact !== 0) return byImpact;
@@ -290,8 +351,8 @@ function buildThreatRiskBreakdown(recentThreats) {
     }));
 
   return {
-    scoredEvents,
-    histogram,
+    scoredEvents: acc.scoredEvents,
+    histogram: acc.histogram,
     topReasonContributors,
   };
 }
@@ -531,6 +592,9 @@ export function buildStatsPayload(opts) {
   let totalThreatEvents = 0;
   let totalThreatenedQueries = 0;
   const sendersWithThreats = [];
+  const riskBreakdownAllTimeAgg = createRiskBreakdownAccumulator();
+  let totalDomainThreatEvents = 0;
+  let totalIpThreatEvents = 0;
 
   // Sender detail cards
   const senderDetails = [];
@@ -643,6 +707,16 @@ export function buildStatsPayload(opts) {
       for (const [cat, cnt] of Object.entries(tcounts))
         threatAgg[cat] = (threatAgg[cat] || 0) + cnt;
     }
+    for (const cats of Object.values(s.domainThreats || {})) {
+      totalDomainThreatEvents += Array.isArray(cats) ? cats.length : 0;
+    }
+    for (const cats of Object.values(s.dstIPThreats || {})) {
+      totalIpThreatEvents += Array.isArray(cats) ? cats.length : 0;
+    }
+    mergeRiskBreakdownAccumulator(
+      riskBreakdownAllTimeAgg,
+      s.riskBreakdownAllTime,
+    );
 
     // ── Per-sender rate (last 5 min) ──
     const cBuckets = (queryTimeSeries.clientPerMinute[sIP] || []).filter(
@@ -892,6 +966,9 @@ export function buildStatsPayload(opts) {
     .filter((r) => r.threats && r.threats.length > 0)
     .slice(0, 20);
   const threatRiskBreakdown = buildThreatRiskBreakdown(recentThreats);
+  const threatRiskBreakdownAllTime = serializeRiskBreakdown(
+    riskBreakdownAllTimeAgg,
+  );
 
   // ── Clients with threats ───────────────────────────────────────────────────
   const clientsWithThreats = isGlobal
@@ -1074,6 +1151,19 @@ export function buildStatsPayload(opts) {
       blocklistSummary: blockSummary,
       domainFeedSummary: domainFeedSummary,
       riskBreakdown: threatRiskBreakdown,
+      riskBreakdownAllTime: threatRiskBreakdownAllTime,
+      ipVsDomainBreakdown: {
+        ipEvents: totalIpThreatEvents,
+        domainEvents: totalDomainThreatEvents,
+        ipPercent: totalThreatEvents
+          ? Number(((totalIpThreatEvents / totalThreatEvents) * 100).toFixed(2))
+          : 0,
+        domainPercent: totalThreatEvents
+          ? Number(
+              ((totalDomainThreatEvents / totalThreatEvents) * 100).toFixed(2),
+            )
+          : 0,
+      },
     },
 
     // ── Pending queries ──

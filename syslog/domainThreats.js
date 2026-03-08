@@ -8,6 +8,7 @@ import {
 const FEEDS = DOMAIN_THREAT_FEEDS;
 
 let store = {}; // category -> Set(domains)
+let lastReloadAt = null;
 
 // Per-domain result cache — cleared on every reload so stale results never escape.
 // Simple unbounded Map is fine here: the number of unique queried domains is
@@ -146,6 +147,7 @@ export async function loadDomainThreats() {
   // Invalidate per-domain result cache after any reload
   domainCheckCache.clear();
   console.log("[domain] domain check cache cleared");
+  lastReloadAt = new Date().toISOString();
 
   return store;
 }
@@ -178,9 +180,9 @@ export function checkDomain(domain) {
 
 
 export function getDomainSummary() {
-  const res = {};
+  const res = { _meta: { lastReloadAt } };
   for (const [cat, list] of Object.entries(store)) {
-    res[cat] = { domains: list.size };
+    res[cat] = { domains: list.size, url: FEEDS[cat] || null };
   }
   return res;
 }

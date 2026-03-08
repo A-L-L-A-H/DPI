@@ -260,44 +260,80 @@ function parseThreatReason(reason) {
 }
 
 function buildThreatRiskBreakdown(items) {
-  const histogram = {
-    low_0_39: 0,
-    medium_40_64: 0,
-    high_65_84: 0,
-    critical_85_100: 0,
-  };
-  const reasonAgg = {};
-  let scoredEvents = 0;
+  const acc = createRiskBreakdownAccumulator();
 
   for (const r of items || []) {
-    const score = Number(r?.threatScore);
-    if (Number.isFinite(score)) {
-      scoredEvents += 1;
-      if (score >= 85) histogram.critical_85_100 += 1;
-      else if (score >= 65) histogram.high_65_84 += 1;
-      else if (score >= 40) histogram.medium_40_64 += 1;
-      else histogram.low_0_39 += 1;
-    }
-
-    for (const reason of r?.threatReasons || []) {
-      const parsed = parseThreatReason(reason);
-      if (!reasonAgg[parsed.key]) {
-        reasonAgg[parsed.key] = {
-          key: parsed.key,
-          hits: 0,
-          totalDelta: 0,
-          positiveHits: 0,
-          negativeHits: 0,
-        };
-      }
-      reasonAgg[parsed.key].hits += 1;
-      reasonAgg[parsed.key].totalDelta += parsed.delta;
-      if (parsed.delta > 0) reasonAgg[parsed.key].positiveHits += 1;
-      if (parsed.delta < 0) reasonAgg[parsed.key].negativeHits += 1;
-    }
+    accumulateRiskBreakdown(acc, r?.threatScore, r?.threatReasons || []);
   }
 
-  const topReasonContributors = Object.values(reasonAgg)
+  return serializeRiskBreakdown(acc);
+}
+
+function createRiskBreakdownAccumulator() {
+  return {
+    scoredEvents: 0,
+    histogram: {
+      low_0_39: 0,
+      medium_40_64: 0,
+      high_65_84: 0,
+      critical_85_100: 0,
+    },
+    reasons: {},
+  };
+}
+
+function ensureRiskBreakdownAccumulator(obj) {
+  const base = obj && typeof obj === "object" ? obj : {};
+  if (!Number.isFinite(base.scoredEvents)) base.scoredEvents = 0;
+  if (!base.histogram || typeof base.histogram !== "object") {
+    base.histogram = {
+      low_0_39: 0,
+      medium_40_64: 0,
+      high_65_84: 0,
+      critical_85_100: 0,
+    };
+  }
+  base.histogram.low_0_39 = Number(base.histogram.low_0_39 || 0);
+  base.histogram.medium_40_64 = Number(base.histogram.medium_40_64 || 0);
+  base.histogram.high_65_84 = Number(base.histogram.high_65_84 || 0);
+  base.histogram.critical_85_100 = Number(base.histogram.critical_85_100 || 0);
+  if (!base.reasons || typeof base.reasons !== "object") base.reasons = {};
+  return base;
+}
+
+function accumulateRiskBreakdown(accumulator, scoreInput, reasonsInput) {
+  const acc = ensureRiskBreakdownAccumulator(accumulator);
+  const score = Number(scoreInput);
+  if (Number.isFinite(score)) {
+    acc.scoredEvents += 1;
+    if (score >= 85) acc.histogram.critical_85_100 += 1;
+    else if (score >= 65) acc.histogram.high_65_84 += 1;
+    else if (score >= 40) acc.histogram.medium_40_64 += 1;
+    else acc.histogram.low_0_39 += 1;
+  }
+
+  for (const reason of reasonsInput || []) {
+    const parsed = parseThreatReason(reason);
+    if (!acc.reasons[parsed.key]) {
+      acc.reasons[parsed.key] = {
+        key: parsed.key,
+        hits: 0,
+        totalDelta: 0,
+        positiveHits: 0,
+        negativeHits: 0,
+      };
+    }
+    acc.reasons[parsed.key].hits += 1;
+    acc.reasons[parsed.key].totalDelta += parsed.delta;
+    if (parsed.delta > 0) acc.reasons[parsed.key].positiveHits += 1;
+    if (parsed.delta < 0) acc.reasons[parsed.key].negativeHits += 1;
+  }
+  return acc;
+}
+
+function serializeRiskBreakdown(accumulator) {
+  const acc = ensureRiskBreakdownAccumulator(accumulator);
+  const topReasonContributors = Object.values(acc.reasons)
     .sort((a, b) => {
       const byImpact = Math.abs(b.totalDelta) - Math.abs(a.totalDelta);
       if (byImpact !== 0) return byImpact;
@@ -314,8 +350,8 @@ function buildThreatRiskBreakdown(items) {
     }));
 
   return {
-    scoredEvents,
-    histogram,
+    scoredEvents: acc.scoredEvents,
+    histogram: acc.histogram,
     topReasonContributors,
   };
 }
@@ -656,6 +692,7 @@ server.on("message", (msg, rinfo) => {
           total: 0,
           threatCountAllTime: 0, // cumulative threat count since sender first seen
           threatenedQueries: 0, // count of queries that hit at least one threat
+          riskBreakdownAllTime: createRiskBreakdownAccumulator(),
           firstSeen: now,
           lastSeen: now,
         };
@@ -681,6 +718,9 @@ server.on("message", (msg, rinfo) => {
       } // ensure realtimeSummary[sender] initialized
 
       const summary = realtimeSummary[sender];
+      summary.riskBreakdownAllTime = ensureRiskBreakdownAccumulator(
+        summary.riskBreakdownAllTime,
+      );
       summary.domainCounts[domain] = (summary.domainCounts[domain] || 0) + 1;
       // Track dstIP counts and mapping for accurate aggregation
       summary.dstIPCounts[dstIP] = (summary.dstIPCounts[dstIP] || 0) + 1;
@@ -758,6 +798,11 @@ server.on("message", (msg, rinfo) => {
           domThreats,
           category,
         });
+        accumulateRiskBreakdown(
+          summary.riskBreakdownAllTime,
+          risk.score,
+          risk.reasons,
+        );
         fireThreatEvent({
           senderIP: sender,
           hostname: senderHosts[sender]?.hostname || "unknown",
@@ -875,6 +920,7 @@ server.on("message", (msg, rinfo) => {
           dstIPThreats: {},
           domainThreats: {},
           domainThreatCounts: {},
+          riskBreakdownAllTime: createRiskBreakdownAccumulator(),
           recent: [],
           total: 0,
           firstSeen: now,
@@ -883,6 +929,9 @@ server.on("message", (msg, rinfo) => {
         };
       }
       const src = srcIPSummary[srcIP];
+      src.riskBreakdownAllTime = ensureRiskBreakdownAccumulator(
+        src.riskBreakdownAllTime,
+      );
       src.domainCounts[domain] = (src.domainCounts[domain] || 0) + 1;
       src.dstIPCounts[dstIP] = (src.dstIPCounts[dstIP] || 0) + 1;
       src.domainToDstIP[domain] = dstIP;
@@ -893,6 +942,7 @@ server.on("message", (msg, rinfo) => {
       src.total += 1;
       if (allThreats.length > 0) {
         src.threatenedQueries = (src.threatenedQueries || 0) + 1;
+        accumulateRiskBreakdown(src.riskBreakdownAllTime, risk.score, risk.reasons);
       }
       src.lastSeen = now;
       src.senders.add(sender);
@@ -1094,6 +1144,9 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     (r) => r.threats && r.threats.length > 0,
   );
   const threatRiskBreakdown = buildThreatRiskBreakdown(recentThreatsForRisk);
+  const threatRiskBreakdownAllTime = serializeRiskBreakdown(
+    summary.riskBreakdownAllTime,
+  );
 
   // --- Aggregasi per ASN (pre-aggregated) ---
   const topASNs = Object.entries(summary.asnCounts)
@@ -1120,6 +1173,45 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       count,
       percent: total ? Number(((count / total) * 100).toFixed(2)) : 0,
     }));
+
+  // --- Threat overview additions (additive) ---
+  const totalThreatEvents = Object.values(summary.threatCounts || {}).reduce(
+    (s, c) => s + c,
+    0,
+  );
+  const totalDomainThreatEvents = Object.values(
+    summary.domainThreatCounts || {},
+  ).reduce((s, c) => s + c, 0);
+  const totalIpThreatEvents = Math.max(
+    0,
+    totalThreatEvents - totalDomainThreatEvents,
+  );
+  const threatRate = total
+    ? Number(((summary.threatenedQueries || 0) / total).toFixed(4))
+    : 0;
+  const recentThreats = (summary.recent || [])
+    .filter((r) => r.threats && r.threats.length > 0)
+    .slice(0, 20);
+  // top threatened domains & IPs based on recent events frequency
+  const threatenedDomainCounts = {};
+  const threatenedIPCounts = {};
+  for (const r of summary.recent || []) {
+    if (r.threats && r.threats.length > 0) {
+      if (r.domain)
+        threatenedDomainCounts[r.domain] =
+          (threatenedDomainCounts[r.domain] || 0) + 1;
+      if (r.dstIP)
+        threatenedIPCounts[r.dstIP] = (threatenedIPCounts[r.dstIP] || 0) + 1;
+    }
+  }
+  const topThreatenedDomains = Object.entries(threatenedDomainCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([domain, count]) => ({ domain, count }));
+  const topThreatenedIPs = Object.entries(threatenedIPCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([dstIP, count]) => ({ dstIP, count }));
 
   // Pre-build category → sample domains once in O(N) instead of O(N×M) per category
   const analyzeCategoryDomainSamples = {};
@@ -1162,6 +1254,28 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     topASNs,
     topThreats,
     threatRiskBreakdown,
+    threatRiskBreakdownAllTime,
+    // additive threat overview for analyze
+    threatOverview: {
+      totalEvents: totalThreatEvents,
+      threatenedQueries: summary.threatenedQueries || 0,
+      threatRate,
+      ipVsDomainBreakdown: {
+        ipEvents: totalIpThreatEvents,
+        domainEvents: totalDomainThreatEvents,
+        ipPercent: totalThreatEvents
+          ? Number(((totalIpThreatEvents / totalThreatEvents) * 100).toFixed(2))
+          : 0,
+        domainPercent: totalThreatEvents
+          ? Number(
+              ((totalDomainThreatEvents / totalThreatEvents) * 100).toFixed(2),
+            )
+          : 0,
+      },
+      topThreatenedDomains,
+      topThreatenedIPs,
+      recentThreats,
+    },
   };
 });
 
