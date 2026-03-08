@@ -1,9 +1,14 @@
 import https from "https";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import {
   DOMAIN_THREAT_FEEDS,
   FETCH_TIMEOUT_MS,
   DOMAIN_FEED_MAX_PAYLOAD_BYTES,
 } from "./config.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const FEEDS = DOMAIN_THREAT_FEEDS;
 
@@ -140,6 +145,42 @@ export async function loadDomainThreats() {
 
   if (totalDeduplicated > 0) {
     console.log(`[domain] optimization complete: removed ${totalDeduplicated} cross-category duplicates.`);
+  }
+
+  // 5. Load Manual Threats from extra.json
+  try {
+    const extraPath = path.join(__dirname, 'extra.json');
+    if (fs.existsSync(extraPath)) {
+      const extraRaw = fs.readFileSync(extraPath, 'utf8');
+      const extraArr = JSON.parse(extraRaw);
+      let localCount = 0;
+
+      for (const item of extraArr) {
+        // Only process items explicitly marked as Threats
+        if (item.domain && item.type === 'Threats') {
+          const cat = item.category || 'Manual Blocklist';
+          const dom = item.domain.toLowerCase();
+
+          // Initialize set if not exists
+          if (!newstore[cat]) {
+            newstore[cat] = new Set();
+          }
+          
+          // Add to store
+          newstore[cat].add(dom);
+          
+          // Also add to allDomains to ensure global tracking (optional but consistent)
+          allDomains.add(dom);
+          
+          localCount++;
+        }
+      }
+      if (localCount > 0) {
+        console.log(`[domain] loaded ${localCount} manual threats from extra.json`);
+      }
+    }
+  } catch (e) {
+    console.error(`[domain] failed to load manual threats from extra.json:`, e.message);
   }
 
   store = newstore;
