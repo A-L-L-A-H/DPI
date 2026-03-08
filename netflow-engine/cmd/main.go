@@ -17,15 +17,57 @@ import (
 	"netflow-engine/internal"
 	"netflow-engine/internal/types"
 	"netflow-engine/parser"
+	"netflow-engine/storage"
 )
 
 func main() {
 	// Configuration
 	udpAddr := ":2055"
 	apiAddr := ":8080"
+	
+	// Default to a simple host:port, but override with ENV for full URL support
+	redisURL := "redis:6379" 
+	
+	// Override Redis address from ENV if needed
+	if envRedis := os.Getenv("REDIS_URL"); envRedis != "" {
+		redisURL = envRedis
+	} else if envRedis := os.Getenv("REDIS_ADDR"); envRedis != "" {
+		// Fallback to old env var if URL not present
+		redisURL = envRedis
+	}
+
 	numWorkers := runtime.NumCPU()
 
 	log.Printf("Starting NetFlow Engine with %d workers per pool", numWorkers)
+
+	// Initialize Redis Store
+	var redisStore *storage.RedisStore
+	var err error
+	
+	// Retry connection loop (simple)
+	for i := 0; i < 5; i++ {
+		// NewRedisStore now accepts a connection string (URL or host:port)
+		redisStore, err = storage.NewRedisStore(redisURL)
+		if err == nil {
+			// Mask password in logs if present
+			logMsg := "Connected to Redis"
+			if len(redisURL) > 20 {
+				logMsg += " (using connection string)"
+			} else {
+				logMsg += " at " + redisURL
+			}
+			log.Println(logMsg)
+			break
+		}
+		log.Printf("Failed to connect to Redis (attempt %d/5): %v. Retrying in 2s...", i+1, err)
+		time.Sleep(2 * time.Second)
+	}
+	
+	if redisStore == nil {
+		log.Printf("Warning: Could not connect to Redis. Running in memory-only mode.")
+	} else {
+		defer redisStore.Close()
+	}
 
 	// Channels
 	// Large buffers to handle burst traffic
@@ -35,7 +77,10 @@ func main() {
 	// Components
 	udpCollector := collector.NewUDPCollector(udpAddr, packetQueue)
 	statsAnalyzer := analyzer.NewAnalyzer()
-	detectionEngine := detector.NewDetectionEngine(statsAnalyzer)
+	
+	// Pass Redis store to detector
+	detectionEngine := detector.NewDetectionEngine(statsAnalyzer, redisStore)
+	
 	apiServer := api.NewServer(statsAnalyzer, detectionEngine)
 
 	// Start cleanup for stale stats (e.g., every 1 minute, delete entries older than 5 minutes)
