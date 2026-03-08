@@ -43,9 +43,17 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 
 	ipStr := utils.IntToIP(event.IP)
 	flowVersion := "unknown"
+	severity := "unknown"
+	confidence := "unknown"
 	if event.Details != nil {
 		if v, ok := event.Details["flow_version"]; ok {
 			flowVersion = fmt.Sprintf("%v", v)
+		}
+		if v, ok := event.Details["severity"]; ok {
+			severity = fmt.Sprintf("%v", v)
+		}
+		if v, ok := event.Details["confidence"]; ok {
+			confidence = fmt.Sprintf("%v", v)
 		}
 	}
 	
@@ -55,6 +63,8 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 			"🛑 *Target IP:* `%s`\n"+
 			"🔢 *Flow Version:* v%s\n"+
 			"🔥 *Attack Type:* %s\n"+
+			"📊 *Severity:* %s\n"+
+			"🎯 *Confidence:* %s%%\n"+
 			"🚀 *Speed:* %d PPS / %d Mbps\n"+
 			"⏱ *Time:* %s\n"+
 			"🖥 *Source Server:* `%s`\n"+
@@ -63,6 +73,8 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		ipStr,
 		flowVersion,
 		event.AttackType,
+		severity,
+		confidence,
 		event.PPS,
 		event.BPS/1024/1024*8, // Convert Bytes/s to Mbps roughly
 		time.Unix(event.Timestamp, 0).Format("15:04:05"),

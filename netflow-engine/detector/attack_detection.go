@@ -21,6 +21,15 @@ type AttackThresholds struct {
 	ICMPFloodPPS        uint64
 }
 
+type DetectionTuning struct {
+	MinPPSForDecision  uint64
+	BaselineAlpha      float64
+	BaselineMultiplier float64
+	ScoreToTrigger     uint8
+	CleanCyclesToRecover int
+	AlertCooldown      time.Duration
+}
+
 // DefaultThresholds returns default values
 func DefaultThresholds() AttackThresholds {
 	return AttackThresholds{
@@ -32,14 +41,36 @@ func DefaultThresholds() AttackThresholds {
 	}
 }
 
+func DefaultTuning() DetectionTuning {
+	return DetectionTuning{
+		MinPPSForDecision:   10000,
+		BaselineAlpha:       0.2,
+		BaselineMultiplier:  2.5,
+		ScoreToTrigger:      2,
+		CleanCyclesToRecover: 3,
+		AlertCooldown:       30 * time.Second,
+	}
+}
+
+type attackState struct {
+	Active     bool
+	LastType   string
+	LastAlert  int64
+	CleanStreak int
+}
+
 // DetectionEngine handles attack detection
 type DetectionEngine struct {
 	analyzer          *analyzer.Analyzer
 	attacks           []types.AttackEvent
 	mu                sync.RWMutex
 	lastStats         map[uint32]types.TrafficStats
+	baselinePPS       map[uint32]float64
+	baselineBPS       map[uint32]float64
+	attackStates      map[uint32]*attackState
 	stopChan          chan struct{}
 	thresholds        AttackThresholds
+	tuning            DetectionTuning
 	redisStore        *storage.RedisStore
 	mitigationManager *mitigation.Manager
 	notifier          notification.Notifier
@@ -52,8 +83,12 @@ func NewDetectionEngine(a *analyzer.Analyzer, redisStore *storage.RedisStore, mi
 		analyzer:          a,
 		attacks:           make([]types.AttackEvent, 0),
 		lastStats:         make(map[uint32]types.TrafficStats),
+		baselinePPS:       make(map[uint32]float64),
+		baselineBPS:       make(map[uint32]float64),
+		attackStates:      make(map[uint32]*attackState),
 		stopChan:          make(chan struct{}),
 		thresholds:        DefaultThresholds(),
+		tuning:            DefaultTuning(),
 		redisStore:        redisStore,
 		mitigationManager: mitigationManager,
 		notifier:          notifier,
@@ -83,36 +118,29 @@ func (d *DetectionEngine) Stop() {
 
 // detect runs the detection logic using Zero-Allocation Iterator
 func (d *DetectionEngine) detect() {
-	// Prevent concurrent runs if previous run is still processing
 	if !d.isDetecting.CompareAndSwap(false, true) {
 		log.Println("[DETECTOR] Warning: Previous detection cycle still running, skipping this tick.")
 		return
 	}
 	defer d.isDetecting.Store(false)
-
-	// Optimization: Do NOT call GetStats() which allocates a huge slice.
-	// Instead, use WalkStats with a callback.
-	
 	now := time.Now().Unix()
 	newLastStats := make(map[uint32]types.TrafficStats)
-	
-	// Local buffer for detected attacks to process outside the lock
-	var detectedAttacks []types.AttackEvent
-	var muAttacks sync.Mutex // Mutex for detectedAttacks slice
+	detectedAttacks := make([]types.AttackEvent, 0)
+	detectedIPs := make(map[uint32]struct{})
 
 	d.analyzer.WalkStats(func(stat *types.TrafficStats) {
-		// This callback runs under a Read Lock. Keep it fast.
 		firstOctet := byte(stat.SrcIP >> 24)
 		if stat.SrcIP == 0 || firstOctet == 0 || firstOctet == 127 || firstOctet >= 224 {
 			return
 		}
-		
-		d.mu.RLock() // Need lock for lastStats map access
+
+		d.mu.RLock()
 		last, ok := d.lastStats[stat.SrcIP]
+		basePPS := d.baselinePPS[stat.SrcIP]
+		baseBPS := d.baselineBPS[stat.SrcIP]
 		d.mu.RUnlock()
 
 		var pps, bps, udpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
-
 		if ok {
 			pps = calculateDelta(stat.PPS, last.PPS)
 			bps = calculateDelta(stat.BPS, last.BPS)
@@ -121,93 +149,157 @@ func (d *DetectionEngine) detect() {
 			dnsPPS = calculateDelta(stat.DNSPackets, last.DNSPackets)
 			ntpPPS = calculateDelta(stat.NTPPackets, last.NTPPackets)
 			icmpPPS = calculateDelta(stat.ICMPPackets, last.ICMPPackets)
-		} else {
-			pps = 0
 		}
 
-		var attackType string
-		var isAttack bool
+		if basePPS == 0 {
+			basePPS = float64(pps)
+		}
+		if baseBPS == 0 {
+			baseBPS = float64(bps)
+		}
 
-		// Check Thresholds
+		score := 0
+		attackType := ""
 		if udpPPS > d.thresholds.UDPFloodPPS {
 			attackType = "UDP Flood"
-			isAttack = true
+			score += 2
 		} else if synPPS > d.thresholds.SYNFloodPPS {
 			attackType = "TCP SYN Flood"
-			isAttack = true
+			score += 2
 		} else if dnsPPS > d.thresholds.DNSAmplificationPPS {
 			attackType = "DNS Amplification"
-			isAttack = true
+			score += 2
 		} else if ntpPPS > d.thresholds.NTPAmplificationPPS {
 			attackType = "NTP Amplification"
-			isAttack = true
+			score += 2
 		} else if icmpPPS > d.thresholds.ICMPFloodPPS {
 			attackType = "ICMP Flood"
-			isAttack = true
+			score += 2
 		}
 
+		if basePPS > 0 && float64(pps) > basePPS*d.tuning.BaselineMultiplier {
+			score++
+		}
+		if baseBPS > 0 && float64(bps) > baseBPS*d.tuning.BaselineMultiplier {
+			score++
+		}
+
+		isAttack := pps >= d.tuning.MinPPSForDecision && uint8(score) >= d.tuning.ScoreToTrigger
 		if isAttack {
-			event := types.AttackEvent{
+			severity := severityFromTraffic(pps, bps)
+			confidence := score * 20
+			if confidence > 100 {
+				confidence = 100
+			}
+			detectedAttacks = append(detectedAttacks, types.AttackEvent{
 				IP:         stat.SrcIP,
 				AttackType: attackType,
 				PPS:        pps,
 				BPS:        bps,
 				Timestamp:  now,
 				Details: map[string]interface{}{
-					"udp_pps":      udpPPS,
-					"syn_pps":      synPPS,
-					"dns_pps":      dnsPPS,
-					"ntp_pps":      ntpPPS,
-					"icmp_pps":     icmpPPS,
-					"flow_version": stat.FlowVersion,
+					"udp_pps":        udpPPS,
+					"syn_pps":        synPPS,
+					"dns_pps":        dnsPPS,
+					"ntp_pps":        ntpPPS,
+					"icmp_pps":       icmpPPS,
+					"flow_version":   stat.FlowVersion,
+					"severity":       severity,
+					"confidence":     confidence,
+					"baseline_pps":   uint64(basePPS),
+					"baseline_bps":   uint64(baseBPS),
+					"baseline_ratio": float64(pps) / (basePPS + 1),
 				},
-			}
-			muAttacks.Lock()
-			detectedAttacks = append(detectedAttacks, event)
-			muAttacks.Unlock()
+			})
+			detectedIPs[stat.SrcIP] = struct{}{}
 		}
 
-		// Store for next iteration
-		// Note: This is still allocating a map entry. 
-		// For further optimization, we could store 'LastSeen' logic in Analyzer struct itself.
+		alpha := d.tuning.BaselineAlpha
+		newBasePPS := (1-alpha)*basePPS + alpha*float64(pps)
+		newBaseBPS := (1-alpha)*baseBPS + alpha*float64(bps)
+		d.mu.Lock()
+		d.baselinePPS[stat.SrcIP] = newBasePPS
+		d.baselineBPS[stat.SrcIP] = newBaseBPS
+		d.mu.Unlock()
 		newLastStats[stat.SrcIP] = *stat
 	})
 
-	// Process detected attacks (IO operations outside the lock)
-	if len(detectedAttacks) > 0 {
+	publishEvents := make([]types.AttackEvent, 0, len(detectedAttacks))
+	for _, event := range detectedAttacks {
+		shouldPublish := false
 		d.mu.Lock()
-		d.attacks = append(d.attacks, detectedAttacks...)
-		// Prune old attacks
-		if len(d.attacks) > 1000 {
-			d.attacks = d.attacks[len(d.attacks)-1000:]
+		state, exists := d.attackStates[event.IP]
+		if !exists {
+			state = &attackState{}
+			d.attackStates[event.IP] = state
 		}
+		if !state.Active {
+			state.Active = true
+			state.CleanStreak = 0
+			shouldPublish = true
+		}
+		if now-state.LastAlert >= int64(d.tuning.AlertCooldown.Seconds()) {
+			shouldPublish = true
+		}
+		if shouldPublish {
+			state.LastAlert = now
+		}
+		state.LastType = event.AttackType
 		d.mu.Unlock()
-
-		for _, event := range detectedAttacks {
-			// Log
-			log.Printf("[DETECTOR] Detected %s from IP %d (PPS: %d)", event.AttackType, event.IP, event.PPS)
-			
-			// Persist to Redis (Async)
-			if d.redisStore != nil {
-				d.redisStore.SaveAttackEventAsync(event)
-			}
-
-			// Trigger Mitigation (Async)
-			if d.mitigationManager != nil {
-				d.mitigationManager.BlockIP(event.IP)
-			}
-
-			// Send Alert (Async)
-			if d.notifier != nil {
-				d.notifier.SendAttackAlert(event)
-			}
+		if shouldPublish {
+			publishEvents = append(publishEvents, event)
 		}
 	}
 
-	// Update lastStats map
 	d.mu.Lock()
+	for ip, st := range d.attackStates {
+		if _, detected := detectedIPs[ip]; detected {
+			st.CleanStreak = 0
+			continue
+		}
+		if st.Active {
+			st.CleanStreak++
+			if st.CleanStreak >= d.tuning.CleanCyclesToRecover {
+				st.Active = false
+				st.CleanStreak = 0
+			}
+		}
+	}
+	if len(publishEvents) > 0 {
+		d.attacks = append(d.attacks, publishEvents...)
+		if len(d.attacks) > 1000 {
+			d.attacks = d.attacks[len(d.attacks)-1000:]
+		}
+	}
 	d.lastStats = newLastStats
 	d.mu.Unlock()
+
+	for _, event := range publishEvents {
+		log.Printf("[DETECTOR] Detected %s from IP %d (PPS: %d)", event.AttackType, event.IP, event.PPS)
+		if d.redisStore != nil {
+			d.redisStore.SaveAttackEventAsync(event)
+		}
+		if d.mitigationManager != nil {
+			d.mitigationManager.BlockIP(event.IP)
+		}
+		if d.notifier != nil {
+			d.notifier.SendAttackAlert(event)
+		}
+	}
+}
+
+func severityFromTraffic(pps uint64, bps uint64) string {
+	mbps := bps * 8 / 1024 / 1024
+	switch {
+	case pps >= 2000000 || mbps >= 10000:
+		return "critical"
+	case pps >= 500000 || mbps >= 3000:
+		return "high"
+	case pps >= 150000 || mbps >= 1000:
+		return "medium"
+	default:
+		return "low"
+	}
 }
 
 // calculateDelta handles potential counter wrapping or resets safely
