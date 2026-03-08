@@ -98,6 +98,7 @@ func (d *DetectionEngine) detect() {
 	
 	// Local buffer for detected attacks to process outside the lock
 	var detectedAttacks []types.AttackEvent
+	var muAttacks sync.Mutex // Mutex for detectedAttacks slice
 
 	d.analyzer.WalkStats(func(stat *types.TrafficStats) {
 		// This callback runs under a Read Lock. Keep it fast.
@@ -156,7 +157,9 @@ func (d *DetectionEngine) detect() {
 					"icmp_pps": icmpPPS,
 				},
 			}
+			muAttacks.Lock()
 			detectedAttacks = append(detectedAttacks, event)
+			muAttacks.Unlock()
 		}
 
 		// Store for next iteration
