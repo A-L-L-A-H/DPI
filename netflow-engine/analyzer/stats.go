@@ -105,21 +105,14 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 // WalkStats iterates over all source statistics securely without allocating a giant slice.
 // The callback function is executed under a Read Lock, so it must be FAST and NON-BLOCKING.
 func (a *Analyzer) WalkStats(callback func(stats *types.TrafficStats)) {
-	var wg sync.WaitGroup
-	// Iterate shards concurrently for speed
 	for i := 0; i < shardCount; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			s := a.shards[idx]
-			s.mu.RLock()
-			for _, stat := range s.stats {
-				callback(stat)
-			}
-			s.mu.RUnlock()
-		}(i)
+		s := a.shards[i]
+		s.mu.RLock()
+		for _, stat := range s.stats {
+			callback(stat)
+		}
+		s.mu.RUnlock()
 	}
-	wg.Wait()
 }
 
 // GetStats returns a copy of the current statistics (Use sparingly, heavy allocation!)
@@ -189,8 +182,8 @@ func (a *Analyzer) GetTopPorts(limit int) []map[string]interface{} {
 		Count uint64
 	}
 	var ss []kv
-	for port, count := range a.portStats {
-		val := atomic.LoadUint64(&count)
+	for port := range a.portStats {
+		val := atomic.LoadUint64(&a.portStats[port])
 		if val > 0 {
 			ss = append(ss, kv{uint16(port), val})
 		}
@@ -223,7 +216,7 @@ func (a *Analyzer) StartCleanup(interval time.Duration, ttl time.Duration) {
 func (a *Analyzer) cleanup(ttl time.Duration) {
 	now := time.Now().Unix()
 	threshold := now - int64(ttl.Seconds())
-	count := 0
+	var count uint64
 	var wg sync.WaitGroup
 
 	// Cleanup Source Shards
@@ -236,7 +229,7 @@ func (a *Analyzer) cleanup(ttl time.Duration) {
 			for ip, stats := range s.stats {
 				if stats.LastSeen < threshold {
 					delete(s.stats, ip)
-					count++
+					atomic.AddUint64(&count, 1)
 				}
 			}
 			s.mu.Unlock()
