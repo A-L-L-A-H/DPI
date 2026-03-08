@@ -5,6 +5,7 @@ import (
 	"netflow-engine/analyzer"
 	"netflow-engine/internal/types"
 	"netflow-engine/mitigation"
+	"netflow-engine/notification"
 	"netflow-engine/storage"
 	"sync"
 	"time"
@@ -40,10 +41,11 @@ type DetectionEngine struct {
 	thresholds        AttackThresholds
 	redisStore        *storage.RedisStore
 	mitigationManager *mitigation.Manager
+	notifier          notification.Notifier
 }
 
 // NewDetectionEngine creates a new detection engine
-func NewDetectionEngine(a *analyzer.Analyzer, redisStore *storage.RedisStore, mitigationManager *mitigation.Manager) *DetectionEngine {
+func NewDetectionEngine(a *analyzer.Analyzer, redisStore *storage.RedisStore, mitigationManager *mitigation.Manager, notifier notification.Notifier) *DetectionEngine {
 	return &DetectionEngine{
 		analyzer:          a,
 		attacks:           make([]types.AttackEvent, 0),
@@ -52,6 +54,7 @@ func NewDetectionEngine(a *analyzer.Analyzer, redisStore *storage.RedisStore, mi
 		thresholds:        DefaultThresholds(),
 		redisStore:        redisStore,
 		mitigationManager: mitigationManager,
+		notifier:          notifier,
 	}
 }
 
@@ -175,6 +178,11 @@ func (d *DetectionEngine) detect() {
 			// Trigger Mitigation (Async)
 			if d.mitigationManager != nil {
 				d.mitigationManager.BlockIP(event.IP)
+			}
+
+			// Send Alert (Async)
+			if d.notifier != nil {
+				d.notifier.SendAttackAlert(event)
 			}
 		}
 	}

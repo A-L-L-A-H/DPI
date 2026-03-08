@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -17,11 +19,42 @@ import (
 	"netflow-engine/internal"
 	"netflow-engine/internal/types"
 	"netflow-engine/mitigation"
+	"netflow-engine/notification"
 	"netflow-engine/parser"
 	"netflow-engine/storage"
 )
 
+// loadEnv loads environment variables from a .env file
+func loadEnv(filename string) {
+	file, err := os.Open(filename)
+	if err != nil {
+		// It's okay if .env doesn't exist, we rely on system env vars
+		return
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) == 2 {
+			key := strings.TrimSpace(parts[0])
+			value := strings.TrimSpace(parts[1])
+			// Don't overwrite existing env vars
+			if _, exists := os.LookupEnv(key); !exists {
+				os.Setenv(key, value)
+			}
+		}
+	}
+}
+
 func main() {
+	// Load environment variables
+	loadEnv(".env")
+
 	// Configuration
 	udpAddr := ":2055"
 	apiAddr := ":8080"
@@ -70,6 +103,18 @@ func main() {
 		defer redisStore.Close()
 	}
 
+	// Initialize Notification
+	telegramToken := os.Getenv("TELEGRAM_BOT_TOKEN")
+	telegramChatID := os.Getenv("TELEGRAM_CHAT_ID")
+	var notifier notification.Notifier
+
+	if telegramToken != "" && telegramChatID != "" {
+		notifier = notification.NewTelegramNotifier(telegramToken, telegramChatID)
+		log.Printf("Telegram notification enabled for chat ID: %s", telegramChatID)
+	} else {
+		log.Println("Telegram notification disabled (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
+	}
+
 	// Channels
 	// Large buffers to handle burst traffic
 	packetQueue := make(chan []byte, 100000) // Increased for high throughput
@@ -96,8 +141,8 @@ func main() {
 		log.Printf("Added MikroTik mitigator at %s", mkAddr)
 	}
 
-	// Pass Redis store and Mitigation Manager to detector
-	detectionEngine := detector.NewDetectionEngine(statsAnalyzer, redisStore, mitigationManager)
+	// Pass Redis store, Mitigation Manager, and Notifier to detector
+	detectionEngine := detector.NewDetectionEngine(statsAnalyzer, redisStore, mitigationManager, notifier)
 	
 	apiServer := api.NewServer(statsAnalyzer, detectionEngine, mitigationManager)
 

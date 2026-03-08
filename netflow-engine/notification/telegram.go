@@ -1,0 +1,78 @@
+package notification
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+	"netflow-engine/internal/types"
+	"netflow-engine/internal/utils"
+	"net/url"
+	"time"
+)
+
+// Notifier defines the interface for sending alerts
+type Notifier interface {
+	SendAttackAlert(event types.AttackEvent)
+}
+
+// TelegramNotifier sends alerts to Telegram
+type TelegramNotifier struct {
+	BotToken string
+	ChatID   string
+	client   *http.Client
+}
+
+// NewTelegramNotifier creates a new Telegram notifier
+func NewTelegramNotifier(token, chatID string) *TelegramNotifier {
+	return &TelegramNotifier{
+		BotToken: token,
+		ChatID:   chatID,
+		client:   &http.Client{Timeout: 10 * time.Second},
+	}
+}
+
+// SendAttackAlert sends an attack alert to Telegram
+func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
+	if t.BotToken == "" || t.ChatID == "" {
+		return
+	}
+
+	ipStr := utils.IntToIP(event.IP)
+	
+	// Format the message
+	msg := fmt.Sprintf(
+		"⚠️ *DDoS DETECTED!* ⚠️\n\n"+
+			"🛑 *Target IP:* `%s`\n"+
+			"🔥 *Attack Type:* %s\n"+
+			"🚀 *Speed:* %d PPS / %d Mbps\n"+
+			"⏱ *Time:* %s\n\n"+
+			"🛡 *Action:* Mitigation Triggered ✅",
+		ipStr,
+		event.AttackType,
+		event.PPS,
+		event.BPS/1024/1024*8, // Convert Bytes/s to Mbps roughly
+		time.Unix(event.Timestamp, 0).Format("15:04:05"),
+	)
+
+	// Send to Telegram API
+	go func() {
+		apiURL := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", t.BotToken)
+		data := url.Values{}
+		data.Set("chat_id", t.ChatID)
+		data.Set("text", msg)
+		data.Set("parse_mode", "Markdown")
+
+		resp, err := t.client.PostForm(apiURL, data)
+		if err != nil {
+			log.Printf("[Notification] Failed to send Telegram alert: %v", err)
+			return
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			log.Printf("[Notification] Telegram API returned status: %s", resp.Status)
+		} else {
+			log.Printf("[Notification] Alert sent for IP %s", ipStr)
+		}
+	}()
+}
