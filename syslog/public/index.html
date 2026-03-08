@@ -384,6 +384,31 @@
       border-color: var(--primary);
     }
 
+    .form-group textarea {
+      width: 100%;
+      min-height: 90px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      transition: border 0.15s;
+      resize: vertical;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    .form-group textarea:focus {
+      border-color: var(--primary);
+    }
+
+    .field-hint {
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
     .checkbox-row {
       display: flex;
       align-items: center;
@@ -409,6 +434,10 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .hidden {
+      display: none;
     }
 
     .form-row {
@@ -626,21 +655,28 @@
     </div>
     <div class="webhook-layout">
       <div class="card">
-        <h3 style="margin-bottom: 14px; font-size: 15px;">Add Telegram Webhook</h3>
+        <h3 style="margin-bottom: 14px; font-size: 15px;">Add Webhook</h3>
         <form id="webhookForm" onsubmit="createWebhook(event)">
           <div class="form-group">
             <label>Rule Name *</label>
             <input type="text" id="whName" placeholder="e.g., Telegram SOC" required />
           </div>
           <div class="form-group">
-            <label>Bot Token *</label>
-            <input type="text" id="whBotToken" placeholder="123456:ABC..." required />
+            <label>Webhook Type *</label>
+            <select id="whType" onchange="onWebhookTypeChange()">
+              <option value="telegram">Telegram</option>
+              <option value="url">URL</option>
+            </select>
           </div>
-          <div class="form-group">
-            <label>Chat ID *</label>
-            <input type="text" id="whChatId" placeholder="-1001234567890" required />
-          </div>
-          <div class="form-row">
+          <div id="tgFields">
+            <div class="form-group">
+              <label>Bot Token *</label>
+              <input type="text" id="whBotToken" placeholder="123456:ABC..." />
+            </div>
+            <div class="form-group">
+              <label>Chat ID *</label>
+              <input type="text" id="whChatId" placeholder="-1001234567890" />
+            </div>
             <div class="form-group">
               <label>Parse Mode</label>
               <select id="whParseMode">
@@ -648,6 +684,32 @@
                 <option value="Markdown">Markdown</option>
               </select>
             </div>
+          </div>
+          <div id="urlFields" class="hidden">
+            <div class="form-group">
+              <label>Endpoint URL *</label>
+              <input type="url" id="whUrlEndpoint" placeholder="https://hooks.example.com/notify" />
+            </div>
+            <div class="form-group">
+              <label>Method</label>
+              <select id="whUrlMethod">
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="GET">GET</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Headers (JSON, optional)</label>
+              <textarea id="whUrlHeaders" placeholder='{"Authorization":"Bearer ..."}'></textarea>
+            </div>
+            <div class="form-group">
+              <label>Body Template (optional)</label>
+              <textarea id="whUrlBodyTemplate" placeholder='{"text":"Alert {{event}} from {{senderIP}}"}'></textarea>
+              <div class="field-hint">Template memakai placeholder seperti {{event}}, {{senderIP}}, {{domain}}</div>
+            </div>
+          </div>
+          <div class="form-row">
             <div class="form-group">
               <label>Cooldown (ms)</label>
               <input type="number" id="whCooldownMs" min="1000" value="60000" required />
@@ -853,7 +915,7 @@
         if (w.triggers?.onHighQpm) triggers.push(`high_qpm>${w.triggers?.qpmThreshold || 1000}`);
         const target = w.type === 'telegram'
           ? `chat:${esc(w.telegram?.chatId || '-')}`
-          : esc(w.url?.endpoint || '-');
+          : `${esc(w.url?.method || 'POST')} ${esc(w.url?.endpoint || '-')}`;
         const isEnabled = w.enabled !== false;
 
         return `<tr>
@@ -875,15 +937,11 @@
 
     async function createWebhook(e) {
       e.preventDefault();
+      const type = document.getElementById('whType').value;
       const body = {
         name: document.getElementById('whName').value.trim(),
-        type: 'telegram',
+        type,
         enabled: true,
-        telegram: {
-          botToken: document.getElementById('whBotToken').value.trim(),
-          chatId: document.getElementById('whChatId').value.trim(),
-          parseMode: document.getElementById('whParseMode').value
-        },
         triggers: {
           onThreat: document.getElementById('whOnThreat').checked,
           onNewSender: document.getElementById('whOnNewSender').checked,
@@ -892,6 +950,38 @@
         },
         cooldownMs: Number(document.getElementById('whCooldownMs').value) || 60000
       };
+
+      if (type === 'telegram') {
+        body.telegram = {
+          botToken: document.getElementById('whBotToken').value.trim(),
+          chatId: document.getElementById('whChatId').value.trim(),
+          parseMode: document.getElementById('whParseMode').value
+        };
+      } else {
+        let headers = {};
+        const rawHeaders = document.getElementById('whUrlHeaders').value.trim();
+        if (rawHeaders) {
+          try {
+            headers = JSON.parse(rawHeaders);
+          } catch {
+            showToast('Headers JSON tidak valid', 'error');
+            return;
+          }
+        }
+        const endpoint = document.getElementById('whUrlEndpoint').value.trim();
+        try {
+          new URL(endpoint);
+        } catch {
+          showToast('Endpoint URL tidak valid', 'error');
+          return;
+        }
+        body.url = {
+          endpoint,
+          method: document.getElementById('whUrlMethod').value,
+          headers,
+          bodyTemplate: document.getElementById('whUrlBodyTemplate').value.trim() || null
+        };
+      }
 
       try {
         const btn = document.getElementById('btnCreateWebhook');
@@ -906,11 +996,7 @@
         if (!data.ok) throw new Error(data.error || 'Failed to create webhook');
 
         showToast(`Webhook "${body.name}" added`, 'success');
-        document.getElementById('webhookForm').reset();
-        document.getElementById('whParseMode').value = 'HTML';
-        document.getElementById('whCooldownMs').value = '60000';
-        document.getElementById('whQpmThreshold').value = '1000';
-        document.getElementById('whOnThreat').checked = true;
+        resetWebhookForm();
         await loadData();
       } catch (e2) {
         showToast(`Error: ${e2.message}`, 'error');
@@ -919,6 +1005,34 @@
         btn.disabled = false;
         btn.textContent = '+ Add Webhook';
       }
+    }
+
+    function onWebhookTypeChange() {
+      const type = document.getElementById('whType').value;
+      const tgFields = document.getElementById('tgFields');
+      const urlFields = document.getElementById('urlFields');
+      const tgBotToken = document.getElementById('whBotToken');
+      const tgChatId = document.getElementById('whChatId');
+      const urlEndpoint = document.getElementById('whUrlEndpoint');
+
+      const isTelegram = type === 'telegram';
+      tgFields.classList.toggle('hidden', !isTelegram);
+      urlFields.classList.toggle('hidden', isTelegram);
+
+      tgBotToken.required = isTelegram;
+      tgChatId.required = isTelegram;
+      urlEndpoint.required = !isTelegram;
+    }
+
+    function resetWebhookForm() {
+      document.getElementById('webhookForm').reset();
+      document.getElementById('whType').value = 'telegram';
+      document.getElementById('whParseMode').value = 'HTML';
+      document.getElementById('whUrlMethod').value = 'POST';
+      document.getElementById('whCooldownMs').value = '60000';
+      document.getElementById('whQpmThreshold').value = '1000';
+      document.getElementById('whOnThreat').checked = true;
+      onWebhookTypeChange();
     }
 
     async function toggleWebhook(id, enabled) {
@@ -1135,6 +1249,7 @@
     setInterval(loadData, 30000);
 
     // ── Init ──
+    onWebhookTypeChange();
     loadData();
   </script>
 </body>
