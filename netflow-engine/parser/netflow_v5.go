@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"netflow-engine/internal/types"
-	"time"
+	"sync"
 )
 
 // NetFlowV5HeaderSize is the size of the NetFlow v5 header in bytes
@@ -13,18 +13,37 @@ const NetFlowV5HeaderSize = 24
 // NetFlowV5RecordSize is the size of a single NetFlow v5 record in bytes
 const NetFlowV5RecordSize = 48
 
+// Max records in a single V5 packet is 30
+const NetFlowV5MaxRecords = 30
+
+// flowSlicePool reuses slices of FlowRecords to reduce allocations
+var flowSlicePool = sync.Pool{
+	New: func() interface{} {
+		// Pre-allocate a slice with sufficient capacity for max possible records
+		// to avoid growslice during append
+		return make([]types.FlowRecord, 0, NetFlowV5MaxRecords)
+	},
+}
+
 // ParseNetFlowV5 parses a NetFlow v5 packet
 func ParseNetFlowV5(packet []byte) ([]types.FlowRecord, error) {
 	if len(packet) < NetFlowV5HeaderSize {
 		return nil, fmt.Errorf("packet too short for NetFlow v5 header")
 	}
 
+	// Bounds check elimination hint
+	_ = packet[NetFlowV5HeaderSize-1]
+
 	count := binary.BigEndian.Uint16(packet[2:4])
-	unixSecs := binary.BigEndian.Uint32(packet[8:12])
-	unixNsecs := binary.BigEndian.Uint32(packet[12:16])
 	
-	// Convert timestamp to unix milliseconds or seconds as needed. 
-	// The blueprint uses int64 for timestamp. Let's use Unix timestamp in seconds.
+	// Safety check: count shouldn't exceed max possible records in a UDP packet
+	// Max UDP payload ~65507, record size 48 -> max ~1364 records
+	// But V5 spec says max 30. We'll be generous but safe.
+	if count > 1500 {
+		return nil, fmt.Errorf("invalid record count: %d", count)
+	}
+
+	unixSecs := binary.BigEndian.Uint32(packet[8:12])
 	timestamp := int64(unixSecs)
 
 	expectedSize := NetFlowV5HeaderSize + int(count)*NetFlowV5RecordSize
@@ -32,32 +51,31 @@ func ParseNetFlowV5(packet []byte) ([]types.FlowRecord, error) {
 		return nil, fmt.Errorf("packet too short for %d NetFlow v5 records", count)
 	}
 
-	records := make([]types.FlowRecord, 0, count)
+	// Use pool for records slice
+	records := flowSlicePool.Get().([]types.FlowRecord)
+	
+	// Reset length but keep capacity
+	// If capacity is insufficient (rare case if pool was somehow corrupted or reused incorrectly), 
+	// make new one to be safe
+	if cap(records) < int(count) {
+		records = make([]types.FlowRecord, 0, count)
+	} else {
+		records = records[:0]
+	}
 
 	offset := NetFlowV5HeaderSize
 	for i := 0; i < int(count); i++ {
-		record := packet[offset : offset+NetFlowV5RecordSize]
-
-		srcIP := binary.BigEndian.Uint32(record[0:4])
-		dstIP := binary.BigEndian.Uint32(record[4:8])
-		// NextHop 8-12
-		// Input 12-14
-		// Output 14-16
-		packets := binary.BigEndian.Uint32(record[16:20])
-		bytes := binary.BigEndian.Uint32(record[20:24])
-		// First 24-28
-		// Last 28-32
-		srcPort := binary.BigEndian.Uint16(record[32:34])
-		dstPort := binary.BigEndian.Uint16(record[34:36])
-		// Pad1 36-37
-		// TCP Flags 37-38
-		protocol := record[38]
-		// ToS 39-40
-		// SrcAS 40-42
-		// DstAS 42-44
-		// SrcMask 44-45
-		// DstMask 45-46
-		// Pad2 46-48
+		// Manual bounds check elimination for the record
+		// Using direct indexing is safe because we checked expectedSize above
+		
+		srcIP := binary.BigEndian.Uint32(packet[offset : offset+4])
+		dstIP := binary.BigEndian.Uint32(packet[offset+4 : offset+8])
+		packets := binary.BigEndian.Uint32(packet[offset+16 : offset+20])
+		bytes := binary.BigEndian.Uint32(packet[offset+20 : offset+24])
+		srcPort := binary.BigEndian.Uint16(packet[offset+32 : offset+34])
+		dstPort := binary.BigEndian.Uint16(packet[offset+34 : offset+36])
+		tcpFlags := packet[offset+37]
+		protocol := packet[offset+38]
 
 		flow := types.FlowRecord{
 			SrcIP:     srcIP,
@@ -68,6 +86,7 @@ func ParseNetFlowV5(packet []byte) ([]types.FlowRecord, error) {
 			Packets:   packets,
 			Bytes:     bytes,
 			Timestamp: timestamp,
+			TCPFlags:  tcpFlags,
 		}
 		records = append(records, flow)
 
@@ -75,4 +94,12 @@ func ParseNetFlowV5(packet []byte) ([]types.FlowRecord, error) {
 	}
 
 	return records, nil
+}
+
+// ReturnFlowsToPool returns a slice to the pool
+func ReturnFlowsToPool(flows []types.FlowRecord) {
+	// Only put back if it hasn't grown wildly beyond standard size
+	if cap(flows) <= NetFlowV5MaxRecords*2 {
+		flowSlicePool.Put(flows)
+	}
 }

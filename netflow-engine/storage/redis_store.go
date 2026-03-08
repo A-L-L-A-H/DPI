@@ -6,15 +6,18 @@ import (
 	"fmt"
 	"log"
 	"netflow-engine/internal/types"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 )
 
-// RedisStore handles Redis operations
+// RedisStore handles Redis operations with internal buffering
 type RedisStore struct {
-	client *redis.Client
-	ctx    context.Context
+	client      *redis.Client
+	ctx         context.Context
+	attackQueue chan types.AttackEvent
+	wg          sync.WaitGroup
 }
 
 // NewRedisStore creates a new Redis store
@@ -43,34 +46,104 @@ func NewRedisStore(connectionString string) (*RedisStore, error) {
 		return nil, fmt.Errorf("failed to connect to Redis: %w", err)
 	}
 
-	return &RedisStore{
-		client: client,
-		ctx:    ctx,
-	}, nil
+	store := &RedisStore{
+		client:      client,
+		ctx:         ctx,
+		attackQueue: make(chan types.AttackEvent, 5000), // Buffer for burst attacks
+	}
+
+	// Start background worker
+	store.wg.Add(1)
+	go store.processQueue()
+
+	return store, nil
 }
 
-// SaveAttackEvent saves an attack event to Redis
+// SaveAttackEventAsync queues an attack event for saving
+// Non-blocking, drops event if queue is full to preserve system stability
+func (r *RedisStore) SaveAttackEventAsync(event types.AttackEvent) {
+	select {
+	case r.attackQueue <- event:
+	default:
+		// Drop event if queue full - metrics are more important than 100% log reliability during crash
+	}
+}
+
+// SaveAttackEvent saves an attack event directly (blocking)
+// Kept for backward compatibility or critical events
 func (r *RedisStore) SaveAttackEvent(event types.AttackEvent) error {
 	data, err := json.Marshal(event)
 	if err != nil {
 		return err
 	}
+	
+	key := "attacks:history"
+	pipe := r.client.Pipeline()
+	pipe.LPush(r.ctx, key, data)
+	pipe.LTrim(r.ctx, key, 0, 999)
+	pipe.Publish(r.ctx, "attacks:live", data)
+	_, err = pipe.Exec(r.ctx)
+	return err
+}
 
-	// Use a list to store attacks, or a sorted set by timestamp
+func (r *RedisStore) processQueue() {
+	defer r.wg.Done()
+	
+	const batchSize = 100
+	batch := make([]interface{}, 0, batchSize)
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case event, ok := <-r.attackQueue:
+			if !ok {
+				// Channel closed, flush remaining
+				if len(batch) > 0 {
+					r.flushBatch(batch)
+				}
+				return
+			}
+			
+			data, err := json.Marshal(event)
+			if err == nil {
+				batch = append(batch, data)
+			}
+			
+			if len(batch) >= batchSize {
+				r.flushBatch(batch)
+				batch = batch[:0]
+			}
+			
+		case <-ticker.C:
+			if len(batch) > 0 {
+				r.flushBatch(batch)
+				batch = batch[:0]
+			}
+		}
+	}
+}
+
+func (r *RedisStore) flushBatch(data []interface{}) {
 	key := "attacks:history"
 	
-	// Push to list
-	if err := r.client.LPush(r.ctx, key, data).Err(); err != nil {
-		return err
+	pipe := r.client.Pipeline()
+	
+	// 1. Push all events to list
+	pipe.LPush(r.ctx, key, data...)
+	
+	// 2. Trim list (once per batch)
+	pipe.LTrim(r.ctx, key, 0, 999)
+	
+	// 3. Publish latest event (only the most recent one to avoid flooding sub)
+	if len(data) > 0 {
+		pipe.Publish(r.ctx, "attacks:live", data[len(data)-1])
 	}
 	
-	// Trim list to keep only last 1000 attacks
-	r.client.LTrim(r.ctx, key, 0, 999)
-
-	// Also publish to a channel for real-time subscribers
-	r.client.Publish(r.ctx, "attacks:live", data)
-
-	return nil
+	_, err := pipe.Exec(r.ctx)
+	if err != nil {
+		log.Printf("[Redis] Failed to flush batch: %v", err)
+	}
 }
 
 // GetRecentAttacks retrieves recent attacks
@@ -97,5 +170,7 @@ func (r *RedisStore) GetRecentAttacks(limit int64) ([]types.AttackEvent, error) 
 
 // Close closes the Redis connection
 func (r *RedisStore) Close() error {
+	close(r.attackQueue)
+	r.wg.Wait() // Wait for worker to finish flushing
 	return r.client.Close()
 }

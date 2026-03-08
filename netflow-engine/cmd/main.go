@@ -16,6 +16,7 @@ import (
 	"netflow-engine/detector"
 	"netflow-engine/internal"
 	"netflow-engine/internal/types"
+	"netflow-engine/mitigation"
 	"netflow-engine/parser"
 	"netflow-engine/storage"
 )
@@ -71,20 +72,40 @@ func main() {
 
 	// Channels
 	// Large buffers to handle burst traffic
-	packetQueue := make(chan []byte, 10000)
-	flowQueue := make(chan types.FlowRecord, 50000)
+	packetQueue := make(chan []byte, 100000) // Increased for high throughput
+	flowQueue := make(chan []types.FlowRecord, 10000) // Changed to batch slice
 
 	// Components
 	udpCollector := collector.NewUDPCollector(udpAddr, packetQueue)
+	
+	// Use Sharded Analyzer
 	statsAnalyzer := analyzer.NewAnalyzer()
 	
-	// Pass Redis store to detector
-	detectionEngine := detector.NewDetectionEngine(statsAnalyzer, redisStore)
+	// Initialize Mitigation Manager
+	mitigationManager := mitigation.NewManager(30 * time.Minute) // Block for 30 minutes
 	
-	apiServer := api.NewServer(statsAnalyzer, detectionEngine)
+	// Add mitigators
+	// Example: Add Firewall Mitigator (local)
+	mitigationManager.AddMitigator(&mitigation.FirewallMitigator{})
+	
+	// Example: Add MikroTik Mitigator if configured via ENV
+	if mkAddr := os.Getenv("MIKROTIK_ADDR"); mkAddr != "" {
+		mkUser := os.Getenv("MIKROTIK_USER")
+		mkPass := os.Getenv("MIKROTIK_PASS")
+		mitigationManager.AddMitigator(mitigation.NewMikroTikMitigator(mkAddr, mkUser, mkPass))
+		log.Printf("Added MikroTik mitigator at %s", mkAddr)
+	}
+
+	// Pass Redis store and Mitigation Manager to detector
+	detectionEngine := detector.NewDetectionEngine(statsAnalyzer, redisStore, mitigationManager)
+	
+	apiServer := api.NewServer(statsAnalyzer, detectionEngine, mitigationManager)
 
 	// Start cleanup for stale stats (e.g., every 1 minute, delete entries older than 5 minutes)
 	statsAnalyzer.StartCleanup(1*time.Minute, 5*time.Minute)
+	
+	// Start automatic unblock loop
+	mitigationManager.StartUnblockLoop()
 
 	// WaitGroups for graceful shutdown
 	var parserWg sync.WaitGroup
@@ -94,24 +115,29 @@ func main() {
 	// These workers read raw packets and parse them into flow records
 	internal.StartWorkerPool(numWorkers, func() {
 		for packet := range packetQueue {
-			flows, err := parser.ParsePacket(packet)
+			flows, err := parser.ParseNetFlowV5(packet)
 			if err != nil {
 				// Log error but continue processing other packets
 				// In high volume, maybe rate limit logging
 				// log.Printf("Error parsing packet: %v", err)
 				continue
 			}
-			for _, flow := range flows {
-				flowQueue <- flow
-			}
+			
+			// Push batch to flowQueue
+			// This is efficient: passing a slice pointer
+			flowQueue <- flows
 		}
 	}, &parserWg)
 
 	// Start Analyzer Workers
 	// These workers aggregate flow records into statistics
 	internal.StartWorkerPool(numWorkers, func() {
-		for flow := range flowQueue {
-			statsAnalyzer.ProcessFlow(flow)
+		for flowBatch := range flowQueue {
+			for _, flow := range flowBatch {
+				statsAnalyzer.ProcessFlow(flow)
+			}
+			// Return batch to pool
+			parser.ReturnFlowsToPool(flowBatch)
 		}
 	}, &analyzerWg)
 
@@ -143,6 +169,7 @@ func main() {
 	
 	// 2. Stop detection engine
 	detectionEngine.Stop()
+	mitigationManager.Stop()
 	
 	// 3. Close packet queue to signal parsers to stop
 	close(packetQueue)

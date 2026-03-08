@@ -10,6 +10,7 @@ type FlowRecord struct {
 	Packets    uint32
 	Bytes      uint32
 	Timestamp  int64
+	TCPFlags   uint8 // Added TCP Flags
 }
 
 // TrafficStats represents aggregated traffic statistics for an IP
@@ -18,13 +19,23 @@ type TrafficStats struct {
 	PPS      uint64 // Total Packets (Accumulated)
 	BPS      uint64 // Total Bytes (Accumulated)
 	Flows    uint64
-	LastSeen int64  // Unix timestamp of last update
+	LastSeen int64 // Unix timestamp of last update
+	
+	// Extended metrics for DDoS detection
+	UDPPackets  uint64
+	TCPPackets  uint64
+	ICMPPackets uint64
+	SYNPackets  uint64
+	DNSPackets  uint64
+	NTPPackets  uint64
 }
 
 // AttackEvent represents a detected attack
 type AttackEvent struct {
 	IP         uint32
 	AttackType string
-	PPS        uint64
+	PPS        uint64 // Current PPS when attack detected
+	BPS        uint64 // Current BPS when attack detected
 	Timestamp  int64
+	Details    map[string]interface{} // Extra details about the attack
 }
