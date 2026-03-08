@@ -28,6 +28,50 @@ function formatTelegramMessage(payload) {
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
+  const parseRiskReason = (reason) => {
+    const raw = String(reason || "");
+    const parts = raw.split(":");
+    if (parts.length < 3) {
+      return {
+        sourceLabel: "Signal",
+        key: raw,
+        deltaRaw: "0",
+        deltaNum: 0,
+      };
+    }
+    const [source, key, delta] = parts;
+    const sourceLabel =
+      source === "ip"
+        ? "IP"
+        : source === "domain"
+          ? "Domain"
+          : source === "fingerprint"
+            ? "Fingerprint"
+            : source === "correlation"
+              ? "Correlation"
+              : source;
+    const deltaNum = Number(String(delta).replace(/[^\d+-]/g, ""));
+    return {
+      sourceLabel,
+      key,
+      deltaRaw: delta,
+      deltaNum: Number.isFinite(deltaNum) ? deltaNum : 0,
+    };
+  };
+  const formatRiskReason = (reason) => {
+    const parsed = parseRiskReason(reason);
+    const emoji =
+      parsed.deltaNum >= 30
+        ? "🔴"
+        : parsed.deltaNum >= 15
+          ? "🟠"
+          : parsed.deltaNum > 0
+            ? "🟡"
+            : parsed.deltaNum < 0
+              ? "🟢"
+              : "⚪";
+    return `${emoji} ${esc(parsed.sourceLabel)} ${esc(parsed.key)} (${esc(parsed.deltaRaw)})`;
+  };
 
   const lines = [];
 
@@ -63,8 +107,31 @@ function formatTelegramMessage(payload) {
     if (payload.threats?.length) {
       lines.push(`⚠️ <b>Threats:</b> ${payload.threats.map(esc).join(", ")}`);
     }
+    if (payload.threatScore !== null && payload.threatScore !== undefined) {
+      const level = payload.threatLevel ? ` (${esc(payload.threatLevel)})` : "";
+      lines.push(`📊 <b>Threat Score:</b> ${esc(payload.threatScore)}/100${level}`);
+    }
+    if (Array.isArray(payload.threatReasons) && payload.threatReasons.length > 0) {
+      const sortedReasons = [...payload.threatReasons].sort((a, b) => {
+        const da = Math.abs(parseRiskReason(a).deltaNum);
+        const db = Math.abs(parseRiskReason(b).deltaNum);
+        return db - da;
+      });
+      lines.push(`🧠 <b>Risk Signals:</b>`);
+      for (const reason of sortedReasons) {
+        lines.push(`   ${formatRiskReason(reason)}`);
+      }
+    }
     if (payload.country) {
       lines.push(`🗺️ <b>Country:</b> ${esc(payload.country)}`);
+    }
+    if (payload.city) {
+      lines.push(`🏙️ <b>City:</b> ${esc(payload.city)}`);
+    }
+    if (payload.asn || payload.asnOrg) {
+      const asnValue = payload.asn ? `AS${esc(payload.asn)}` : "-";
+      const asnOrgValue = payload.asnOrg ? esc(payload.asnOrg) : "-";
+      lines.push(`🏢 <b>ASN:</b> ${asnValue} | ${asnOrgValue}`);
     }
     if (payload.app) {
       lines.push(`📱 <b>App:</b> ${esc(payload.app)}`);

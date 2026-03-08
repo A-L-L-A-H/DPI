@@ -131,6 +131,82 @@ function detectAppCached(domain) {
   }
   return result;
 }
+
+const IP_THREAT_WEIGHTS = Object.freeze({
+  Malware: 35,
+  Phishing: 28,
+  Tor: 18,
+  Spam: 12,
+});
+
+const DOMAIN_THREAT_WEIGHTS = Object.freeze({
+  c2_threatfox: 40,
+  malware_abuse_ch: 35,
+  threat_intel: 25,
+  fake_scam: 22,
+  nrd_7d: 15,
+  nrd_14d: 10,
+  badware_hoster: 20,
+  proxy_bypass: 18,
+  url_shortener: 8,
+  popup_ads: 6,
+  "1hosts_xtra": 8,
+});
+
+const CATEGORY_RISK_WEIGHTS = Object.freeze({
+  "Suspicious & Malicious": 18,
+  Threats: 16,
+  "Security & VPN": 5,
+  "Software & Dev Tools": 5,
+  "Advertising & Analytics": -4,
+  "Social Media & Media": -8,
+});
+
+function computeThreatRiskContext({ ipThreats, domThreats, category }) {
+  const ipList = [...new Set(Array.isArray(ipThreats) ? ipThreats : [])];
+  const domList = [...new Set(Array.isArray(domThreats) ? domThreats : [])];
+  const reasons = [];
+  let score = 0;
+
+  for (const t of ipList) {
+    const w = IP_THREAT_WEIGHTS[t] ?? 15;
+    score += w;
+    reasons.push(`ip:${t}:${w >= 0 ? "+" : ""}${w}`);
+  }
+
+  for (const t of domList) {
+    const w = DOMAIN_THREAT_WEIGHTS[t] ?? 10;
+    score += w;
+    reasons.push(`domain:${t}:${w >= 0 ? "+" : ""}${w}`);
+  }
+
+  if (ipList.length > 0 && domList.length > 0) {
+    score += 15;
+    reasons.push("correlation:ip+domain:+15");
+  }
+
+  if (category && CATEGORY_RISK_WEIGHTS[category] !== undefined) {
+    const w = CATEGORY_RISK_WEIGHTS[category];
+    score += w;
+    reasons.push(`fingerprint:${category}:${w >= 0 ? "+" : ""}${w}`);
+  }
+
+  const combined = [...new Set([...ipList, ...domList])];
+  if (combined.length === 0) {
+    return { score: null, level: null, reasons: [] };
+  }
+
+  const clamped = Math.max(1, Math.min(100, score));
+  const level =
+    clamped >= 85
+      ? "Critical"
+      : clamped >= 65
+        ? "High"
+        : clamped >= 40
+          ? "Medium"
+          : "Low";
+  return { score: clamped, level, reasons };
+}
 import {
   initMaxMind,
   lookupGeo,
@@ -536,21 +612,6 @@ server.on("message", (msg, rinfo) => {
           globalCounters.totalThreatsAllTime += ipThreats.length;
           summary.threatCountAllTime += ipThreats.length;
           tickThreatTimeSeries(ipThreats, sender);
-          // Fire webhook: threat detected via IP blocklist
-          fireThreatEvent({
-            senderIP: sender,
-            hostname: senderHosts[sender]?.hostname || "unknown",
-            srcIP,
-            domain,
-            dstIP,
-            threats: ipThreats,
-            country: geo.country || null,
-            city: geo.city || null,
-            app: app || null,
-            category: category || null,
-            asn: geo.asn || null,
-            asnOrg: geo.asnOrg || null,
-          });
         }
       } catch (e) {
         // ignore threat lookup errors
@@ -571,28 +632,37 @@ server.on("message", (msg, rinfo) => {
           globalCounters.totalThreatsAllTime += domThreats.length;
           summary.threatCountAllTime += domThreats.length;
           tickThreatTimeSeries(domThreats, sender);
-          // Fire webhook: threat detected via domain feed
-          fireThreatEvent({
-            senderIP: sender,
-            hostname: senderHosts[sender]?.hostname || "unknown",
-            srcIP,
-            domain,
-            dstIP,
-            threats: domThreats,
-            country: geo.country || null,
-            city: geo.city || null,
-            app: app || null,
-            category: category || null,
-            asn: geo.asn || null,
-            asnOrg: geo.asnOrg || null,
-          });
         }
       } catch (e) {
         // ignore domain threat lookup errors
       }
 
       // Track threats per srcIP (client-level threat tracking)
-      const allThreats = [...ipThreats, ...domThreats];
+      const allThreats = Array.from(new Set([...ipThreats, ...domThreats]));
+      if (allThreats.length > 0) {
+        const risk = computeThreatRiskContext({
+          ipThreats,
+          domThreats,
+          category,
+        });
+        fireThreatEvent({
+          senderIP: sender,
+          hostname: senderHosts[sender]?.hostname || "unknown",
+          srcIP,
+          domain,
+          dstIP,
+          threats: allThreats,
+          threatScore: risk.score,
+          threatLevel: risk.level,
+          threatReasons: risk.reasons,
+          country: geo.country || null,
+          city: geo.city || null,
+          app: app || null,
+          category: category || null,
+          asn: geo.asn || null,
+          asnOrg: geo.asnOrg || null,
+        });
+      }
       if (allThreats.length > 0) {
         summary.threatenedQueries = (summary.threatenedQueries || 0) + 1;
         globalCounters.totalThreatenedQueriesAllTime += 1;
