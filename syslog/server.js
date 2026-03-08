@@ -58,6 +58,8 @@ import {
   SUMMARY_CLEANUP_INTERVAL_MS,
   BLOCKLIST_REFRESH_INTERVAL_MS,
   DOMAIN_THREAT_REFRESH_INTERVAL_MS,
+  DOMAIN_THREAT_FEEDS,
+  THREAT_CATEGORIES,
 } from "./config.js";
 
 import {
@@ -132,35 +134,68 @@ function detectAppCached(domain) {
   return result;
 }
 
-const IP_THREAT_WEIGHTS = Object.freeze({
-  Malware: 35,
-  Phishing: 28,
-  Tor: 18,
-  Spam: 12,
-});
+function buildWeightedMap(keys, defaultWeight, overrides) {
+  const base = Object.fromEntries((keys || []).map((k) => [k, defaultWeight]));
+  return { ...base, ...overrides };
+}
 
-const DOMAIN_THREAT_WEIGHTS = Object.freeze({
-  c2_threatfox: 40,
-  malware_abuse_ch: 35,
-  threat_intel: 25,
-  fake_scam: 22,
-  nrd_7d: 15,
-  nrd_14d: 10,
-  badware_hoster: 20,
-  proxy_bypass: 18,
-  url_shortener: 8,
-  popup_ads: 6,
-  "1hosts_xtra": 8,
-});
+function readFingerprintCategories() {
+  try {
+    const content = fs.readFileSync(
+      new URL("./fingerprints.js", import.meta.url),
+      "utf8",
+    );
+    const re = /category:\s*"([^"]+)"/g;
+    const set = new Set();
+    for (const m of content.matchAll(re)) set.add(m[1]);
+    return Array.from(set);
+  } catch {
+    return [];
+  }
+}
 
-const CATEGORY_RISK_WEIGHTS = Object.freeze({
-  "Suspicious & Malicious": 18,
-  Threats: 16,
-  "Security & VPN": 5,
-  "Software & Dev Tools": 5,
-  "Advertising & Analytics": -4,
-  "Social Media & Media": -8,
-});
+const IP_THREAT_WEIGHTS = Object.freeze(
+  buildWeightedMap(THREAT_CATEGORIES, 15, {
+    Malware: 35,
+    Phishing: 28,
+    Tor: 18,
+    Spam: 12,
+  }),
+);
+
+const DOMAIN_THREAT_WEIGHTS = Object.freeze(
+  buildWeightedMap(Object.keys(DOMAIN_THREAT_FEEDS), 10, {
+    c2_threatfox: 40,
+    malware_abuse_ch: 35,
+    threat_intel: 25,
+    fake_scam: 22,
+    nrd_7d: 15,
+    nrd_14d: 10,
+    badware_hoster: 20,
+    proxy_bypass: 18,
+    url_shortener: 8,
+    popup_ads: 6,
+    "1hosts_xtra": 8,
+    adult_content: 6,
+    gambling: 6,
+    piracy: 6,
+  }),
+);
+
+const CATEGORY_RISK_WEIGHTS = Object.freeze(
+  buildWeightedMap(
+    [...new Set([...readFingerprintCategories(), "Threats", "Unknown"])],
+    0,
+    {
+      "Suspicious & Malicious": 18,
+      Threats: 16,
+      "Security & VPN": 5,
+      "Software & Dev Tools": 5,
+      "Advertising & Analytics": -4,
+      "Social Media & Media": -8,
+    },
+  ),
+);
 
 function computeThreatRiskContext({ ipThreats, domThreats, category }) {
   const ipList = [...new Set(Array.isArray(ipThreats) ? ipThreats : [])];
@@ -206,6 +241,83 @@ function computeThreatRiskContext({ ipThreats, domThreats, category }) {
           ? "Medium"
           : "Low";
   return { score: clamped, level, reasons };
+}
+
+function parseThreatReason(reason) {
+  const raw = String(reason || "");
+  const parts = raw.split(":");
+  if (parts.length < 3) {
+    return { key: raw || "unknown", delta: 0 };
+  }
+  const source = parts[0];
+  const signal = parts[1];
+  const deltaRaw = parts[2];
+  const delta = Number(String(deltaRaw).replace(/[^\d+-]/g, ""));
+  return {
+    key: `${source}:${signal}`,
+    delta: Number.isFinite(delta) ? delta : 0,
+  };
+}
+
+function buildThreatRiskBreakdown(items) {
+  const histogram = {
+    low_0_39: 0,
+    medium_40_64: 0,
+    high_65_84: 0,
+    critical_85_100: 0,
+  };
+  const reasonAgg = {};
+  let scoredEvents = 0;
+
+  for (const r of items || []) {
+    const score = Number(r?.threatScore);
+    if (Number.isFinite(score)) {
+      scoredEvents += 1;
+      if (score >= 85) histogram.critical_85_100 += 1;
+      else if (score >= 65) histogram.high_65_84 += 1;
+      else if (score >= 40) histogram.medium_40_64 += 1;
+      else histogram.low_0_39 += 1;
+    }
+
+    for (const reason of r?.threatReasons || []) {
+      const parsed = parseThreatReason(reason);
+      if (!reasonAgg[parsed.key]) {
+        reasonAgg[parsed.key] = {
+          key: parsed.key,
+          hits: 0,
+          totalDelta: 0,
+          positiveHits: 0,
+          negativeHits: 0,
+        };
+      }
+      reasonAgg[parsed.key].hits += 1;
+      reasonAgg[parsed.key].totalDelta += parsed.delta;
+      if (parsed.delta > 0) reasonAgg[parsed.key].positiveHits += 1;
+      if (parsed.delta < 0) reasonAgg[parsed.key].negativeHits += 1;
+    }
+  }
+
+  const topReasonContributors = Object.values(reasonAgg)
+    .sort((a, b) => {
+      const byImpact = Math.abs(b.totalDelta) - Math.abs(a.totalDelta);
+      if (byImpact !== 0) return byImpact;
+      return b.hits - a.hits;
+    })
+    .slice(0, 15)
+    .map((x) => ({
+      key: x.key,
+      hits: x.hits,
+      totalDelta: x.totalDelta,
+      averageDelta: x.hits ? Number((x.totalDelta / x.hits).toFixed(2)) : 0,
+      positiveHits: x.positiveHits,
+      negativeHits: x.negativeHits,
+    }));
+
+  return {
+    scoredEvents,
+    histogram,
+    topReasonContributors,
+  };
 }
 import {
   initMaxMind,
@@ -639,8 +751,9 @@ server.on("message", (msg, rinfo) => {
 
       // Track threats per srcIP (client-level threat tracking)
       const allThreats = Array.from(new Set([...ipThreats, ...domThreats]));
+      let risk = { score: null, level: null, reasons: [] };
       if (allThreats.length > 0) {
-        const risk = computeThreatRiskContext({
+        risk = computeThreatRiskContext({
           ipThreats,
           domThreats,
           category,
@@ -735,6 +848,9 @@ server.on("message", (msg, rinfo) => {
         asn: geo.asn || null,
         asnOrg: geo.asnOrg || null,
         threats: Array.from(new Set([...ipThreats, ...domThreats])),
+        threatScore: risk.score,
+        threatLevel: risk.level,
+        threatReasons: risk.reasons,
       };
 
       try {
@@ -974,6 +1090,10 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
         ? Array.from(threatExamples[category]).slice(0, 10)
         : [],
     }));
+  const recentThreatsForRisk = (summary.recent || []).filter(
+    (r) => r.threats && r.threats.length > 0,
+  );
+  const threatRiskBreakdown = buildThreatRiskBreakdown(recentThreatsForRisk);
 
   // --- Aggregasi per ASN (pre-aggregated) ---
   const topASNs = Object.entries(summary.asnCounts)
@@ -1041,6 +1161,7 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
     topCountries,
     topASNs,
     topThreats,
+    threatRiskBreakdown,
   };
 });
 

@@ -219,6 +219,83 @@ function buildSystemSection(
   };
 }
 
+function parseThreatReason(reason) {
+  const raw = String(reason || "");
+  const parts = raw.split(":");
+  if (parts.length < 3) {
+    return { key: raw || "unknown", delta: 0 };
+  }
+  const source = parts[0];
+  const signal = parts[1];
+  const deltaRaw = parts[2];
+  const delta = Number(String(deltaRaw).replace(/[^\d+-]/g, ""));
+  return {
+    key: `${source}:${signal}`,
+    delta: Number.isFinite(delta) ? delta : 0,
+  };
+}
+
+function buildThreatRiskBreakdown(recentThreats) {
+  const histogram = {
+    low_0_39: 0,
+    medium_40_64: 0,
+    high_65_84: 0,
+    critical_85_100: 0,
+  };
+  const reasonAgg = {};
+  let scoredEvents = 0;
+
+  for (const r of recentThreats || []) {
+    const score = Number(r?.threatScore);
+    if (Number.isFinite(score)) {
+      scoredEvents += 1;
+      if (score >= 85) histogram.critical_85_100 += 1;
+      else if (score >= 65) histogram.high_65_84 += 1;
+      else if (score >= 40) histogram.medium_40_64 += 1;
+      else histogram.low_0_39 += 1;
+    }
+
+    for (const reason of r?.threatReasons || []) {
+      const parsed = parseThreatReason(reason);
+      if (!reasonAgg[parsed.key]) {
+        reasonAgg[parsed.key] = {
+          key: parsed.key,
+          hits: 0,
+          totalDelta: 0,
+          positiveHits: 0,
+          negativeHits: 0,
+        };
+      }
+      reasonAgg[parsed.key].hits += 1;
+      reasonAgg[parsed.key].totalDelta += parsed.delta;
+      if (parsed.delta > 0) reasonAgg[parsed.key].positiveHits += 1;
+      if (parsed.delta < 0) reasonAgg[parsed.key].negativeHits += 1;
+    }
+  }
+
+  const topReasonContributors = Object.values(reasonAgg)
+    .sort((a, b) => {
+      const byImpact = Math.abs(b.totalDelta) - Math.abs(a.totalDelta);
+      if (byImpact !== 0) return byImpact;
+      return b.hits - a.hits;
+    })
+    .slice(0, 15)
+    .map((x) => ({
+      key: x.key,
+      hits: x.hits,
+      totalDelta: x.totalDelta,
+      averageDelta: x.hits ? Number((x.totalDelta / x.hits).toFixed(2)) : 0,
+      positiveHits: x.positiveHits,
+      negativeHits: x.negativeHits,
+    }));
+
+  return {
+    scoredEvents,
+    histogram,
+    topReasonContributors,
+  };
+}
+
 /**
  * Build a sender detail card object. Used both when iterating all senders
  * (global mode) and for the single-sender card (per-sender mode).
@@ -814,6 +891,7 @@ export function buildStatsPayload(opts) {
   const recentThreats = globalRecent
     .filter((r) => r.threats && r.threats.length > 0)
     .slice(0, 20);
+  const threatRiskBreakdown = buildThreatRiskBreakdown(recentThreats);
 
   // ── Clients with threats ───────────────────────────────────────────────────
   const clientsWithThreats = isGlobal
@@ -995,6 +1073,7 @@ export function buildStatsPayload(opts) {
       topClients: clientsWithThreats.slice(0, 20),
       blocklistSummary: blockSummary,
       domainFeedSummary: domainFeedSummary,
+      riskBreakdown: threatRiskBreakdown,
     },
 
     // ── Pending queries ──
