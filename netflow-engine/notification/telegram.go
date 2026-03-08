@@ -42,11 +42,18 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 	}
 
 	ipStr := utils.IntToIP(event.IP)
+	flowVersion := "unknown"
+	if event.Details != nil {
+		if v, ok := event.Details["flow_version"]; ok {
+			flowVersion = fmt.Sprintf("%v", v)
+		}
+	}
 	
 	// Format the message
 	msg := fmt.Sprintf(
 		"⚠️ *DDoS DETECTED!* ⚠️\n\n"+
 			"🛑 *Target IP:* `%s`\n"+
+			"🔢 *Flow Version:* v%s\n"+
 			"🔥 *Attack Type:* %s\n"+
 			"🚀 *Speed:* %d PPS / %d Mbps\n"+
 			"⏱ *Time:* %s\n"+
@@ -54,6 +61,7 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 			"📦 *App:* `%s`\n\n"+
 			"🛡 *Action:* Mitigation Triggered ✅",
 		ipStr,
+		flowVersion,
 		event.AttackType,
 		event.PPS,
 		event.BPS/1024/1024*8, // Convert Bytes/s to Mbps roughly

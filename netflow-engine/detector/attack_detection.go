@@ -154,11 +154,12 @@ func (d *DetectionEngine) detect() {
 				BPS:        bps,
 				Timestamp:  now,
 				Details: map[string]interface{}{
-					"udp_pps":  udpPPS,
-					"syn_pps":  synPPS,
-					"dns_pps":  dnsPPS,
-					"ntp_pps":  ntpPPS,
-					"icmp_pps": icmpPPS,
+					"udp_pps":      udpPPS,
+					"syn_pps":      synPPS,
+					"dns_pps":      dnsPPS,
+					"ntp_pps":      ntpPPS,
+					"icmp_pps":     icmpPPS,
+					"flow_version": stat.FlowVersion,
 				},
 			}
 			muAttacks.Lock()

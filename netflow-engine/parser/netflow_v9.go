@@ -97,6 +97,7 @@ func parseV9DataFlowSet(sourceID uint32, templateID uint16, unixSecs uint32, dat
 
 		fieldOffset := 0
 		flow := types.FlowRecord{
+			FlowVersion: 9,
 			Timestamp: int64(unixSecs),
 		}
 

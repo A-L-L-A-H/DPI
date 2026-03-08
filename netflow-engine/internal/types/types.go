@@ -6,6 +6,7 @@ type FlowRecord struct {
 	DstIP      uint32
 	SrcPort    uint16
 	DstPort    uint16
+	FlowVersion uint16
 	Protocol   uint8
 	Packets    uint32
 	Bytes      uint32
@@ -19,6 +20,7 @@ type TrafficStats struct {
 	PPS      uint64 // Total Packets (Accumulated)
 	BPS      uint64 // Total Bytes (Accumulated)
 	Flows    uint64
+	FlowVersion uint16
 	LastSeen int64 // Unix timestamp of last update
 	
 	// Extended metrics for DDoS detection

@@ -87,6 +87,7 @@ func ParseNetFlowV5(packet []byte) ([]types.FlowRecord, error) {
 			DstIP:     dstIP,
 			SrcPort:   srcPort,
 			DstPort:   dstPort,
+			FlowVersion: 5,
 			Protocol:  protocol,
 			Packets:   packets,
 			Bytes:     bytes,
