@@ -386,12 +386,23 @@ func (m *BGPManager) announceBlackhole(cidr string) error {
 	m.blacklisted[cidr] = true
 	m.mu.Unlock()
 
+	// Parse CIDR properly to separate IP and Mask
+	ip, ipNet, err := net.ParseCIDR(cidr)
+	if err != nil {
+		// Rollback map
+		m.mu.Lock()
+		delete(m.blacklisted, cidr)
+		m.mu.Unlock()
+		return fmt.Errorf("invalid cidr %s: %v", cidr, err)
+	}
+	ones, _ := ipNet.Mask.Size()
+
 	// log.Printf("[GoBGP] Announcing blackhole: %s", cidr)
 
 	// Create NLRI (IP Prefix)
 	nlri, err := anypb.New(&gobgpapi.IPAddressPrefix{
-		Prefix:    cidr,
-		PrefixLen: getPrefixLen(cidr),
+		Prefix:    ip.String(), // Use clean IP string
+		PrefixLen: uint32(ones),
 	})
 	if err != nil {
 		return err
@@ -493,8 +504,15 @@ func (m *BGPManager) syncBlacklist() {
 		for _, ip := range ips {
 			if ip != "" && !strings.Contains(ip, "/") {
 				cidr := ip + "/32"
+				// Validate IP before announcing
+				if _, _, err := net.ParseCIDR(cidr); err != nil {
+					log.Printf("[Fetcher-Warning] Invalid IP format skipped: %s", ip)
+					continue
+				}
 				fetched[cidr] = true
-				m.announceBlackhole(cidr)
+				if err := m.announceBlackhole(cidr); err != nil {
+					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
+				}
 			}
 		}
 	}
@@ -507,8 +525,15 @@ func (m *BGPManager) syncBlacklist() {
 		gotCIDR = true
 		for _, cidr := range cidrs {
 			if cidr != "" {
+				// Validate CIDR before announcing
+				if _, _, err := net.ParseCIDR(cidr); err != nil {
+					log.Printf("[Fetcher-Warning] Invalid CIDR format skipped: %s", cidr)
+					continue
+				}
 				fetched[cidr] = true
-				m.announceBlackhole(cidr)
+				if err := m.announceBlackhole(cidr); err != nil {
+					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
+				}
 			}
 		}
 	}
