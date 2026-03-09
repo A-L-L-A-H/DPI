@@ -212,6 +212,10 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 				NeighborAddress: p.Address,
 				PeerAsn:         p.ASN,
 			},
+			// Enable RouteServer mode to ensure routes are reflected/advertised
+			RouteServer: &gobgpapi.RouteServer{
+				RouteServerClient: true,
+			},
 		},
 	})
 }
