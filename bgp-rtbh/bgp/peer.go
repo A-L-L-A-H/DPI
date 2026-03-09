@@ -2,6 +2,7 @@ package bgp
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -13,6 +14,8 @@ import (
 )
 
 // AddBGPPeer adds a peer to the BGP server with appropriate policies
+// FIX ROUTE LEAK: Uses RouteServer client mode + explicit AddPolicyAssignment
+// instead of embedded ApplyPolicy which doesn't reliably filter locally-originated routes
 func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
 	assignedPolicies := []*gobgpapi.Policy{}
 
@@ -45,9 +48,15 @@ func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
 	for i, pol := range safePolicies {
 		policyNames[i] = pol.Name
 	}
-	log.Printf("Assigning policies to %s: Export=%v, Import=[DROP-ALL]", p.Address, policyNames)
+	log.Printf("[GoBGP] Assigning policies to %s: Export=%v, Import=[DROP-ALL]", p.Address, policyNames)
 
-	return m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
+	// Step 1: Add peer as RouteServer client (enables per-peer RIB and policy evaluation)
+	// Without RS-client mode, GoBGP may not apply per-peer export policies correctly
+	// for locally-originated routes (AddPath). RS-client mode ensures each peer gets
+	// its own ADJ-RIB-OUT filtered through its assigned export policies.
+	// Note: Our export policy already sets NextHop to 192.0.2.1 via NexthopAction,
+	// so RS-client's "don't auto-modify next-hop" behavior is not a problem.
+	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
 		Peer: &gobgpapi.Peer{
 			Conf: &gobgpapi.PeerConf{
 				NeighborAddress: p.Address,
@@ -64,26 +73,60 @@ func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
 					},
 				},
 			},
-			ApplyPolicy: &gobgpapi.ApplyPolicy{
-				ExportPolicy: &gobgpapi.PolicyAssignment{
-					DefaultAction: gobgpapi.RouteAction_REJECT,
-					Policies:      safePolicies,
-				},
-				ImportPolicy: &gobgpapi.PolicyAssignment{
-					DefaultAction: gobgpapi.RouteAction_REJECT,
-					Policies:      importPolicies,
-				},
+			RouteServer: &gobgpapi.RouteServer{
+				RouteServerClient: true,
 			},
 		},
 	})
+	if err != nil {
+		return fmt.Errorf("failed to add peer %s: %v", p.Address, err)
+	}
+
+	// Step 2: Assign Export Policy via explicit API call
+	// This is more reliable than embedded ApplyPolicy for per-peer filtering
+	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
+		Assignment: &gobgpapi.PolicyAssignment{
+			Name:          p.Address,
+			Direction:     gobgpapi.PolicyDirection_EXPORT,
+			Policies:      safePolicies,
+			DefaultAction: gobgpapi.RouteAction_REJECT,
+		},
+	})
+	if err != nil {
+		// Rollback: remove peer if policy assignment fails
+		_ = m.server.DeletePeer(context.Background(), &gobgpapi.DeletePeerRequest{Address: p.Address})
+		return fmt.Errorf("failed to set export policy for %s: %v", p.Address, err)
+	}
+
+	// Step 3: Assign Import Policy (reject all inbound routes)
+	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
+		Assignment: &gobgpapi.PolicyAssignment{
+			Name:          p.Address,
+			Direction:     gobgpapi.PolicyDirection_IMPORT,
+			Policies:      importPolicies,
+			DefaultAction: gobgpapi.RouteAction_REJECT,
+		},
+	})
+	if err != nil {
+		log.Printf("[GoBGP] Warning: Failed to set import policy for %s: %v (peer still added)", p.Address, err)
+	}
+
+	return nil
 }
 
 // RemoveBGPPeer removes a peer from the BGP server
 func (m *BGPManager) RemoveBGPPeer(address string) error {
+	// Clean up both export and import policy assignments
 	_ = m.server.DeletePolicyAssignment(context.Background(), &gobgpapi.DeletePolicyAssignmentRequest{
 		Assignment: &gobgpapi.PolicyAssignment{
 			Name:      address,
 			Direction: gobgpapi.PolicyDirection_EXPORT,
+		},
+	})
+	_ = m.server.DeletePolicyAssignment(context.Background(), &gobgpapi.DeletePolicyAssignmentRequest{
+		Assignment: &gobgpapi.PolicyAssignment{
+			Name:      address,
+			Direction: gobgpapi.PolicyDirection_IMPORT,
 		},
 	})
 

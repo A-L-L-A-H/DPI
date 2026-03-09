@@ -1,14 +1,17 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NextBGP Command Center</title>
-    
+
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
 
     <!-- Tailwind Configuration -->
     <script>
@@ -53,22 +56,27 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <style>
-        [x-cloak] { display: none !important; }
-        
+        [x-cloak] {
+            display: none !important;
+        }
+
         /* Custom Scrollbar */
         ::-webkit-scrollbar {
             width: 8px;
             height: 8px;
         }
+
         ::-webkit-scrollbar-track {
-            background: #111827; 
+            background: #111827;
         }
+
         ::-webkit-scrollbar-thumb {
-            background: #374151; 
+            background: #374151;
             border-radius: 4px;
         }
+
         ::-webkit-scrollbar-thumb:hover {
-            background: #4b5563; 
+            background: #4b5563;
         }
 
         .glass-panel {
@@ -92,12 +100,12 @@
                 filterDynamic: false,
                 peers: [],
                 logs: [],
-                
+
                 // Search & Pagination
                 searchQuery: '',
                 currentPage: 1,
                 itemsPerPage: 50,
-                
+
                 // Modals
                 showManualBlackholeModal: false,
                 manualBlackhole: { prefix: '' },
@@ -105,22 +113,25 @@
                 showEditPeerModal: false,
                 showConfigModal: false,
                 showPeerDetailModal: false,
-                
+
                 // Forms
                 newPeer: { address: '', asn: '', tenant_name: '', route_types: ['dynamic'] },
                 editingPeer: { old_address: '', address: '', asn: '', tenant_name: '', route_types: [] },
                 selectedPeer: null,
                 generatedConfig: '',
-                
+
+                // Notifications
+                notifications: [],
+
                 // Charts
                 threatChart: null,
                 compositionChart: null,
                 chartHistory: [], // { time: 'HH:MM:SS', total: 0, dynamic: 0 }
-                
+
                 init() {
                     this.fetchData();
                     this.initCharts();
-                    
+
                     // Poll every 5s
                     setInterval(() => {
                         this.fetchData();
@@ -226,7 +237,7 @@
                         this.threatChart.data.labels.push(now);
                         this.threatChart.data.datasets[0].data.push(total);
                         this.threatChart.data.datasets[1].data.push(dynamic);
-                        
+
                         // Keep last 20 points
                         if (this.threatChart.data.labels.length > 20) {
                             this.threatChart.data.labels.shift();
@@ -250,11 +261,11 @@
                         await Promise.all([
                             this.fetchStatus(),
                             this.fetchLogs(),
-                            (this.tab === 'dashboard' || this.tab === 'peers') ? this.fetchRoutes() : null,
-                            (this.tab === 'peers') ? this.fetchPeers() : null,
+                            this.fetchRoutes(),
+                            this.fetchPeers(),
                             (this.tab === 'settings') ? this.fetchConfig() : null
                         ]);
-                        
+
                         this.updateCharts();
 
                     } catch (e) {
@@ -270,7 +281,7 @@
                         this.stats = { ...this.stats, ...data };
                     }
                 },
-                
+
                 async fetchLogs() {
                     const res = await fetch('/api/logs');
                     if (res.ok) this.logs = await res.json() || [];
@@ -282,7 +293,7 @@
                         const data = await res.json();
                         this.routes = data.routes || [];
                         // Update stats locally just in case
-                        this.stats.route_count = this.routes.length; 
+                        this.stats.route_count = this.routes.length;
                         this.applyFilter();
                     }
                 },
@@ -306,7 +317,7 @@
                     try {
                         const res = await fetch('/api/routes', {
                             method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
+                            headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(this.manualBlackhole)
                         });
                         if (res.ok) {
@@ -325,7 +336,7 @@
                     try {
                         const res = await fetch('/api/config', {
                             method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
+                            headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(this.config)
                         });
                         if (res.ok) {
@@ -336,13 +347,13 @@
                         }
                     } catch (e) { alert('Error: ' + e.message); }
                 },
-                
+
                 // Peer Actions
                 async addPeer() {
                     try {
                         const res = await fetch('/api/peers', {
                             method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
+                            headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(this.newPeer)
                         });
                         if (res.ok) {
@@ -356,20 +367,20 @@
                         }
                     } catch (e) { alert(e.message); }
                 },
-                
+
                 async deletePeer(address) {
-                    if(!confirm('Remove peer ' + address + '?')) return;
+                    if (!confirm('Remove peer ' + address + '?')) return;
                     const res = await fetch('/api/peers?address=' + address, { method: 'DELETE' });
-                    if(res.ok) this.fetchPeers();
+                    if (res.ok) this.fetchPeers();
                 },
 
                 async updatePeer() {
-                     const res = await fetch('/api/peers', {
+                    const res = await fetch('/api/peers', {
                         method: 'PUT',
-                        headers: {'Content-Type': 'application/json'},
+                        headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(this.editingPeer)
                     });
-                    if(res.ok) {
+                    if (res.ok) {
                         this.showEditPeerModal = false;
                         this.fetchPeers();
                     } else {
@@ -379,16 +390,16 @@
 
                 // --- Helpers ---
                 applyFilter() {
-                    this.filteredRoutes = this.filterDynamic 
-                        ? this.routes.filter(r => r.source === 'dynamic') 
+                    this.filteredRoutes = this.filterDynamic
+                        ? this.routes.filter(r => r.source === 'dynamic')
                         : this.routes;
                 },
-                
+
                 toggleDynamicFilter() {
                     this.filterDynamic = !this.filterDynamic;
                     this.applyFilter();
                 },
-                
+
                 get paginatedRoutes() {
                     let routes = this.filteredRoutes;
                     if (this.searchQuery) {
@@ -400,14 +411,14 @@
                 },
 
                 get totalPages() {
-                    const count = this.searchQuery 
-                        ? this.filteredRoutes.filter(r => r.prefix.toLowerCase().includes(this.searchQuery.toLowerCase())).length 
+                    const count = this.searchQuery
+                        ? this.filteredRoutes.filter(r => r.prefix.toLowerCase().includes(this.searchQuery.toLowerCase())).length
                         : this.filteredRoutes.length;
                     return Math.ceil(count / this.itemsPerPage);
                 },
 
                 formatTime(iso) { return iso ? new Date(iso).toLocaleTimeString() : '-'; },
-                
+
                 getTimeRemaining(iso) {
                     if (!iso) return '';
                     const min = Math.round((new Date(iso) - new Date()) / 60000);
@@ -424,64 +435,96 @@
                     const serverIp = this.config.router_id || this.stats.router_id || 'SERVER_IP';
                     this.generatedConfig = `/routing bgp connection add name="GoBGP-RTBH" remote.address=${serverIp} .as=${serverAs} local.role=ebgp as=${asn} router-id=${ip} input.filter=RTBH-IN connect=yes listen=yes`;
                 },
-                
+
                 copyConfig() {
                     navigator.clipboard.writeText(this.generatedConfig);
                     this.showNotification('Copied', 'Config copied to clipboard', 'success');
                 },
-                
+
                 showNotification(title, msg, type) {
-                    // Simple alert for now, could be a toast
-                    console.log(`[${type}] ${title}: ${msg}`);
+                    const id = Date.now();
+                    this.notifications.push({ id, title, msg, type });
+                    setTimeout(() => {
+                        this.notifications = this.notifications.filter(n => n.id !== id);
+                    }, 3000);
                 },
-                
+
                 openPeerDetail(peer) {
                     this.selectedPeer = JSON.parse(JSON.stringify(peer));
                     this.showPeerDetailModal = true;
                 },
-                
+
                 openEditPeer(peer) {
-                    this.editingPeer = { 
-                        old_address: peer.address, 
-                        address: peer.address, 
-                        asn: peer.asn, 
+                    this.editingPeer = {
+                        old_address: peer.address,
+                        address: peer.address,
+                        asn: peer.asn,
                         tenant_name: peer.tenant_name || '',
-                        route_types: peer.route_types ? [...peer.route_types] : ['all'] 
+                        route_types: peer.route_types ? [...peer.route_types] : ['all']
                     };
                     this.showEditPeerModal = true;
                 }
             }
         }
     </script>
-    
+
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
 </head>
-<body class="bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 font-sans h-screen overflow-hidden" x-data="dashboard()">
+
+<body class="bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 font-sans h-screen overflow-hidden"
+    x-data="dashboard()">
 
     <div class="flex h-full">
         <!-- Sidebar -->
-        <aside class="w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col transition-all duration-300" :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'">
+        <aside
+            class="w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col transition-all duration-300"
+            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'">
             <div class="h-16 flex items-center px-6 border-b border-gray-200 dark:border-gray-800">
                 <div class="flex items-center gap-3">
                     <div class="bg-primary-600 p-1.5 rounded-lg">
-                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                        </svg>
                     </div>
-                    <span class="text-lg font-bold tracking-tight">NextBGP <span class="text-primary-500">RTBH</span></span>
+                    <span class="text-lg font-bold tracking-tight">NextBGP <span
+                            class="text-primary-500">RTBH</span></span>
                 </div>
             </div>
 
             <nav class="flex-1 px-4 py-6 space-y-1">
-                <a href="#" @click.prevent="tab = 'dashboard'" :class="tab === 'dashboard' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'" class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
-                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+                <a href="#" @click.prevent="tab = 'dashboard'"
+                    :class="tab === 'dashboard' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'"
+                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z">
+                        </path>
+                    </svg>
                     Dashboard
                 </a>
-                <a href="#" @click.prevent="tab = 'peers'" :class="tab === 'peers' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'" class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
-                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                <a href="#" @click.prevent="tab = 'peers'"
+                    :class="tab === 'peers' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'"
+                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z">
+                        </path>
+                    </svg>
                     Peers & Neighbors
-                    <span class="ml-auto bg-gray-100 dark:bg-gray-800 py-0.5 px-2 rounded-full text-xs font-mono" x-text="peers.length">0</span>
+                    <span class="ml-auto bg-gray-100 dark:bg-gray-800 py-0.5 px-2 rounded-full text-xs font-mono"
+                        x-text="peers.length">0</span>
                 </a>
-                <a href="#" @click.prevent="tab = 'settings'" :class="tab === 'settings' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'" class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
-                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                <a href="#" @click.prevent="tab = 'settings'"
+                    :class="tab === 'settings' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'"
+                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z">
+                        </path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
                     System Config
                 </a>
             </nav>
@@ -492,9 +535,18 @@
                         <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
                         <span class="text-xs text-gray-500 dark:text-gray-400">System Online</span>
                     </div>
-                    <button @click="toggleTheme()" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
-                        <svg x-show="!darkMode" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
-                        <svg x-show="darkMode" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                    <button @click="toggleTheme()"
+                        class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                        <svg x-show="!darkMode" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z">
+                            </path>
+                        </svg>
+                        <svg x-show="darkMode" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z">
+                            </path>
+                        </svg>
                     </button>
                 </div>
             </div>
@@ -502,38 +554,52 @@
 
         <!-- Main Content -->
         <main class="flex-1 flex flex-col h-full overflow-hidden bg-gray-50 dark:bg-gray-950 relative">
-            
+
             <!-- Mobile Header -->
-            <div class="md:hidden h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 z-10">
+            <div
+                class="md:hidden h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 z-10">
                 <span class="font-bold text-lg dark:text-white">NextBGP</span>
                 <button @click="sidebarOpen = !sidebarOpen" class="text-gray-500">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
                 </button>
             </div>
 
             <!-- Scrollable Content -->
             <div class="flex-1 overflow-y-auto p-4 sm:p-8">
-                
+
                 <!-- Dashboard View -->
                 <div x-show="tab === 'dashboard'" class="space-y-6 max-w-7xl mx-auto">
-                    
+
                     <!-- Top Stats -->
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                         <!-- Total Blackholes -->
-                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden group">
-                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-red-500 to-red-600"></div>
+                        <div
+                            class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden group">
+                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-red-500 to-red-600">
+                            </div>
                             <div class="flex justify-between items-start mb-4">
                                 <div>
-                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Total Blackholes</p>
-                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.route_count">0</h3>
+                                    <p
+                                        class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                                        Total Blackholes</p>
+                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1"
+                                        x-text="stats.route_count">0</h3>
                                 </div>
                                 <div class="p-2 bg-red-50 dark:bg-red-900/20 rounded-lg text-red-600 dark:text-red-400">
-                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z">
+                                        </path>
+                                    </svg>
                                 </div>
                             </div>
                             <div class="flex items-center text-xs text-red-600 dark:text-red-400">
                                 <span class="flex h-2 w-2 relative mr-2">
-                                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                                    <span
+                                        class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
                                     <span class="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
                                 </span>
                                 Live Mitigation
@@ -541,55 +607,93 @@
                         </div>
 
                         <!-- Dynamic Threats -->
-                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
-                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-yellow-500 to-yellow-600"></div>
+                        <div
+                            class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
+                            <div
+                                class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-yellow-500 to-yellow-600">
+                            </div>
                             <div class="flex justify-between items-start mb-4">
                                 <div>
-                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Dynamic Threats</p>
-                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.dynamic_routes_count">0</h3>
+                                    <p
+                                        class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                                        Dynamic Threats</p>
+                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1"
+                                        x-text="stats.dynamic_routes_count">0</h3>
                                 </div>
-                                <div class="p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg text-yellow-600 dark:text-yellow-400">
-                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                                <div
+                                    class="p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg text-yellow-600 dark:text-yellow-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                    </svg>
                                 </div>
                             </div>
-                            <p class="text-xs text-gray-500 dark:text-gray-400">Auto-expiring in <span x-text="config.dynamic_duration">5</span>m</p>
+                            <p class="text-xs text-gray-500 dark:text-gray-400">Auto-expiring in <span
+                                    x-text="config.dynamic_duration">5</span>m</p>
                         </div>
 
                         <!-- Peers -->
-                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
-                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-blue-500 to-blue-600"></div>
+                        <div
+                            class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
+                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-blue-500 to-blue-600">
+                            </div>
                             <div class="flex justify-between items-start mb-4">
                                 <div>
-                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">BGP Neighbors</p>
+                                    <p
+                                        class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                                        BGP Neighbors</p>
                                     <div class="flex items-baseline space-x-2">
-                                        <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.connected_peers">0</h3>
+                                        <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1"
+                                            x-text="stats.connected_peers">0</h3>
                                         <span class="text-sm text-gray-400" x-text="`/ ${stats.peer_count}`">/ 0</span>
                                     </div>
                                 </div>
-                                <div class="p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-blue-600 dark:text-blue-400">
-                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                                <div
+                                    class="p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-blue-600 dark:text-blue-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z">
+                                        </path>
+                                    </svg>
                                 </div>
                             </div>
                             <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5 mt-2">
-                                <div class="bg-blue-500 h-1.5 rounded-full transition-all duration-500" :style="`width: ${stats.peer_count > 0 ? (stats.connected_peers / stats.peer_count)*100 : 0}%`"></div>
+                                <div class="bg-blue-500 h-1.5 rounded-full transition-all duration-500"
+                                    :style="`width: ${stats.peer_count > 0 ? (stats.connected_peers / stats.peer_count)*100 : 0}%`">
+                                </div>
                             </div>
                         </div>
 
                         <!-- Static Blackholes -->
-                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
-                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-purple-500 to-purple-600"></div>
+                        <div
+                            class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
+                            <div
+                                class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-purple-500 to-purple-600">
+                            </div>
                             <div class="flex justify-between items-start mb-4">
                                 <div>
-                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Static Blackholes</p>
-                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.syslog_stats?.count || Math.max(0, (stats.route_count || 0) - (stats.dynamic_routes_count || 0))">0</h3>
+                                    <p
+                                        class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                                        Static Blackholes</p>
+                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1"
+                                        x-text="stats.syslog_stats?.count || Math.max(0, (stats.route_count || 0) - (stats.dynamic_routes_count || 0))">
+                                        0</h3>
                                 </div>
-                                <div class="p-2 bg-purple-50 dark:bg-purple-900/20 rounded-lg text-purple-600 dark:text-purple-400">
-                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+                                <div
+                                    class="p-2 bg-purple-50 dark:bg-purple-900/20 rounded-lg text-purple-600 dark:text-purple-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10">
+                                        </path>
+                                    </svg>
                                 </div>
                             </div>
                             <div class="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                                <span class="w-2 h-2 rounded-full mr-2" :class="stats.syslog_stats?.last_status === 'error' ? 'bg-red-500' : 'bg-green-500'"></span>
-                                <span x-text="stats.syslog_stats?.last_status === 'error' ? 'Sync Failed' : `Synced ${formatTime(stats.syslog_stats?.last_sync)}`">Synced from Syslog</span>
+                                <span class="w-2 h-2 rounded-full mr-2"
+                                    :class="stats.syslog_stats?.last_status === 'error' ? 'bg-red-500' : 'bg-green-500'"></span>
+                                <span
+                                    x-text="stats.syslog_stats?.last_status === 'error' ? 'Sync Failed' : `Synced ${formatTime(stats.syslog_stats?.last_sync)}`">Synced
+                                    from Syslog</span>
                             </div>
                         </div>
                     </div>
@@ -597,8 +701,10 @@
                     <!-- Analytics Section (New) -->
                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                         <!-- Main Chart -->
-                        <div class="lg:col-span-2 glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm">
-                            <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-4">Threat Mitigation History</h4>
+                        <div
+                            class="lg:col-span-2 glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm">
+                            <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-4">Threat Mitigation
+                                History</h4>
                             <div class="h-64">
                                 <canvas id="threatChart"></canvas>
                             </div>
@@ -607,25 +713,32 @@
                         <!-- Side Widgets -->
                         <div class="space-y-6">
                             <!-- Composition -->
-                            <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm">
-                                <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-2">Blackhole Composition</h4>
+                            <div
+                                class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm">
+                                <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-2">Blackhole
+                                    Composition</h4>
                                 <div class="h-40">
                                     <canvas id="compositionChart"></canvas>
                                 </div>
                             </div>
-                            
+
                             <!-- Logs Widget -->
-                            <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col shadow-sm h-48">
-                                <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 rounded-t-xl">
-                                    <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Live Logs</h4>
+                            <div
+                                class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col shadow-sm h-48">
+                                <div
+                                    class="px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 rounded-t-xl">
+                                    <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Live
+                                        Logs</h4>
                                 </div>
                                 <div class="flex-1 overflow-y-auto p-2 space-y-1 font-mono text-xs">
                                     <template x-if="logs.length === 0">
                                         <div class="text-center text-gray-500 mt-4 italic">No activity recorded</div>
                                     </template>
                                     <template x-for="log in logs" :key="log.timestamp">
-                                        <div class="flex space-x-2 px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 rounded">
-                                            <span class="text-gray-400 whitespace-nowrap" x-text="formatTime(log.timestamp)"></span>
+                                        <div
+                                            class="flex space-x-2 px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 rounded">
+                                            <span class="text-gray-400 whitespace-nowrap"
+                                                x-text="formatTime(log.timestamp)"></span>
                                             <span :class="{
                                                 'text-blue-500': log.type === 'info',
                                                 'text-yellow-500': log.type === 'warning',
@@ -639,30 +752,41 @@
                     </div>
 
                     <!-- Routes Table -->
-                    <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
-                        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row justify-between items-center gap-4">
+                    <div
+                        class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
+                        <div
+                            class="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row justify-between items-center gap-4">
                             <h3 class="text-lg font-bold text-gray-900 dark:text-white">Active Routes</h3>
-                            
+
                             <div class="flex items-center space-x-3 w-full sm:w-auto">
                                 <div class="relative flex-1 sm:flex-none">
-                                    <input type="text" x-model="searchQuery" placeholder="Search prefix..." class="w-full pl-9 pr-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 dark:text-white focus:outline-none transition-shadow">
-                                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                                    <input type="text" x-model="searchQuery" placeholder="Search prefix..."
+                                        class="w-full pl-9 pr-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 dark:text-white focus:outline-none transition-shadow">
+                                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3" fill="none"
+                                        stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                                    </svg>
                                 </div>
-                                
-                                <button @click="toggleDynamicFilter()" :class="filterDynamic ? 'bg-yellow-100 text-yellow-700 border-yellow-200' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'" class="px-3 py-2 border rounded-lg text-xs font-medium transition-colors">
+
+                                <button @click="toggleDynamicFilter()"
+                                    :class="filterDynamic ? 'bg-yellow-100 text-yellow-700 border-yellow-200' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'"
+                                    class="px-3 py-2 border rounded-lg text-xs font-medium transition-colors">
                                     Dynamic Only
                                 </button>
-                                
-                                <button @click="showManualBlackholeModal = true" class="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors shadow-lg shadow-red-500/30">
+
+                                <button @click="showManualBlackholeModal = true"
+                                    class="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors shadow-lg shadow-red-500/30">
                                     Block IP +
                                 </button>
                             </div>
                         </div>
-                        
+
                         <div class="overflow-x-auto">
                             <table class="w-full text-left border-collapse">
                                 <thead>
-                                    <tr class="bg-gray-50 dark:bg-gray-800/50 text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
+                                    <tr
+                                        class="bg-gray-50 dark:bg-gray-800/50 text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
                                         <th class="px-6 py-3 font-semibold">Network Prefix</th>
                                         <th class="px-6 py-3 font-semibold">Source</th>
                                         <th class="px-6 py-3 font-semibold">Expiration</th>
@@ -672,24 +796,31 @@
                                 <tbody class="divide-y divide-gray-200 dark:divide-gray-800">
                                     <template x-if="paginatedRoutes.length === 0">
                                         <tr>
-                                            <td colspan="4" class="px-6 py-12 text-center text-gray-500 dark:text-gray-400 italic">
+                                            <td colspan="4"
+                                                class="px-6 py-12 text-center text-gray-500 dark:text-gray-400 italic">
                                                 No routes found.
                                             </td>
                                         </tr>
                                     </template>
                                     <template x-for="route in paginatedRoutes" :key="route.prefix">
                                         <tr class="group hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                                            <td class="px-6 py-4 font-mono text-sm font-medium text-primary-600 dark:text-primary-400" x-text="route.prefix"></td>
+                                            <td class="px-6 py-4 font-mono text-sm font-medium text-primary-600 dark:text-primary-400"
+                                                x-text="route.prefix"></td>
                                             <td class="px-6 py-4">
-                                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium" :class="route.source === 'dynamic' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300'">
-                                                    <span x-text="route.source === 'dynamic' ? 'Dynamic Alert' : 'DPI List'"></span>
+                                                <span
+                                                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                                                    :class="route.source === 'dynamic' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300'">
+                                                    <span
+                                                        x-text="route.source === 'dynamic' ? 'Dynamic Alert' : 'DPI List'"></span>
                                                 </span>
                                             </td>
                                             <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
                                                 <template x-if="route.source === 'dynamic'">
                                                     <div class="flex flex-col">
-                                                        <span class="font-medium text-gray-900 dark:text-white" x-text="getTimeRemaining(route.expires_at)"></span>
-                                                        <span class="text-xs text-gray-400" x-text="formatTime(route.expires_at)"></span>
+                                                        <span class="font-medium text-gray-900 dark:text-white"
+                                                            x-text="getTimeRemaining(route.expires_at)"></span>
+                                                        <span class="text-xs text-gray-400"
+                                                            x-text="formatTime(route.expires_at)"></span>
                                                     </div>
                                                 </template>
                                                 <template x-if="route.source !== 'dynamic'">
@@ -697,7 +828,8 @@
                                                 </template>
                                             </td>
                                             <td class="px-6 py-4 text-right">
-                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
+                                                <span
+                                                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
                                                     <span class="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5"></span>
                                                     Advertised
                                                 </span>
@@ -707,13 +839,17 @@
                                 </tbody>
                             </table>
                         </div>
-                        
+
                         <!-- Pagination -->
-                        <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between">
-                            <span class="text-xs text-gray-500 dark:text-gray-400" x-text="`Page ${currentPage} of ${totalPages || 1}`"></span>
+                        <div
+                            class="px-6 py-4 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between">
+                            <span class="text-xs text-gray-500 dark:text-gray-400"
+                                x-text="`Page ${currentPage} of ${totalPages || 1}`"></span>
                             <div class="flex space-x-2">
-                                <button @click="currentPage--" :disabled="currentPage === 1" class="px-3 py-1 text-xs border border-gray-300 dark:border-gray-700 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-700">Prev</button>
-                                <button @click="currentPage++" :disabled="currentPage >= totalPages" class="px-3 py-1 text-xs border border-gray-300 dark:border-gray-700 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-700">Next</button>
+                                <button @click="currentPage--" :disabled="currentPage === 1"
+                                    class="px-3 py-1 text-xs border border-gray-300 dark:border-gray-700 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-700">Prev</button>
+                                <button @click="currentPage++" :disabled="currentPage >= totalPages"
+                                    class="px-3 py-1 text-xs border border-gray-300 dark:border-gray-700 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-700">Next</button>
                             </div>
                         </div>
                     </div>
@@ -724,49 +860,80 @@
                     <div class="flex justify-between items-center mb-6">
                         <div>
                             <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Peers & Neighbors</h2>
-                            <p class="text-sm text-gray-500 dark:text-gray-400">Manage BGP sessions with your edge routers</p>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">Manage BGP sessions with your edge
+                                routers</p>
                         </div>
-                        <button @click="showAddPeerModal = true" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg shadow-primary-500/30 font-medium text-sm flex items-center">
-                            <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                        <button @click="showAddPeerModal = true"
+                            class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg shadow-primary-500/30 font-medium text-sm flex items-center">
+                            <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M12 4v16m8-8H4"></path>
+                            </svg>
                             Add Neighbor
                         </button>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                         <template x-for="peer in peers" :key="peer.address">
-                            <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm hover:border-primary-500 transition-colors group relative">
-                                <div class="absolute top-4 right-4 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button @click="openEditPeer(peer)" class="text-gray-400 hover:text-blue-500"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>
-                                    <button @click="deletePeer(peer.address)" class="text-gray-400 hover:text-red-500"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                            <div
+                                class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm hover:border-primary-500 transition-colors group relative">
+                                <div
+                                    class="absolute top-4 right-4 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button @click="openEditPeer(peer)" class="text-gray-400 hover:text-blue-500"><svg
+                                            class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z">
+                                            </path>
+                                        </svg></button>
+                                    <button @click="deletePeer(peer.address)"
+                                        class="text-gray-400 hover:text-red-500"><svg class="w-4 h-4" fill="none"
+                                            stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16">
+                                            </path>
+                                        </svg></button>
                                 </div>
-                                
+
                                 <div class="flex items-center space-x-3 mb-4">
-                                    <div class="p-3 rounded-lg" :class="peer.connected ? 'bg-green-100 dark:bg-green-900/30 text-green-600' : 'bg-red-100 dark:bg-red-900/30 text-red-600'">
-                                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                    <div class="p-3 rounded-lg"
+                                        :class="peer.connected ? 'bg-green-100 dark:bg-green-900/30 text-green-600' : 'bg-red-100 dark:bg-red-900/30 text-red-600'">
+                                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z">
+                                            </path>
+                                        </svg>
                                     </div>
                                     <div>
-                                        <h3 class="text-lg font-bold text-gray-900 dark:text-white" x-text="peer.address"></h3>
-                                        <p class="text-xs text-gray-500 dark:text-gray-400 font-mono" x-text="`AS${peer.asn}`"></p>
-                                        <p class="text-xs text-gray-400 dark:text-gray-500 mt-1" x-show="peer.tenant_name" x-text="peer.tenant_name"></p>
-                                    </div>
-                                </div>
-                                
-                                <div class="space-y-3 border-t border-gray-100 dark:border-gray-800 pt-4">
-                                    <div class="flex justify-between text-sm">
-                                        <span class="text-gray-500 dark:text-gray-400">State</span>
-                                        <span class="font-medium" :class="peer.connected ? 'text-green-500' : 'text-red-500'" x-text="peerStateLabel(peer)"></span>
-                                    </div>
-                                    <div class="flex justify-between text-sm">
-                                        <span class="text-gray-500 dark:text-gray-400">Sent Routes</span>
-                                        <span class="font-mono text-gray-900 dark:text-white" x-text="peer.stats?.advertised || 0">0</span>
-                                    </div>
-                                    <div class="flex justify-between text-sm">
-                                        <span class="text-gray-500 dark:text-gray-400">Uptime</span>
-                                        <span class="font-mono text-gray-900 dark:text-white" x-text="peer.stats?.uptime || '-'">-</span>
+                                        <h3 class="text-lg font-bold text-gray-900 dark:text-white"
+                                            x-text="peer.address"></h3>
+                                        <p class="text-xs text-gray-500 dark:text-gray-400 font-mono"
+                                            x-text="`AS${peer.asn}`"></p>
+                                        <p class="text-xs text-gray-400 dark:text-gray-500 mt-1"
+                                            x-show="peer.tenant_name" x-text="peer.tenant_name"></p>
                                     </div>
                                 </div>
 
-                                <button @click="openPeerDetail(peer)" class="mt-4 w-full py-2 text-xs font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+                                <div class="space-y-3 border-t border-gray-100 dark:border-gray-800 pt-4">
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-500 dark:text-gray-400">State</span>
+                                        <span class="font-medium"
+                                            :class="peer.connected ? 'text-green-500' : 'text-red-500'"
+                                            x-text="peerStateLabel(peer)"></span>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-500 dark:text-gray-400">Sent Routes</span>
+                                        <span class="font-mono text-gray-900 dark:text-white"
+                                            x-text="peer.stats?.advertised || 0">0</span>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-500 dark:text-gray-400">Uptime</span>
+                                        <span class="font-mono text-gray-900 dark:text-white"
+                                            x-text="peer.stats?.uptime || '-'">-</span>
+                                    </div>
+                                </div>
+
+                                <button @click="openPeerDetail(peer)"
+                                    class="mt-4 w-full py-2 text-xs font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
                                     View Details
                                 </button>
                             </div>
@@ -776,36 +943,49 @@
 
                 <!-- Settings View -->
                 <div x-show="tab === 'settings'" class="max-w-2xl mx-auto" x-cloak>
-                    <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
+                    <div
+                        class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
                         <div class="px-6 py-5 border-b border-gray-200 dark:border-gray-800">
                             <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Global Configuration</h3>
-                            <p class="text-sm text-gray-500 dark:text-gray-400">Update local BGP server settings. Changes require restart.</p>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">Update local BGP server settings.
+                                Changes require restart.</p>
                         </div>
                         <div class="p-6 space-y-6">
                             <div class="grid grid-cols-2 gap-6">
                                 <div>
-                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Local ASN</label>
-                                    <input type="number" x-model.number="config.local_as" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Local
+                                        ASN</label>
+                                    <input type="number" x-model.number="config.local_as"
+                                        class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                                 </div>
                                 <div>
-                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Router ID</label>
-                                    <input type="text" x-model="config.router_id" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                    <label
+                                        class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Router
+                                        ID</label>
+                                    <input type="text" x-model="config.router_id"
+                                        class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                                 </div>
                             </div>
 
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Minimum Threat Score (0-100)</label>
-                                <input type="number" x-model.number="config.min_threat_score" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Minimum
+                                    Threat Score (0-100)</label>
+                                <input type="number" x-model.number="config.min_threat_score"
+                                    class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                             </div>
 
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dynamic Duration (Minutes)</label>
-                                <input type="number" x-model.number="config.dynamic_duration" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
-                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Time before auto-withdrawing a detected threat.</p>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dynamic
+                                    Duration (Minutes)</label>
+                                <input type="number" x-model.number="config.dynamic_duration"
+                                    class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Time before auto-withdrawing a
+                                    detected threat.</p>
                             </div>
 
                             <div class="pt-4 flex justify-end">
-                                <button @click="saveConfig()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg font-medium text-sm transition-colors">
+                                <button @click="saveConfig()"
+                                    class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg font-medium text-sm transition-colors">
                                     Save & Restart Service
                                 </button>
                             </div>
@@ -821,16 +1001,23 @@
     <!-- Manual Blackhole Modal -->
     <div x-show="showManualBlackholeModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
         <div class="flex items-center justify-center min-h-screen px-4">
-            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showManualBlackholeModal = false"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showManualBlackholeModal = false">
+            </div>
+            <div
+                class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
                 <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-2">Block IP Address</h3>
-                <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Manually inject a blackhole route. It will be treated as a dynamic threat.</p>
-                
-                <input type="text" x-model="manualBlackhole.prefix" placeholder="e.g. 1.2.3.4 or 1.2.3.0/24" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm dark:text-white focus:ring-2 focus:ring-red-500 focus:outline-none mb-4">
-                
+                <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Manually inject a blackhole route. It will be
+                    treated as a dynamic threat.</p>
+
+                <input type="text" x-model="manualBlackhole.prefix" placeholder="e.g. 1.2.3.4 or 1.2.3.0/24"
+                    class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm dark:text-white focus:ring-2 focus:ring-red-500 focus:outline-none mb-4">
+
                 <div class="flex justify-end space-x-3">
-                    <button @click="showManualBlackholeModal = false" class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
-                    <button @click="addManualBlackhole()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium">Blackhole Now</button>
+                    <button @click="showManualBlackholeModal = false"
+                        class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                    <button @click="addManualBlackhole()"
+                        class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium">Blackhole
+                        Now</button>
                 </div>
             </div>
         </div>
@@ -840,42 +1027,56 @@
     <div x-show="showAddPeerModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
         <div class="flex items-center justify-center min-h-screen px-4">
             <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showAddPeerModal = false"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div
+                class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
                 <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Add BGP Neighbor</h3>
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor IP</label>
-                        <input type="text" x-model="newPeer.address" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor
+                            IP</label>
+                        <input type="text" x-model="newPeer.address"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote ASN</label>
-                        <input type="number" x-model.number="newPeer.asn" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote
+                            ASN</label>
+                        <input type="number" x-model.number="newPeer.asn"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Tenant Name</label>
-                        <input type="text" x-model="newPeer.tenant_name" placeholder="e.g. ISP-A" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Tenant
+                            Name</label>
+                        <input type="text" x-model="newPeer.tenant_name" placeholder="e.g. ISP-A"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route Filters</label>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route
+                            Filters</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="all" x-model="newPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <input type="checkbox" value="all" x-model="newPeer.route_types"
+                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
                                 <span class="text-sm text-gray-700 dark:text-gray-300">All Routes</span>
                             </label>
                             <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="static" x-model="newPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <input type="checkbox" value="static" x-model="newPeer.route_types"
+                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
                                 <span class="text-sm text-gray-700 dark:text-gray-300">Static Lists Only</span>
                             </label>
                             <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="dynamic" x-model="newPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <input type="checkbox" value="dynamic" x-model="newPeer.route_types"
+                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
                                 <span class="text-sm text-gray-700 dark:text-gray-300">Dynamic Threats Only</span>
                             </label>
                         </div>
                     </div>
                 </div>
                 <div class="flex justify-end space-x-3 mt-6">
-                    <button @click="showAddPeerModal = false" class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
-                    <button @click="addPeer()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Add Neighbor</button>
+                    <button @click="showAddPeerModal = false"
+                        class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                    <button @click="addPeer()"
+                        class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Add
+                        Neighbor</button>
                 </div>
             </div>
         </div>
@@ -885,42 +1086,56 @@
     <div x-show="showEditPeerModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
         <div class="flex items-center justify-center min-h-screen px-4">
             <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showEditPeerModal = false"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div
+                class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
                 <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Edit Neighbor</h3>
                 <div class="space-y-4">
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor IP</label>
-                        <input type="text" x-model="editingPeer.address" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor
+                            IP</label>
+                        <input type="text" x-model="editingPeer.address"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote ASN</label>
-                        <input type="number" x-model.number="editingPeer.asn" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote
+                            ASN</label>
+                        <input type="number" x-model.number="editingPeer.asn"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Tenant Name</label>
-                        <input type="text" x-model="editingPeer.tenant_name" placeholder="e.g. ISP-A" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Tenant
+                            Name</label>
+                        <input type="text" x-model="editingPeer.tenant_name" placeholder="e.g. ISP-A"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
                     <div>
-                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route Filters</label>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route
+                            Filters</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="all" x-model="editingPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <input type="checkbox" value="all" x-model="editingPeer.route_types"
+                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
                                 <span class="text-sm text-gray-700 dark:text-gray-300">All Routes</span>
                             </label>
                             <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="static" x-model="editingPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <input type="checkbox" value="static" x-model="editingPeer.route_types"
+                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
                                 <span class="text-sm text-gray-700 dark:text-gray-300">Static Lists Only</span>
                             </label>
                             <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="dynamic" x-model="editingPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <input type="checkbox" value="dynamic" x-model="editingPeer.route_types"
+                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
                                 <span class="text-sm text-gray-700 dark:text-gray-300">Dynamic Threats Only</span>
                             </label>
                         </div>
                     </div>
                 </div>
                 <div class="flex justify-end space-x-3 mt-6">
-                    <button @click="showEditPeerModal = false" class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
-                    <button @click="updatePeer()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Save Changes</button>
+                    <button @click="showEditPeerModal = false"
+                        class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                    <button @click="updatePeer()"
+                        class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Save
+                        Changes</button>
                 </div>
             </div>
         </div>
@@ -930,22 +1145,32 @@
     <div x-show="showConfigModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
         <div class="flex items-center justify-center min-h-screen px-4">
             <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showConfigModal = false"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-2xl w-full p-6 shadow-2xl transform transition-all">
+            <div
+                class="relative bg-white dark:bg-gray-800 rounded-xl max-w-2xl w-full p-6 shadow-2xl transform transition-all">
                 <div class="text-center mb-4">
-                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 dark:bg-green-900/30 mb-3">
-                        <svg class="h-6 w-6 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                    <div
+                        class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 dark:bg-green-900/30 mb-3">
+                        <svg class="h-6 w-6 text-green-600 dark:text-green-400" fill="none" stroke="currentColor"
+                            viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7">
+                            </path>
+                        </svg>
                     </div>
                     <h3 class="text-lg font-bold text-gray-900 dark:text-white">Peer Added Successfully</h3>
-                    <p class="text-sm text-gray-500 dark:text-gray-400">Run this command on your MikroTik router to establish the connection.</p>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Run this command on your MikroTik router to
+                        establish the connection.</p>
                 </div>
-                
+
                 <div class="relative">
-                    <pre class="bg-gray-900 text-gray-300 p-4 rounded-lg text-xs font-mono overflow-x-auto" x-text="generatedConfig"></pre>
-                    <button @click="copyConfig()" class="absolute top-2 right-2 px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors">Copy</button>
+                    <pre class="bg-gray-900 text-gray-300 p-4 rounded-lg text-xs font-mono overflow-x-auto"
+                        x-text="generatedConfig"></pre>
+                    <button @click="copyConfig()"
+                        class="absolute top-2 right-2 px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors">Copy</button>
                 </div>
 
                 <div class="mt-6">
-                    <button @click="showConfigModal = false" class="w-full px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Done</button>
+                    <button @click="showConfigModal = false"
+                        class="w-full px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Done</button>
                 </div>
             </div>
         </div>
@@ -955,45 +1180,61 @@
     <div x-show="showPeerDetailModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
         <div class="flex items-center justify-center min-h-screen px-4">
             <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showPeerDetailModal = false"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6 shadow-2xl transform transition-all">
+            <div
+                class="relative bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6 shadow-2xl transform transition-all">
                 <div class="flex justify-between items-start mb-4">
                     <h3 class="text-lg font-bold text-gray-900 dark:text-white">Neighbor Details</h3>
-                    <button @click="showPeerDetailModal = false" class="text-gray-400 hover:text-gray-500"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+                    <button @click="showPeerDetailModal = false" class="text-gray-400 hover:text-gray-500"><svg
+                            class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12"></path>
+                        </svg></button>
                 </div>
-                
+
                 <div class="space-y-4" x-show="selectedPeer">
                     <div class="grid grid-cols-2 gap-4">
                         <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
                             <span class="block text-xs text-gray-500 dark:text-gray-400">Address</span>
-                            <span class="font-mono font-medium text-gray-900 dark:text-white" x-text="selectedPeer?.address"></span>
+                            <span class="font-mono font-medium text-gray-900 dark:text-white"
+                                x-text="selectedPeer?.address"></span>
                         </div>
                         <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
                             <span class="block text-xs text-gray-500 dark:text-gray-400">Remote ASN</span>
-                            <span class="font-mono font-medium text-gray-900 dark:text-white" x-text="`AS${selectedPeer?.asn}`"></span>
+                            <span class="font-mono font-medium text-gray-900 dark:text-white"
+                                x-text="`AS${selectedPeer?.asn}`"></span>
                         </div>
-                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg col-span-2" x-show="selectedPeer?.tenant_name">
+                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg col-span-2"
+                            x-show="selectedPeer?.tenant_name">
                             <span class="block text-xs text-gray-500 dark:text-gray-400">Tenant Name</span>
-                            <span class="font-medium text-gray-900 dark:text-white" x-text="selectedPeer?.tenant_name"></span>
+                            <span class="font-medium text-gray-900 dark:text-white"
+                                x-text="selectedPeer?.tenant_name"></span>
                         </div>
                     </div>
 
                     <div class="border-t border-gray-100 dark:border-gray-700 pt-4">
-                        <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-3">Session Statistics</h4>
+                        <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-3">Session
+                            Statistics</h4>
                         <dl class="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
                             <dt class="text-gray-500 dark:text-gray-400">Status</dt>
-                            <dd class="text-right font-medium" :class="selectedPeer?.connected ? 'text-green-500' : 'text-red-500'" x-text="selectedPeer?.session_state"></dd>
-                            
+                            <dd class="text-right font-medium"
+                                :class="selectedPeer?.connected ? 'text-green-500' : 'text-red-500'"
+                                x-text="selectedPeer?.session_state"></dd>
+
                             <dt class="text-gray-500 dark:text-gray-400">Router ID</dt>
-                            <dd class="text-right text-gray-900 dark:text-white font-mono" x-text="selectedPeer?.stats?.router_id || '-'"></dd>
-                            
+                            <dd class="text-right text-gray-900 dark:text-white font-mono"
+                                x-text="selectedPeer?.stats?.router_id || '-'"></dd>
+
                             <dt class="text-gray-500 dark:text-gray-400">Uptime</dt>
-                            <dd class="text-right text-gray-900 dark:text-white" x-text="selectedPeer?.stats?.uptime || '-'"></dd>
-                            
+                            <dd class="text-right text-gray-900 dark:text-white"
+                                x-text="selectedPeer?.stats?.uptime || '-'"></dd>
+
                             <dt class="text-gray-500 dark:text-gray-400">Advertised Routes</dt>
-                            <dd class="text-right text-blue-500 font-bold" x-text="selectedPeer?.stats?.advertised || 0"></dd>
-                            
+                            <dd class="text-right text-blue-500 font-bold"
+                                x-text="selectedPeer?.stats?.advertised || 0"></dd>
+
                             <dt class="text-gray-500 dark:text-gray-400">Received Routes</dt>
-                            <dd class="text-right text-green-500 font-bold" x-text="selectedPeer?.stats?.received || 0"></dd>
+                            <dd class="text-right text-green-500 font-bold" x-text="selectedPeer?.stats?.received || 0">
+                            </dd>
                         </dl>
                     </div>
                 </div>
@@ -1001,5 +1242,27 @@
         </div>
     </div>
 
+    <!-- Toast Notifications -->
+    <div class="fixed bottom-4 right-4 z-50 flex flex-col space-y-2 pointer-events-none">
+        <template x-for="note in notifications" :key="note.id">
+            <div x-show="true" x-transition:enter="transition ease-out duration-300"
+                x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
+                x-transition:leave="transition ease-in duration-200"
+                x-transition:leave-start="opacity-100 translate-y-0" x-transition:leave-end="opacity-0 translate-y-2"
+                class="pointer-events-auto flex items-center p-4 w-full max-w-sm rounded-lg shadow-lg" :class="{
+                    'bg-green-500 text-white': note.type === 'success',
+                    'bg-red-500 text-white': note.type === 'error',
+                    'bg-blue-500 text-white': note.type === 'info',
+                    'bg-yellow-500 text-white': note.type === 'warning'
+                 }">
+                <div class="ml-3 text-sm font-normal">
+                    <span class="font-bold block" x-text="note.title"></span>
+                    <span x-text="note.msg"></span>
+                </div>
+            </div>
+        </template>
+    </div>
+
 </body>
+
 </html>

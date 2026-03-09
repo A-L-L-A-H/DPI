@@ -91,12 +91,18 @@ import {
     PiCircleHalfTiltDuotone,
     PiHouseLineDuotone,
     PiSquareSplitHorizontalDuotone,
+    PiGlobeDuotone,
+    PiPlugsConnectedDuotone,
+    PiProhibitDuotone,
 } from 'react-icons/pi'
 import type { JSX } from 'react'
 
 export type NavigationIcons = Record<string, JSX.Element>
 
 const navigationIcon: NavigationIcons = {
+    bgp: <PiGlobeDuotone />,
+    bgpPeer: <PiPlugsConnectedDuotone />,
+    bgpRtbh: <PiProhibitDuotone />,
     uiComponents: <PiPuzzlePieceDuotone />,
     common: <PiSwatchesDuotone />,
     uiCommonButton: <PiCursorClickDuotone />,

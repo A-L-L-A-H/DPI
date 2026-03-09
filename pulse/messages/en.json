@@ -1,5 +1,11 @@
 {
     "nav": {
+        "network": "Network",
+        "bgp": {
+            "bgp": "BGP",
+            "peer": "Peer",
+            "rtbh": "RTBH"
+        },
         "dashboard": {
             "dashboard": "Dashboard",
             "ecommerce": "Ecommerce",
