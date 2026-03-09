@@ -466,32 +466,7 @@ func (m *BGPManager) addExportPolicy() error {
 }
 
 func (m *BGPManager) addBGPPeer(p PeerConfig) error {
-	// Add Peer
-	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
-		Peer: &gobgpapi.Peer{
-			Conf: &gobgpapi.PeerConf{
-				NeighborAddress: p.Address,
-				PeerAsn:         p.ASN,
-			},
-			AfiSafis: []*gobgpapi.AfiSafi{
-				{
-					Config: &gobgpapi.AfiSafiConfig{
-						Family: &gobgpapi.Family{
-							Afi:  gobgpapi.Family_AFI_IP,
-							Safi: gobgpapi.Family_SAFI_UNICAST,
-						},
-						Enabled: true,
-					},
-				},
-			},
-		},
-	})
-	if err != nil {
-		return err
-	}
-	
 	// Determine Policies based on RouteTypes
-	// Default to "all" if empty
 	assignedPolicies := []*gobgpapi.Policy{}
 	
 	if len(p.RouteTypes) == 0 {
@@ -514,31 +489,42 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "DROP-ALL"})
 	
 	policyNames := []string{}
-	for _, p := range assignedPolicies {
-		policyNames = append(policyNames, p.Name)
+	for _, pol := range assignedPolicies {
+		policyNames = append(policyNames, pol.Name)
 	}
 	log.Printf("Assigning policies to %s: %v", p.Address, policyNames)
 
-	// Assign Export Policy
-	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
-		Assignment: &gobgpapi.PolicyAssignment{
-			Name:          p.Address,
-			Direction:     gobgpapi.PolicyDirection_EXPORT,
-			Policies:      assignedPolicies,
-			DefaultAction: gobgpapi.RouteAction_REJECT, // Important: Reject everything not matched
+	// Add Peer with Policy
+	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
+		Peer: &gobgpapi.Peer{
+			Conf: &gobgpapi.PeerConf{
+				NeighborAddress: p.Address,
+				PeerAsn:         p.ASN,
+			},
+			AfiSafis: []*gobgpapi.AfiSafi{
+				{
+					Config: &gobgpapi.AfiSafiConfig{
+						Family: &gobgpapi.Family{
+							Afi:  gobgpapi.Family_AFI_IP,
+							Safi: gobgpapi.Family_SAFI_UNICAST,
+						},
+						Enabled: true,
+					},
+				},
+			},
+			ApplyPolicy: &gobgpapi.ApplyPolicy{
+				ExportPolicy: &gobgpapi.PolicyAssignment{
+					Name:          p.Address,
+					Direction:     gobgpapi.PolicyDirection_EXPORT,
+					Policies:      assignedPolicies,
+					DefaultAction: gobgpapi.RouteAction_REJECT,
+				},
+			},
 		},
 	})
 	if err != nil {
-		log.Printf("Failed to assign policy to %s: %v", p.Address, err)
+		return err
 	}
-
-	// Trigger Soft Reset to apply policy immediately
-	// Note: We ignore error here as peer might not be established yet
-	m.server.ResetPeer(context.Background(), &gobgpapi.ResetPeerRequest{
-		Address:   p.Address,
-		Soft:      true,
-		Direction: gobgpapi.ResetPeerRequest_OUT,
-	})
 	
 	return nil
 }
