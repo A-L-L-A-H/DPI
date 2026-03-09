@@ -212,7 +212,6 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 				NeighborAddress: p.Address,
 				PeerAsn:         p.ASN,
 			},
-			// Enable RouteServer mode to ensure routes are reflected/advertised
 			RouteServer: &gobgpapi.RouteServer{
 				RouteServerClient: true,
 			},
@@ -259,18 +258,8 @@ func (m *BGPManager) getPeerStats() map[string]PeerStats {
 			}
 		}
 
-		// Count prefixes
-		if peer.AfiSafis != nil {
-			for _, afi := range peer.AfiSafis {
-				// We only care about IPv4 Unicast
-				if afi.Config.Family.Afi == gobgpapi.Family_AFI_IP && afi.Config.Family.Safi == gobgpapi.Family_SAFI_UNICAST {
-					if afi.State != nil {
-						s.Received = uint32(afi.State.Received)
-						s.Advertised = uint32(afi.State.Advertised)
-					}
-				}
-			}
-		}
+		s.Advertised = m.countPeerPrefixes(peer.Conf.NeighborAddress, gobgpapi.TableType_ADJ_OUT)
+		s.Received = m.countPeerPrefixes(peer.Conf.NeighborAddress, gobgpapi.TableType_ADJ_IN)
 
 		stats[peer.Conf.NeighborAddress] = s
 	})
@@ -278,6 +267,29 @@ func (m *BGPManager) getPeerStats() map[string]PeerStats {
 		log.Printf("Failed to list BGP peers: %v", err)
 	}
 	return stats
+}
+
+func (m *BGPManager) countPeerPrefixes(address string, tableType gobgpapi.TableType) uint32 {
+	var count uint32
+	err := m.server.ListPath(context.Background(), &gobgpapi.ListPathRequest{
+		TableType: tableType,
+		Name:      address,
+		Family: &gobgpapi.Family{
+			Afi:  gobgpapi.Family_AFI_IP,
+			Safi: gobgpapi.Family_SAFI_UNICAST,
+		},
+	}, func(dst *gobgpapi.Destination) {
+		if dst == nil {
+			return
+		}
+		if len(dst.Paths) > 0 {
+			count++
+		}
+	})
+	if err != nil {
+		log.Printf("Failed to list %s for peer %s: %v", tableType.String(), address, err)
+	}
+	return count
 }
 
 // Stop stops the BGP server and fetcher
