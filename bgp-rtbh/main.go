@@ -212,8 +212,16 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 				NeighborAddress: p.Address,
 				PeerAsn:         p.ASN,
 			},
-			RouteServer: &gobgpapi.RouteServer{
-				RouteServerClient: true,
+			AfiSafis: []*gobgpapi.AfiSafi{
+				{
+					Config: &gobgpapi.AfiSafiConfig{
+						Family: &gobgpapi.Family{
+							Afi:  gobgpapi.Family_AFI_IP,
+							Safi: gobgpapi.Family_SAFI_UNICAST,
+						},
+						Enabled: true,
+					},
+				},
 			},
 		},
 	})
