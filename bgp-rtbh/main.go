@@ -412,8 +412,10 @@ func (m *BGPManager) addExportPolicy() error {
 	}
 
 	for _, s := range sets {
-		// We ignore errors here (e.g. already exists)
-		m.server.AddDefinedSet(context.Background(), &gobgpapi.AddDefinedSetRequest{DefinedSet: s})
+		err := m.server.AddDefinedSet(context.Background(), &gobgpapi.AddDefinedSetRequest{DefinedSet: s})
+		if err != nil {
+			log.Printf("[GoBGP-Error] DefinedSet %s add result: %v", s.Name, err)
+		}
 	}
 
 	// 2. Define Policy Statements referencing Defined Sets
@@ -477,17 +479,20 @@ func (m *BGPManager) addExportPolicy() error {
 	}
 
 	// Create Policies
+	// We append stmtDrop to specific policies to ensure implicit deny within the policy itself
+	// This makes the policy "Match Specific -> Accept, Else -> Reject"
 	policies := []*gobgpapi.Policy{
-		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic}},
-		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic}},
-		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}},
+		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic, stmtDrop}},
+		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic, stmtDrop}},
+		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}}, // RTBH-ALL accepts everything tagged with 666
 		{Name: "DROP-ALL", Statements: []*gobgpapi.Statement{stmtDrop}},
 	}
 
 	for _, p := range policies {
 		err := m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{Policy: p})
 		if err != nil {
-			log.Printf("[GoBGP] Policy %s add result: %v", p.Name, err)
+			log.Printf("[GoBGP-Error] Policy %s add result: %v", p.Name, err)
+			return err
 		}
 	}
 	return nil
@@ -688,6 +693,9 @@ func (m *BGPManager) announceBlackhole(cidr string, routeType string) error {
 	ones, _ := ipNet.Mask.Size()
 
 	// log.Printf("[GoBGP] Announcing blackhole: %s", cidr)
+	if routeType == "dynamic" {
+		log.Printf("[GoBGP] Announcing dynamic blackhole: %s (Comm: %v)", cidr, communities)
+	}
 
 	// Create NLRI (IP Prefix)
 	nlri, err := anypb.New(&gobgpapi.IPAddressPrefix{
@@ -784,12 +792,13 @@ func (m *BGPManager) shouldAdvertiseStatic() bool {
 	defer m.peerStore.mu.RUnlock()
 
 	if len(m.peerStore.Peers) == 0 {
-		return true
+		return false // No peers, no need to advertise static (safe default)
 	}
 
 	for _, p := range m.peerStore.Peers {
 		if len(p.RouteTypes) == 0 {
-			return true
+			// Default to dynamic only if not specified (safe default)
+			continue
 		}
 		for _, t := range p.RouteTypes {
 			if t == "all" || t == "static" {
