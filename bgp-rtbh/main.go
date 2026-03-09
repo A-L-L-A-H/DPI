@@ -722,11 +722,11 @@ func basicAuthMiddleware(next http.Handler) http.Handler {
 
 // AlertPayload represents the JSON payload from syslog webhook
 type AlertPayload struct {
-	Event       string `json:"event"`
-	SrcIP       string `json:"srcIP"`
-	DstIP       string `json:"dstIP"`
-	ThreatScore int    `json:"threatScore"`
-	Threats     string `json:"threats"` // e.g. "Botnet/Spam"
+	Event       string      `json:"event"`
+	SrcIP       string      `json:"srcIP"`
+	DstIP       string      `json:"dstIP"`
+	ThreatScore int         `json:"threatScore"`
+	Threats     interface{} `json:"threats"` // e.g. "Botnet/Spam" or ["Botnet/Spam"]
 }
 
 func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
@@ -739,6 +739,21 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&alert); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
+	}
+
+	// Normalize Threats to string for logic check
+	var threatsStr string
+	switch v := alert.Threats.(type) {
+	case string:
+		threatsStr = v
+	case []interface{}:
+		var parts []string
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				parts = append(parts, s)
+			}
+		}
+		threatsStr = strings.Join(parts, ", ")
 	}
 
 	// Validate Threat Score (Threshold > 40)
@@ -757,7 +772,7 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 	}
 	
 	// If threats contain "Botnet/Spam", also block SrcIP
-	if strings.Contains(alert.Threats, "Botnet/Spam") && alert.SrcIP != "" {
+	if strings.Contains(threatsStr, "Botnet/Spam") && alert.SrcIP != "" {
 		ipsToBlock = append(ipsToBlock, alert.SrcIP)
 	}
 
@@ -784,7 +799,7 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		log.Printf("[Alert] Threat detected: %s (Score: %d, Type: %s). Blackholing for %d minutes.", cidr, alert.ThreatScore, alert.Threats, duration)
+		log.Printf("[Alert] Threat detected: %s (Score: %d, Type: %s). Blackholing for %d minutes.", cidr, alert.ThreatScore, threatsStr, duration)
 
 		// Announce Blackhole
 		if err := m.announceBlackhole(cidr); err != nil {
