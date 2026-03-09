@@ -128,6 +128,11 @@ function serializeGeoMap(geoMapPoints) {
       countryCode: p.countryCode,
       city: p.city,
       count: p.count,
+      threatCount: p.threatCount || 0,
+      threatCategories: Object.entries(p.threatCategories || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([category, count]) => ({ category, count })),
       domains: Array.from(p.domains).slice(0, 5),
       ips: Array.from(p.ips).slice(0, 5),
     }))
@@ -582,7 +587,7 @@ export function buildStatsPayload(opts) {
   const aggApps = {};
   const aggCategories = {};
   const aggRecentAll = [];
-  const geoMapPoints = {}; // "lat,lng" -> { lat, lng, country, countryCode, city, count, domains: Set, ips: Set }
+  const geoMapPoints = {}; // "lat,lng" -> { lat, lng, country, countryCode, city, count, threatCount, threatCategories, domains: Set, ips: Set }
   const categoryAppMap = {}; // category -> { appName -> count }
   const countryCodeMap = {}; // country -> countryCode
 
@@ -629,6 +634,8 @@ export function buildStatsPayload(opts) {
             countryCode: r.countryCode || null,
             city: r.city,
             count: 0,
+            threatCount: 0,
+            threatCategories: {},
             domains: new Set(),
             ips: new Set(),
           };
@@ -652,6 +659,8 @@ export function buildStatsPayload(opts) {
             countryCode: g.countryCode || null,
             city: g.city,
             count: 0,
+            threatCount: 0,
+            threatCategories: {},
             domains: new Set(),
             ips: new Set(),
           };
@@ -670,6 +679,62 @@ export function buildStatsPayload(opts) {
       if (g.lat != null && g.lng != null) {
         const gKey = `${g.lat},${g.lng}`;
         if (geoMapPoints[gKey]) geoMapPoints[gKey].domains.add(domain);
+      }
+    }
+
+    for (const [dstIP, cats] of Object.entries(s.dstIPThreats || {})) {
+      const g = lookupGeo(dstIP);
+      if (g.lat == null || g.lng == null) continue;
+      const gKey = `${g.lat},${g.lng}`;
+      if (!geoMapPoints[gKey]) {
+        geoMapPoints[gKey] = {
+          lat: g.lat,
+          lng: g.lng,
+          country: g.country,
+          countryCode: g.countryCode || null,
+          city: g.city,
+          count: 0,
+          threatCount: 0,
+          threatCategories: {},
+          domains: new Set(),
+          ips: new Set(),
+        };
+      }
+      const point = geoMapPoints[gKey];
+      point.ips.add(dstIP);
+      const categories = Array.isArray(cats) ? cats : [];
+      for (const c of categories) {
+        point.threatCount += 1;
+        point.threatCategories[c] = (point.threatCategories[c] || 0) + 1;
+      }
+    }
+
+    for (const [domain, cats] of Object.entries(s.domainThreats || {})) {
+      const dstIP = s.domainToDstIP?.[domain];
+      if (!dstIP) continue;
+      const g = lookupGeo(dstIP);
+      if (g.lat == null || g.lng == null) continue;
+      const gKey = `${g.lat},${g.lng}`;
+      if (!geoMapPoints[gKey]) {
+        geoMapPoints[gKey] = {
+          lat: g.lat,
+          lng: g.lng,
+          country: g.country,
+          countryCode: g.countryCode || null,
+          city: g.city,
+          count: 0,
+          threatCount: 0,
+          threatCategories: {},
+          domains: new Set(),
+          ips: new Set(),
+        };
+      }
+      const point = geoMapPoints[gKey];
+      point.domains.add(domain);
+      const categories = Array.isArray(cats) ? cats : [];
+      for (const c of categories) {
+        point.threatCount += 1;
+        point.threatCategories[c] = (point.threatCategories[c] || 0) + 1;
       }
     }
 
