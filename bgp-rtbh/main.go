@@ -692,9 +692,16 @@ func (m *BGPManager) announceBlackhole(cidr string, routeType string) error {
 	}
 	ones, _ := ipNet.Mask.Size()
 
-	// log.Printf("[GoBGP] Announcing blackhole: %s", cidr)
-	if routeType == "dynamic" {
-		log.Printf("[GoBGP] Announcing dynamic blackhole: %s (Comm: %v)", cidr, communities)
+	// Create Communities Attribute
+	// Base Blackhole: 65535:666
+	// Type Tag: 65535:100 (Static), 65535:200 (Dynamic)
+	communities := []uint32{
+		(65535 << 16) | 666,
+	}
+	if routeType == "static" {
+		communities = append(communities, (65535<<16)|100)
+	} else if routeType == "dynamic" {
+		communities = append(communities, (65535<<16)|200)
 	}
 
 	// Create NLRI (IP Prefix)
@@ -721,16 +728,9 @@ func (m *BGPManager) announceBlackhole(cidr string, routeType string) error {
 		Origin: 0,
 	})
 
-	// Create Communities Attribute
-	// Base Blackhole: 65535:666
-	// Type Tag: 65535:100 (Static), 65535:200 (Dynamic)
-	communities := []uint32{
-		(65535 << 16) | 666,
-	}
-	if routeType == "static" {
-		communities = append(communities, (65535<<16)|100)
-	} else if routeType == "dynamic" {
-		communities = append(communities, (65535<<16)|200)
+	// log.Printf("[GoBGP] Announcing blackhole: %s", cidr)
+	if routeType == "dynamic" {
+		log.Printf("[GoBGP] Announcing dynamic blackhole: %s (Comm: %v)", cidr, communities)
 	}
 
 	commAttr, _ := anypb.New(&gobgpapi.CommunitiesAttribute{
