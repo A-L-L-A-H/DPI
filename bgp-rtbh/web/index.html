@@ -47,17 +47,23 @@
                 init() {
                     console.log('Dashboard initialized');
                     this.fetchData();
-                    setInterval(() => this.fetchData(), 5000);
+                    this._poller = setInterval(() => this.fetchData(), 5000);
                 },
 
                 async fetchData() {
+                    if (document.hidden) return;
                     try {
-                        await Promise.all([
-                            this.fetchStatus(),
-                            this.fetchRoutes(),
-                            this.fetchPeers(),
-                            this.fetchConfig()
-                        ]);
+                        const tasks = [this.fetchStatus()];
+                        if (this.tab === 'dashboard') {
+                            tasks.push(this.fetchRoutes());
+                        }
+                        if (this.tab === 'peers') {
+                            tasks.push(this.fetchPeers(), this.fetchConfig());
+                        }
+                        if (this.tab === 'settings') {
+                            tasks.push(this.fetchConfig());
+                        }
+                        await Promise.all(tasks);
                         this.lastUpdated = new Date().toLocaleTimeString();
                     } catch (e) {
                         console.error('Fetch error:', e);
@@ -314,7 +320,7 @@ add name="GoBGP-RTBH" \\
                                     </td>
                                 </tr>
                             </template>
-                            <template x-for="route in routes" :key="route">
+                            <template x-for="route in routes.slice(0, 200)" :key="route">
                                 <tr class="hover:bg-gray-50/50 transition-colors">
                                     <td class="px-6 py-4 font-mono text-sm font-medium text-blue-600" x-text="route"></td>
                                     <td class="px-6 py-4 text-sm text-gray-500 font-mono">192.0.2.1</td>
@@ -330,7 +336,7 @@ add name="GoBGP-RTBH" \\
                     </table>
                 </div>
                 <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 text-xs text-gray-500 flex justify-between">
-                    <span x-text="`Total: ${routes.length} routes`">Total: 0 routes</span>
+                    <span x-text="`Total: ${routes.length} routes (showing ${Math.min(routes.length, 200)})`">Total: 0 routes</span>
                     <span x-text="`Updated: ${lastUpdated}`">Updated: --</span>
                 </div>
             </div>

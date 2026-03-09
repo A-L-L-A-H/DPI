@@ -132,6 +132,13 @@ export const DOMAIN_THREAT_REFRESH_INTERVAL_MS = 12 * 3600 * 1000;
 export const TIMESERIES_MINUTE_RETENTION_MS = 60 * 60 * 1000;
 export const TIMESERIES_HOUR_RETENTION_MS = 24 * 60 * 60 * 1000;
 
+// ── Redis Key TTLs ────────────────────────────────────────────────────────────
+// Secara default, samakan TTL Redis untuk summary sender dengan window "stale".
+// Tambahkan buffer 10 menit agar tidak expired saat jarang aktif tapi masih relevan.
+export const REDIS_SUMMARY_TTL_SECONDS =
+  Number.parseInt(process.env.REDIS_SUMMARY_TTL_SECONDS || "", 10) ||
+  Math.ceil(SUMMARY_STALE_TTL_MS / 1000) + 600;
+
 // ── Application Defaults ──────────────────────────────────────────────────────
 
 export const DEFAULT_IGNORED_DOMAINS = [
@@ -147,3 +154,11 @@ export const WEBHOOK_FILE = path.join(
   "webhooks.json",
 );
 export const WEBHOOK_ENABLED = process.env.WEBHOOK_ENABLED !== "false"; // default: true
+
+// ── App Cache Bounds ──────────────────────────────────────────────────────────
+// Batasi cache hasil detectApp agar memory tidak tumbuh tak terbatas.
+export const DETECT_APP_CACHE_MAX_SIZE =
+  Number.parseInt(process.env.DETECT_APP_CACHE_MAX_SIZE || "", 10) || 100_000;
+export const DETECT_APP_CACHE_EVICT_COUNT = Math.floor(
+  DETECT_APP_CACHE_MAX_SIZE * 0.1,
+);

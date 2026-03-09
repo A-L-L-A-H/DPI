@@ -60,6 +60,9 @@ import {
   DOMAIN_THREAT_REFRESH_INTERVAL_MS,
   DOMAIN_THREAT_FEEDS,
   THREAT_CATEGORIES,
+  DETECT_APP_CACHE_MAX_SIZE,
+  DETECT_APP_CACHE_EVICT_COUNT,
+  REDIS_SUMMARY_TTL_SECONDS,
 } from "./config.js";
 
 import {
@@ -130,6 +133,13 @@ function detectAppCached(domain) {
       }
     }
 
+    if (_detectAppCache.size >= DETECT_APP_CACHE_MAX_SIZE) {
+      let evicted = 0;
+      for (const key of _detectAppCache.keys()) {
+        _detectAppCache.delete(key);
+        if (++evicted >= DETECT_APP_CACHE_EVICT_COUNT) break;
+      }
+    }
     _detectAppCache.set(domain, result);
   }
   return result;
@@ -450,7 +460,12 @@ import {
   getBlocklistSummary,
   getBlocklistsSnapshot,
 } from "./utils.js";
-import redis, { saveToHash, loadFromHash, incrHashField } from "./redis.js";
+import redis, {
+  saveToHash,
+  saveToHashWithTTL,
+  loadFromHash,
+  incrHashField,
+} from "./redis.js";
 
 const fastify = Fastify({ logger: true });
 
@@ -1044,49 +1059,47 @@ if (redis) {
       `[redis] loaded global stats: queries=${globalCounters.totalQueriesAllTime}, threats=${globalCounters.totalThreatsAllTime}, threatenedQueries=${globalCounters.totalThreatenedQueriesAllTime}`,
     );
 
-    // Load realtimeSummary from Redis
-    const keys = await redis.keys("summary:sender:*");
-    for (const key of keys) {
-      const senderIP = key.replace("summary:sender:", "");
-      const data = await loadFromHash(key);
-      if (data) {
-        // normalize any stored srcIP threat entries that may
-        // have been persisted before we started using Sets for
-        // domains/ips.  Older summaries could serialize those
-        // as arrays or plain objects which wouldn’t support
-        // .add() and caused runtime errors.
-        if (data.srcIPThreats) {
-          for (const st of Object.values(data.srcIPThreats)) {
-            if (!(st.domains instanceof Set)) {
-              try {
-                if (
-                  st.domains &&
-                  typeof st.domains[Symbol.iterator] === "function"
-                ) {
-                  st.domains = new Set(st.domains);
-                } else {
+    // Load realtimeSummary from Redis using SCAN (non-blocking)
+    let cursor = "0";
+    const match = "summary:sender:*";
+    do {
+      const res = await redis.scan(cursor, "MATCH", match, "COUNT", 500);
+      cursor = res[0];
+      const keys = res[1] || [];
+      for (const key of keys) {
+        const senderIP = String(key).replace("summary:sender:", "");
+        const data = await loadFromHash(key);
+        if (data) {
+          if (data.srcIPThreats) {
+            for (const st of Object.values(data.srcIPThreats)) {
+              if (!(st.domains instanceof Set)) {
+                try {
+                  if (st.domains && typeof st.domains[Symbol.iterator] === "function") {
+                    st.domains = new Set(st.domains);
+                  } else {
+                    st.domains = new Set();
+                  }
+                } catch {
                   st.domains = new Set();
                 }
-              } catch (e) {
-                st.domains = new Set();
               }
-            }
-            if (!(st.ips instanceof Set)) {
-              try {
-                if (st.ips && typeof st.ips[Symbol.iterator] === "function") {
-                  st.ips = new Set(st.ips);
-                } else {
+              if (!(st.ips instanceof Set)) {
+                try {
+                  if (st.ips && typeof st.ips[Symbol.iterator] === "function") {
+                    st.ips = new Set(st.ips);
+                  } else {
+                    st.ips = new Set();
+                  }
+                } catch {
                   st.ips = new Set();
                 }
-              } catch (e) {
-                st.ips = new Set();
               }
             }
           }
+          realtimeSummary[senderIP] = data;
         }
-        realtimeSummary[senderIP] = data;
       }
-    }
+    } while (cursor !== "0");
     console.log(
       `[redis] loaded ${Object.keys(realtimeSummary).length} sender summaries`,
     );
@@ -1184,7 +1197,11 @@ if (redis) {
       try {
         console.log("[redis] syncing summaries to redis...");
         for (const [senderIP, summary] of Object.entries(realtimeSummary)) {
-          await saveToHash(`summary:sender:${senderIP}`, summary);
+          await saveToHashWithTTL(
+            `summary:sender:${senderIP}`,
+            summary,
+            REDIS_SUMMARY_TTL_SECONDS,
+          );
         }
         // srcIPSummary can be very large, maybe only sync the most active ones?
         // For now, let's just sync everything or skip if too large.

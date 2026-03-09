@@ -100,4 +100,27 @@ export async function incrHashField(hashKey, field, by = 1) {
     }
 }
 
+/**
+ * Persist an object to a Redis Hash with TTL
+ */
+export async function saveToHashWithTTL(key, obj, ttlSeconds) {
+    if (!redis || !obj) return;
+    try {
+        const flatObj = {};
+        for (const [k, v] of Object.entries(obj)) {
+            flatObj[k] = typeof v === "object" ? JSON.stringify(v, jsonReplacer) : v;
+        }
+        if (Object.keys(flatObj).length > 0) {
+            const pipeline = redis.multi();
+            pipeline.hmset(key, flatObj);
+            if (Number.isFinite(ttlSeconds) && ttlSeconds > 0) {
+                pipeline.expire(key, Math.floor(ttlSeconds));
+            }
+            await pipeline.exec();
+        }
+    } catch (e) {
+        console.error(`[redis] failed to save hash with TTL ${key}:`, e.message);
+    }
+}
+
 export default redis;
