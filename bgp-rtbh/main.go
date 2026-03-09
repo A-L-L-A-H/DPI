@@ -240,8 +240,13 @@ func (m *BGPManager) startRouteWatcher() {
 					
 					switch p := m.(type) {
 					case *gobgpapi.IPAddressPrefix:
+						// Additional Debug for empty prefix
+						if p.Prefix == "" {
+							log.Printf("[Watcher-Debug] Got Empty Prefix. Raw NLRI: %v", path.Nlri)
+						}
 						prefix = fmt.Sprintf("%s/%d", p.Prefix, p.PrefixLen)
 					default:
+						// log.Printf("[Watcher-Debug] Unknown NLRI type: %T", p)
 						continue // Not IPv4
 					}
 
