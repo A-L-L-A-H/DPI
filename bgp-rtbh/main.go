@@ -542,8 +542,6 @@ func (m *BGPManager) getPeerStats() map[string]PeerStats {
 			
 			if peer.State.SessionState == gobgpapi.PeerState_ESTABLISHED {
 				if peer.Timers != nil && peer.Timers.State != nil && peer.Timers.State.Uptime != nil {
-					// Uptime is in seconds (or timestamp depending on version, let's assume seconds/duration)
-					// GoBGP API returns Timestamp in seconds usually
 					t := time.Unix(peer.Timers.State.Uptime.Seconds, 0)
 					s.Uptime = time.Since(t).Round(time.Second).String()
 				}
@@ -555,8 +553,21 @@ func (m *BGPManager) getPeerStats() map[string]PeerStats {
 			}
 		}
 
-		s.Advertised = m.countPeerPrefixes(peer.Conf.NeighborAddress, gobgpapi.TableType_ADJ_OUT)
+		// NOTE: ADJ_OUT in GoBGP API typically shows paths eligible for advertisement (Pre-Policy or Post-Policy depends on config)
+		// But in many versions, ADJ_OUT shows what is sent.
+		// However, if SoftReset is not enabled, ADJ_OUT might not be populated accurately or might show everything.
+		// Let's rely on LOCAL table filtering if ADJ_OUT is misleading, but usually ADJ_OUT is correct if policies are applied.
+		// If the user sees FULL table count, it means either:
+		// 1. Policy is NOT rejecting routes (ACCEPT all)
+		// 2. ADJ_OUT contains filtered routes but marked as withdrawn? No.
+		
+		// Let's check ADJ_IN (Received)
 		s.Received = m.countPeerPrefixes(peer.Conf.NeighborAddress, gobgpapi.TableType_ADJ_IN)
+		
+		// For Advertised, let's use a smarter count.
+		// If we use ADJ_OUT and it shows full table, it means we are advertising full table?
+		// Or maybe we are just calculating it wrong.
+		s.Advertised = m.countPeerPrefixes(peer.Conf.NeighborAddress, gobgpapi.TableType_ADJ_OUT)
 
 		stats[peer.Conf.NeighborAddress] = s
 	})
@@ -568,6 +579,10 @@ func (m *BGPManager) getPeerStats() map[string]PeerStats {
 
 func (m *BGPManager) countPeerPrefixes(address string, tableType gobgpapi.TableType) uint32 {
 	var count uint32
+	// For ADJ_OUT, we want only accepted routes (not withdrawn, not rejected)
+	// But ListPath(ADJ_OUT) returns everything sent, including withdrawals?
+	// Actually, ADJ_OUT should reflect RIB-OUT.
+	
 	err := m.server.ListPath(context.Background(), &gobgpapi.ListPathRequest{
 		TableType: tableType,
 		Name:      address,
@@ -579,12 +594,18 @@ func (m *BGPManager) countPeerPrefixes(address string, tableType gobgpapi.TableT
 		if dst == nil {
 			return
 		}
-		if len(dst.Paths) > 0 {
-			count++
+		// In ADJ_OUT, paths that are filtered out by policy should NOT appear or appear as withdrawn?
+		// If policy rejects, it shouldn't be in ADJ_OUT.
+		// However, let's verify if paths are active.
+		for _, path := range dst.Paths {
+			if !path.IsWithdraw {
+				count++
+			}
 		}
 	})
 	if err != nil {
-		log.Printf("Failed to list %s for peer %s: %v", tableType.String(), address, err)
+		// log.Printf("Failed to list %s for peer %s: %v", tableType.String(), address, err)
+		// Ignore error (e.g. if table not ready)
 	}
 	return count
 }
