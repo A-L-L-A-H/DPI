@@ -990,8 +990,7 @@ fastify.get("/api/v1/docs/datasets", async () => {
 });
 
 // helper route for administratively clearing redis data
-// GET only so it can be triggered from browser/curl easily
-fastify.get("/api/v1/redis/clear", async (req, reply) => {
+fastify.post("/api/v1/redis/clear", async (req, reply) => {
   if (!redis) {
     reply.code(400);
     return { ok: false, error: "redis not configured" };
@@ -1012,6 +1011,12 @@ fastify.get("/api/v1/redis/clear", async (req, reply) => {
     reply.code(500);
     return { ok: false, error: e.message };
   }
+});
+
+fastify.get("/api/v1/redis/clear", async (req, reply) => {
+  reply.header("Allow", "POST");
+  reply.code(405);
+  return { ok: false, error: "method not allowed, use POST /api/v1/redis/clear" };
 });
 
 // ====== UDP Listener ======

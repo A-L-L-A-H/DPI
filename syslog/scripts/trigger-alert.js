@@ -56,7 +56,12 @@ async function main() {
   }
 
   if (clearRedis) {
-    const clear = await req("/api/v1/redis/clear");
+    const clearRes = await fetch(`${apiBase}/api/v1/redis/clear`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const clear = { ok: clearRes.ok, status: clearRes.status };
     console.log(`Clear redis: ${clear.ok ? "ok" : `gagal (${clear.status})`}`);
   }
 

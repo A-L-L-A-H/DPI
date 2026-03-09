@@ -142,9 +142,43 @@ export function addRule(data) {
 export function updateRule(id, patch) {
   const existing = _rules.get(id);
   if (!existing) return null;
+  const nextType = patch?.type || existing.type;
+  const mergedTriggers = {
+    ...(existing.triggers || {}),
+    ...(patch.triggers || {}),
+  };
+  const mergedTelegram =
+    nextType === "telegram"
+      ? {
+          ...(existing.telegram || {}),
+          ...(patch.telegram || {}),
+        }
+      : undefined;
+  if (nextType === "telegram") {
+    const incomingToken = patch?.telegram?.botToken;
+    if (
+      incomingToken === undefined ||
+      incomingToken === null ||
+      incomingToken === "" ||
+      (typeof incomingToken === "string" && incomingToken.includes("*"))
+    ) {
+      mergedTelegram.botToken = existing.telegram?.botToken || "";
+    }
+  }
+  const mergedUrl =
+    nextType === "url"
+      ? {
+          ...(existing.url || {}),
+          ...(patch.url || {}),
+        }
+      : undefined;
   const updated = _buildRule({
     ...existing,
     ...patch,
+    type: nextType,
+    triggers: mergedTriggers,
+    telegram: mergedTelegram,
+    url: mergedUrl,
     id,
     createdAt: existing.createdAt,
     updatedAt: new Date().toISOString(),
