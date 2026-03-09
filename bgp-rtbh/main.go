@@ -375,7 +375,7 @@ func (m *BGPManager) announceBlackhole(cidr string) error {
 	m.blacklisted[cidr] = true
 	m.mu.Unlock()
 
-	log.Printf("[GoBGP] Announcing blackhole: %s", cidr)
+	// log.Printf("[GoBGP] Announcing blackhole: %s", cidr)
 
 	// Create NLRI (IP Prefix)
 	nlri, err := anypb.New(&gobgpapi.IPAddressPrefix{
