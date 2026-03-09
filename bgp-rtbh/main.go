@@ -440,11 +440,20 @@ func (m *BGPManager) addExportPolicy() error {
 		},
 	}
 
+	// Drop All (Explicit)
+	stmtDrop := &gobgpapi.Statement{
+		Name: "drop-all",
+		Actions: &gobgpapi.Actions{
+			RouteAction: gobgpapi.RouteAction_REJECT,
+		},
+	}
+
 	// Create Policies
 	policies := []*gobgpapi.Policy{
 		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic}},
 		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic}},
 		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}},
+		{Name: "DROP-ALL", Statements: []*gobgpapi.Statement{stmtDrop}},
 	}
 
 	for _, p := range policies {
@@ -500,6 +509,15 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 			}
 		}
 	}
+	
+	// Always append DROP-ALL at the end to be explicit
+	assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "DROP-ALL"})
+	
+	policyNames := []string{}
+	for _, p := range assignedPolicies {
+		policyNames = append(policyNames, p.Name)
+	}
+	log.Printf("Assigning policies to %s: %v", p.Address, policyNames)
 
 	// Assign Export Policy
 	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
