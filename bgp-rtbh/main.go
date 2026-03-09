@@ -391,9 +391,22 @@ func (m *BGPManager) syncBlacklist() {
 
 // fetchSyslogBlacklist fetches data from /api/v1/blacklist?type={type}&all=1&format=txt
 func (m *BGPManager) fetchSyslogBlacklist(listType string) ([]string, error) {
-	// Ensure format=txt is used as per user requirement
-	url := fmt.Sprintf("%s?type=%s&all=1&format=txt", m.config.SyslogEndpoint, listType)
-	client := http.Client{Timeout: 7 * time.Second}
+	// Construct URL: endpoint already contains base path, just add query params
+	// BUT user provided full URL "https://dpi.apps.avatar.net.id/api/v1/blacklist"
+	// So we need to append params correctly.
+	
+	baseURL := m.config.SyslogEndpoint
+	// Simple check if params already exist (unlikely for base config but good for safety)
+	separator := "?"
+	if strings.Contains(baseURL, "?") {
+		separator = "&"
+	}
+	
+	url := fmt.Sprintf("%s%stype=%s&all=1&format=txt", baseURL, separator, listType)
+	log.Printf("[Fetcher] Requesting: %s", url)
+
+	// Create client with timeout
+	client := http.Client{Timeout: 10 * time.Second}
 
 	const maxAttempts = 5
 	baseDelay := 500 * time.Millisecond
@@ -401,13 +414,14 @@ func (m *BGPManager) fetchSyslogBlacklist(listType string) ([]string, error) {
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		resp, err := client.Get(url)
-		if err == nil && resp != nil {
+		if err == nil {
 			defer resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				body, err := io.ReadAll(resp.Body)
 				if err != nil {
 					lastErr = err
 				} else {
+					log.Printf("[Fetcher] Success %s: %d bytes", listType, len(body))
 					lines := strings.Split(string(body), "\n")
 					var result []string
 					for _, line := range lines {
