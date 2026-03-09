@@ -183,6 +183,11 @@ func (m *BGPManager) Start() error {
 		return fmt.Errorf("failed to start BGP global: %v", err)
 	}
 
+	// Add Export Policy for RTBH (NextHop Rewrite)
+	if err := m.addExportPolicy(); err != nil {
+		log.Printf("[GoBGP] Failed to add export policy: %v", err)
+	}
+
 	// Add Peers from Store
 	m.peerStore.mu.RLock()
 	peers := m.peerStore.Peers
@@ -275,8 +280,31 @@ func getNextHop(path *gobgpapi.Path) string {
 	return "unknown"
 }
 
+func (m *BGPManager) addExportPolicy() error {
+	policyName := "RTBH-EXPORT"
+	
+	// Create Policy Definition
+	return m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{
+		Policy: &gobgpapi.Policy{
+			Name: policyName,
+			Statements: []*gobgpapi.Statement{
+				{
+					Name: "rewrite-nexthop",
+					Actions: &gobgpapi.Actions{
+						Nexthop: &gobgpapi.NexthopAction{
+							Address: "192.0.2.1",
+						},
+						RouteAction: gobgpapi.RouteAction_ACCEPT,
+					},
+				},
+			},
+		},
+	})
+}
+
 func (m *BGPManager) addBGPPeer(p PeerConfig) error {
-	return m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
+	// Add Peer
+	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
 		Peer: &gobgpapi.Peer{
 			Conf: &gobgpapi.PeerConf{
 				NeighborAddress: p.Address,
@@ -295,6 +323,23 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 			},
 		},
 	})
+	if err != nil {
+		return err
+	}
+	
+	// Assign Export Policy
+	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
+		Assignment: &gobgpapi.PolicyAssignment{
+			Name:          p.Address,
+			Direction:     gobgpapi.PolicyDirection_EXPORT,
+			Policies:      []*gobgpapi.Policy{{Name: "RTBH-EXPORT"}},
+			DefaultAction: gobgpapi.RouteAction_ACCEPT,
+		},
+	})
+	if err != nil {
+		log.Printf("Failed to assign policy to %s: %v", p.Address, err)
+	}
+	return nil
 }
 
 func (m *BGPManager) removeBGPPeer(address string) error {
