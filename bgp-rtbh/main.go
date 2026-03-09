@@ -508,28 +508,23 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	// But let's check what user wants. If empty, maybe they want nothing?
 	// Let's assume if explicit types are given, use them.
 	
-	hasPolicy := false
 	if len(p.RouteTypes) > 0 {
 		for _, t := range p.RouteTypes {
 			t = strings.TrimSpace(strings.ToLower(t))
 			if t == "static" {
 				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-STATIC"})
-				hasPolicy = true
 			}
 			if t == "dynamic" {
 				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-DYNAMIC"})
-				hasPolicy = true
 			}
 			if t == "all" {
 				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
-				hasPolicy = true
 			}
 		}
 	} else {
 		// Legacy behavior: If empty, assume ALL? Or Assume Static+Dynamic?
 		// Safer: Assume ALL (existing behavior) but log warning.
 		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
-		hasPolicy = true
 	}
 	
 	// Verify policies exist before assigning
