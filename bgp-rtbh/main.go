@@ -569,12 +569,19 @@ func (m *BGPManager) fetchSyslogBlacklist(listType string) ([]string, error) {
 					log.Printf("[Fetcher] Success %s: %d bytes", listType, len(body))
 					lines := strings.Split(string(body), "\n")
 					var result []string
+					
+					// Debug: Log first 5 lines
+					for i := 0; i < len(lines) && i < 5; i++ {
+						log.Printf("[Fetcher-Debug] Line %d: %q", i, lines[i])
+					}
+					
 					for _, line := range lines {
 						trimmed := strings.TrimSpace(line)
 						if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
 							result = append(result, trimmed)
 						}
 					}
+					log.Printf("[Fetcher] Parsed %d items from %s", len(result), listType)
 					return result, nil
 				}
 			} else {
