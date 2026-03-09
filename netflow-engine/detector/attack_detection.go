@@ -2,11 +2,13 @@ package detector
 
 import (
 	"log"
+	"math"
 	"netflow-engine/analyzer"
 	"netflow-engine/internal/types"
 	"netflow-engine/mitigation"
 	"netflow-engine/notification"
 	"netflow-engine/storage"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,17 +25,20 @@ type AttackThresholds struct {
 }
 
 type DetectionTuning struct {
-	MinPPSForDecision  uint64
-	BaselineAlpha      float64
-	BaselineMultiplier float64
-	BurstPPSMultiplier float64
-	BurstBPSMultiplier float64
-	ReflectionRatioMin float64
-	TCPSynRatioMax     float64
-	MultiVectorSignals uint8
-	ScoreToTrigger     uint8
+	MinPPSForDecision    uint64
+	BaselineAlpha        float64
+	BaselineMultiplier   float64
+	BurstPPSMultiplier   float64
+	BurstBPSMultiplier   float64
+	ReflectionRatioMin   float64
+	TCPSynRatioMax       float64
+	MultiVectorSignals   uint8
+	MinSamplesBeforeEval int
+	MinAttackStreak      int
+	HighVolumeBaselinePPS uint64
+	ScoreToTrigger       uint8
 	CleanCyclesToRecover int
-	AlertCooldown      time.Duration
+	AlertCooldown        time.Duration
 }
 
 // DefaultThresholds returns default values
@@ -50,25 +55,29 @@ func DefaultThresholds() AttackThresholds {
 
 func DefaultTuning() DetectionTuning {
 	return DetectionTuning{
-		MinPPSForDecision:   10000,
-		BaselineAlpha:       0.2,
-		BaselineMultiplier:  2.5,
-		BurstPPSMultiplier:  4.0,
-		BurstBPSMultiplier:  4.0,
-		ReflectionRatioMin:  0.6,
-		TCPSynRatioMax:      0.35,
-		MultiVectorSignals:  2,
-		ScoreToTrigger:      2,
+		MinPPSForDecision:    10000,
+		BaselineAlpha:        0.2,
+		BaselineMultiplier:   2.5,
+		BurstPPSMultiplier:   4.0,
+		BurstBPSMultiplier:   4.0,
+		ReflectionRatioMin:   0.6,
+		TCPSynRatioMax:       0.35,
+		MultiVectorSignals:   2,
+		MinSamplesBeforeEval: 3,
+		MinAttackStreak:      2,
+		HighVolumeBaselinePPS: 250000,
+		ScoreToTrigger:       2,
 		CleanCyclesToRecover: 3,
-		AlertCooldown:       30 * time.Second,
+		AlertCooldown:        30 * time.Second,
 	}
 }
 
 type attackState struct {
-	Active     bool
-	LastType   string
-	LastAlert  int64
-	CleanStreak int
+	Active       bool
+	LastType     string
+	LastAlert    int64
+	CleanStreak  int
+	AttackStreak int
 }
 
 // DetectionEngine handles attack detection
@@ -79,6 +88,8 @@ type DetectionEngine struct {
 	lastStats         map[uint32]types.TrafficStats
 	baselinePPS       map[uint32]float64
 	baselineBPS       map[uint32]float64
+	sampleCounts      map[uint32]int
+	profileHits       map[string]uint64
 	attackStates      map[uint32]*attackState
 	stopChan          chan struct{}
 	thresholds        AttackThresholds
@@ -101,6 +112,8 @@ func NewDetectionEngine(a *analyzer.Analyzer, redisStore *storage.RedisStore, mi
 		lastStats:         make(map[uint32]types.TrafficStats),
 		baselinePPS:       make(map[uint32]float64),
 		baselineBPS:       make(map[uint32]float64),
+		sampleCounts:      make(map[uint32]int),
+		profileHits:       make(map[string]uint64),
 		attackStates:      make(map[uint32]*attackState),
 		stopChan:          make(chan struct{}),
 		thresholds:        DefaultThresholds(),
@@ -148,12 +161,15 @@ func (d *DetectionEngine) detect() {
 	newLastStats := make(map[uint32]types.TrafficStats)
 	newBaselinePPS := make(map[uint32]float64)
 	newBaselineBPS := make(map[uint32]float64)
+	newSampleCounts := make(map[uint32]int)
+	cycleProfileHits := make(map[string]uint64)
 	detectedAttacks := make([]types.AttackEvent, 0)
 	detectedIPs := make(map[uint32]struct{})
 	d.mu.RLock()
 	lastStatsSnapshot := d.lastStats
 	baselinePPSSnapshot := d.baselinePPS
 	baselineBPSSnapshot := d.baselineBPS
+	sampleCountsSnapshot := d.sampleCounts
 	d.mu.RUnlock()
 
 	d.analyzer.WalkStats(func(stat *types.TrafficStats) {
@@ -184,6 +200,16 @@ func (d *DetectionEngine) detect() {
 		if baseBPS == 0 {
 			baseBPS = float64(bps)
 		}
+		samples := sampleCountsSnapshot[stat.SrcIP]
+		if ok {
+			samples++
+		} else {
+			samples = 1
+		}
+		newSampleCounts[stat.SrcIP] = samples
+
+		effThresholds, effScoreToTrigger, profileName := d.selectProfile(stat, basePPS)
+		cycleProfileHits[profileName]++
 
 		score := 0
 		attackType := ""
@@ -198,13 +224,13 @@ func (d *DetectionEngine) detect() {
 			reflectionRatio = float64(dnsPPS+ntpPPS) / float64(udpPPS)
 		}
 
-		if udpPPS > d.thresholds.UDPFloodPPS {
+		if udpPPS > effThresholds.UDPFloodPPS {
 			score += 2
 			protocolSignals++
 			matchedPatterns = append(matchedPatterns, "udp_flood")
 			attackType = "UDP Flood"
 		}
-		if synPPS > d.thresholds.SYNFloodPPS {
+		if synPPS > effThresholds.SYNFloodPPS {
 			score += 2
 			protocolSignals++
 			matchedPatterns = append(matchedPatterns, "tcp_syn_flood")
@@ -212,7 +238,7 @@ func (d *DetectionEngine) detect() {
 				attackType = "TCP SYN Flood"
 			}
 		}
-		if tcpPPS > d.thresholds.TCPFloodPPS && synRatio <= d.tuning.TCPSynRatioMax {
+		if tcpPPS > effThresholds.TCPFloodPPS && synRatio <= d.tuning.TCPSynRatioMax {
 			score += 2
 			protocolSignals++
 			matchedPatterns = append(matchedPatterns, "tcp_flood_low_syn_ratio")
@@ -220,7 +246,7 @@ func (d *DetectionEngine) detect() {
 				attackType = "TCP Flood"
 			}
 		}
-		if dnsPPS > d.thresholds.DNSAmplificationPPS {
+		if dnsPPS > effThresholds.DNSAmplificationPPS {
 			score += 2
 			protocolSignals++
 			matchedPatterns = append(matchedPatterns, "dns_amplification")
@@ -228,7 +254,7 @@ func (d *DetectionEngine) detect() {
 				attackType = "DNS Amplification"
 			}
 		}
-		if ntpPPS > d.thresholds.NTPAmplificationPPS {
+		if ntpPPS > effThresholds.NTPAmplificationPPS {
 			score += 2
 			protocolSignals++
 			matchedPatterns = append(matchedPatterns, "ntp_amplification")
@@ -236,7 +262,7 @@ func (d *DetectionEngine) detect() {
 				attackType = "NTP Amplification"
 			}
 		}
-		if icmpPPS > d.thresholds.ICMPFloodPPS {
+		if icmpPPS > effThresholds.ICMPFloodPPS {
 			score += 2
 			protocolSignals++
 			matchedPatterns = append(matchedPatterns, "icmp_flood")
@@ -244,7 +270,7 @@ func (d *DetectionEngine) detect() {
 				attackType = "ICMP Flood"
 			}
 		}
-		if udpPPS >= d.thresholds.UDPFloodPPS/2 && reflectionRatio >= d.tuning.ReflectionRatioMin {
+		if udpPPS >= effThresholds.UDPFloodPPS/2 && reflectionRatio >= d.tuning.ReflectionRatioMin {
 			score += 2
 			matchedPatterns = append(matchedPatterns, "udp_reflection_ratio")
 			if attackType == "" {
@@ -278,13 +304,13 @@ func (d *DetectionEngine) detect() {
 			attackType = "Traffic Anomaly"
 		}
 
-		isAttack := pps >= d.tuning.MinPPSForDecision && uint8(score) >= d.tuning.ScoreToTrigger
+		warmupReady := samples >= d.tuning.MinSamplesBeforeEval
+		isAttack := warmupReady && pps >= d.tuning.MinPPSForDecision && uint8(score) >= effScoreToTrigger
 		if isAttack {
 			severity := severityFromTraffic(pps, bps)
-			confidence := score * 15
-			if confidence > 100 {
-				confidence = 100
-			}
+			ppsRatio := ratioAgainstBaseline(pps, basePPS)
+			bpsRatio := ratioAgainstBaseline(bps, baseBPS)
+			confidence := computeConfidence(score, len(matchedPatterns), protocolSignals, ppsRatio, bpsRatio)
 			detectedAttacks = append(detectedAttacks, types.AttackEvent{
 				IP:         stat.SrcIP,
 				AttackType: attackType,
@@ -308,6 +334,10 @@ func (d *DetectionEngine) detect() {
 					"score":          score,
 					"protocol_signals": protocolSignals,
 					"matched_patterns": matchedPatterns,
+					"profile_name":    profileName,
+					"samples_seen":    samples,
+					"warmup_ready":    warmupReady,
+					"score_required":  effScoreToTrigger,
 					"baseline_pps":   uint64(basePPS),
 					"baseline_bps":   uint64(baseBPS),
 					"baseline_ratio": float64(pps) / (basePPS + 1),
@@ -333,13 +363,16 @@ func (d *DetectionEngine) detect() {
 			state = &attackState{}
 			d.attackStates[event.IP] = state
 		}
-		if !state.Active {
-			state.Active = true
-			state.CleanStreak = 0
-			shouldPublish = true
-		}
-		if now-state.LastAlert >= int64(d.tuning.AlertCooldown.Seconds()) {
-			shouldPublish = true
+		state.AttackStreak++
+		if state.AttackStreak >= d.tuning.MinAttackStreak {
+			if !state.Active {
+				state.Active = true
+				state.CleanStreak = 0
+				shouldPublish = true
+			}
+			if now-state.LastAlert >= int64(d.tuning.AlertCooldown.Seconds()) {
+				shouldPublish = true
+			}
 		}
 		if shouldPublish {
 			state.LastAlert = now
@@ -357,6 +390,7 @@ func (d *DetectionEngine) detect() {
 			st.CleanStreak = 0
 			continue
 		}
+		st.AttackStreak = 0
 		if st.Active {
 			st.CleanStreak++
 			if st.CleanStreak >= d.tuning.CleanCyclesToRecover {
@@ -374,6 +408,10 @@ func (d *DetectionEngine) detect() {
 	d.baselinePPS = newBaselinePPS
 	d.baselineBPS = newBaselineBPS
 	d.lastStats = newLastStats
+	d.sampleCounts = newSampleCounts
+	for profileName, count := range cycleProfileHits {
+		d.profileHits[profileName] += count
+	}
 	d.mu.Unlock()
 
 	for _, event := range publishEvents {
@@ -401,6 +439,72 @@ func severityFromTraffic(pps uint64, bps uint64) string {
 		return "medium"
 	default:
 		return "low"
+	}
+}
+
+func ratioAgainstBaseline(value uint64, baseline float64) float64 {
+	if baseline <= 0 {
+		return 1
+	}
+	return float64(value) / baseline
+}
+
+func computeConfidence(score int, matchedCount int, protocolSignals int, ppsRatio float64, bpsRatio float64) int {
+	confidence := score*10 + matchedCount*6 + minInt(protocolSignals*8, 20)
+	confidence += minInt(int(math.Max(0, (ppsRatio-1)*12)), 25)
+	confidence += minInt(int(math.Max(0, (bpsRatio-1)*10)), 20)
+	if confidence < 5 {
+		confidence = 5
+	}
+	if confidence > 100 {
+		confidence = 100
+	}
+	return confidence
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func (d *DetectionEngine) selectProfile(stat *types.TrafficStats, basePPS float64) (AttackThresholds, uint8, string) {
+	profileName := "default"
+	thresholds := d.thresholds
+	scoreToTrigger := d.tuning.ScoreToTrigger
+
+	if basePPS >= float64(d.tuning.HighVolumeBaselinePPS) {
+		thresholds = scaleThresholds(thresholds, 1.35)
+		scoreToTrigger++
+		profileName = "high_volume"
+	}
+
+	vendor := strings.ToLower(strings.TrimSpace(stat.ExporterVendor))
+	if strings.Contains(vendor, "mikrotik") {
+		thresholds = scaleThresholds(thresholds, 1.15)
+		scoreToTrigger++
+		if profileName == "default" {
+			profileName = "vendor_mikrotik"
+		} else {
+			profileName = profileName + "_vendor_mikrotik"
+		}
+	}
+
+	if scoreToTrigger < d.tuning.ScoreToTrigger {
+		scoreToTrigger = d.tuning.ScoreToTrigger
+	}
+	return thresholds, scoreToTrigger, profileName
+}
+
+func scaleThresholds(t AttackThresholds, factor float64) AttackThresholds {
+	return AttackThresholds{
+		UDPFloodPPS:         uint64(float64(t.UDPFloodPPS) * factor),
+		TCPFloodPPS:         uint64(float64(t.TCPFloodPPS) * factor),
+		SYNFloodPPS:         uint64(float64(t.SYNFloodPPS) * factor),
+		DNSAmplificationPPS: uint64(float64(t.DNSAmplificationPPS) * factor),
+		NTPAmplificationPPS: uint64(float64(t.NTPAmplificationPPS) * factor),
+		ICMPFloodPPS:        uint64(float64(t.ICMPFloodPPS) * factor),
 	}
 }
 
@@ -436,6 +540,10 @@ func (d *DetectionEngine) GetDiagnostics() map[string]interface{} {
 	d.mu.RLock()
 	attackStates := len(d.attackStates)
 	bufferedAttacks := len(d.attacks)
+	profileHits := make(map[string]uint64, len(d.profileHits))
+	for profileName, count := range d.profileHits {
+		profileHits[profileName] = count
+	}
 	d.mu.RUnlock()
 	return map[string]interface{}{
 		"detect_cycles":            atomic.LoadUint64(&d.detectCycles),
@@ -461,9 +569,13 @@ func (d *DetectionEngine) GetDiagnostics() map[string]interface{} {
 			"reflection_ratio_min":   d.tuning.ReflectionRatioMin,
 			"tcp_syn_ratio_max":      d.tuning.TCPSynRatioMax,
 			"multi_vector_signals":   d.tuning.MultiVectorSignals,
+			"min_samples_before_eval": d.tuning.MinSamplesBeforeEval,
+			"min_attack_streak":      d.tuning.MinAttackStreak,
+			"high_volume_baseline_pps": d.tuning.HighVolumeBaselinePPS,
 			"score_to_trigger":       d.tuning.ScoreToTrigger,
 			"clean_cycles_recover":   d.tuning.CleanCyclesToRecover,
 			"alert_cooldown_seconds": d.tuning.AlertCooldown.Seconds(),
 		},
+		"profile_hits": profileHits,
 	}
 }

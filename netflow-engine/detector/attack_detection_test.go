@@ -27,6 +27,9 @@ func TestDetectMultiVectorPattern(t *testing.T) {
 		ReflectionRatioMin:  0.5,
 		TCPSynRatioMax:      0.35,
 		MultiVectorSignals:  2,
+		MinSamplesBeforeEval: 1,
+		MinAttackStreak:      1,
+		HighVolumeBaselinePPS: 1000000,
 		ScoreToTrigger:      2,
 		CleanCyclesToRecover: 3,
 		AlertCooldown:       0,
@@ -79,6 +82,9 @@ func TestDetectTCPFloodLowSynRatio(t *testing.T) {
 		ReflectionRatioMin:  0.8,
 		TCPSynRatioMax:      0.2,
 		MultiVectorSignals:  2,
+		MinSamplesBeforeEval: 1,
+		MinAttackStreak:      1,
+		HighVolumeBaselinePPS: 1000000,
 		ScoreToTrigger:      2,
 		CleanCyclesToRecover: 3,
 		AlertCooldown:       0,
@@ -115,4 +121,89 @@ func containsPattern(patterns []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+func TestDetectRequiresWarmupSamples(t *testing.T) {
+	a := analyzer.NewAnalyzer()
+	d := NewDetectionEngine(a, nil, nil, nil)
+	d.thresholds = AttackThresholds{
+		UDPFloodPPS:         50,
+		TCPFloodPPS:         1000,
+		SYNFloodPPS:         1000,
+		DNSAmplificationPPS: 1000,
+		NTPAmplificationPPS: 1000,
+		ICMPFloodPPS:        1000,
+	}
+	d.tuning = DetectionTuning{
+		MinPPSForDecision:    10,
+		BaselineAlpha:        0.2,
+		BaselineMultiplier:   100,
+		BurstPPSMultiplier:   100,
+		BurstBPSMultiplier:   100,
+		ReflectionRatioMin:   0.9,
+		TCPSynRatioMax:       0.2,
+		MultiVectorSignals:   2,
+		MinSamplesBeforeEval: 3,
+		MinAttackStreak:      1,
+		HighVolumeBaselinePPS: 1000000,
+		ScoreToTrigger:       2,
+		CleanCyclesToRecover: 3,
+		AlertCooldown:        0,
+	}
+
+	srcIP := uint32(0x0a000003)
+	for i := 0; i < 3; i++ {
+		a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x08080808, SrcPort: 53, DstPort: 33333, Protocol: 17, Packets: 100, Bytes: 5000, Timestamp: time.Now().Unix()})
+		d.detect()
+	}
+
+	attacks := d.GetAttacks()
+	if len(attacks) == 0 {
+		t.Fatal("expected attack event after warmup samples")
+	}
+}
+
+func TestDetectRequiresAttackStreak(t *testing.T) {
+	a := analyzer.NewAnalyzer()
+	d := NewDetectionEngine(a, nil, nil, nil)
+	d.thresholds = AttackThresholds{
+		UDPFloodPPS:         100,
+		TCPFloodPPS:         1000,
+		SYNFloodPPS:         1000,
+		DNSAmplificationPPS: 1000,
+		NTPAmplificationPPS: 1000,
+		ICMPFloodPPS:        1000,
+	}
+	d.tuning = DetectionTuning{
+		MinPPSForDecision:    10,
+		BaselineAlpha:        0.2,
+		BaselineMultiplier:   100,
+		BurstPPSMultiplier:   100,
+		BurstBPSMultiplier:   100,
+		ReflectionRatioMin:   0.9,
+		TCPSynRatioMax:       0.2,
+		MultiVectorSignals:   2,
+		MinSamplesBeforeEval: 1,
+		MinAttackStreak:      2,
+		HighVolumeBaselinePPS: 1000000,
+		ScoreToTrigger:       2,
+		CleanCyclesToRecover: 3,
+		AlertCooldown:        0,
+	}
+
+	srcIP := uint32(0x0a000004)
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x09090909, SrcPort: 10000, DstPort: 80, Protocol: 6, Packets: 1, Bytes: 100, Timestamp: time.Now().Unix()})
+	d.detect()
+
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x09090909, SrcPort: 53, DstPort: 44444, Protocol: 17, Packets: 150, Bytes: 6000, Timestamp: time.Now().Unix()})
+	d.detect()
+	if len(d.GetAttacks()) != 0 {
+		t.Fatal("did not expect alert on first candidate cycle")
+	}
+
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x09090909, SrcPort: 53, DstPort: 44444, Protocol: 17, Packets: 150, Bytes: 6000, Timestamp: time.Now().Unix()})
+	d.detect()
+	if len(d.GetAttacks()) == 0 {
+		t.Fatal("expected alert after consecutive attack streak")
+	}
 }

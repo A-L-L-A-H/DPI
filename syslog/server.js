@@ -440,11 +440,24 @@ fastify.post("/api/v1/domain-threats/reload", async (req, reply) => {
 function parsePagination(query) {
   const rawPage = Number.parseInt(query?.page, 10);
   const rawLimit = Number.parseInt(query?.limit, 10);
+  const isTxt = String(query?.format || "").trim().toLowerCase() === "txt";
+  const all =
+    String(query?.all || "")
+      .trim()
+      .toLowerCase() === "1" ||
+    String(query?.all || "")
+      .trim()
+      .toLowerCase() === "true";
   const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+  const maxLimit = isTxt ? 1000000 : 1000;
+  const defaultLimit = isTxt ? 10000 : 100;
+  if (isTxt && all) {
+    return { page: 1, limit: Number.MAX_SAFE_INTEGER };
+  }
   const limit =
     Number.isFinite(rawLimit) && rawLimit > 0
-      ? Math.min(rawLimit, 1000)
-      : 100;
+      ? Math.min(rawLimit, maxLimit)
+      : defaultLimit;
   return { page, limit };
 }
 
@@ -846,7 +859,8 @@ fastify.get("/api/v1/docs/datasets", async () => {
           date: "YYYY-MM-DD",
           format: "json|txt",
           page: "number >= 1",
-          limit: "number >= 1 (max 1000)",
+          limit: "number >= 1 (json max 1000, txt max 1000000)",
+          all: "1|true (khusus format=txt, abaikan page/limit)",
         },
       },
       {
@@ -858,7 +872,8 @@ fastify.get("/api/v1/docs/datasets", async () => {
           date: "YYYY-MM-DD",
           format: "json|txt",
           page: "number >= 1",
-          limit: "number >= 1 (max 1000)",
+          limit: "number >= 1 (json max 1000, txt max 1000000)",
+          all: "1|true (khusus format=txt, abaikan page/limit)",
         },
       },
       {
@@ -871,7 +886,8 @@ fastify.get("/api/v1/docs/datasets", async () => {
           format: "json|txt",
           style: "plain|hosts (saat format=txt)",
           page: "number >= 1",
-          limit: "number >= 1 (max 1000)",
+          limit: "number >= 1 (json max 1000, txt max 1000000)",
+          all: "1|true (khusus format=txt, abaikan page/limit)",
         },
       },
       {
@@ -882,7 +898,8 @@ fastify.get("/api/v1/docs/datasets", async () => {
           type: "malicious|ip|cidr|domain|<substring kategori>",
           style: "plain|hosts",
           page: "number >= 1",
-          limit: "number >= 1 (max 1000)",
+          limit: "number >= 1 (txt max 1000000)",
+          all: "1|true (abaikan page/limit)",
         },
       },
     ],
