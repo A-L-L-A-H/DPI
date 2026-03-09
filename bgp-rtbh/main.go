@@ -82,7 +82,7 @@ func loadConfig() BGPConfig {
 	}
 	httpPort, _ := strconv.ParseInt(os.Getenv("HTTP_PORT"), 10, 32)
 	if httpPort == 0 {
-		httpPort = 8080
+		httpPort = 8082
 	}
 	
 	dataDir := os.Getenv("DATA_DIR")
