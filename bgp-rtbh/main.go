@@ -310,6 +310,12 @@ func (m *BGPManager) Start() error {
 	m.peerStore.mu.RUnlock()
 
 	for _, p := range peers {
+		// Verify p.Address is a valid IP to prevent GoBGP crashes
+		if net.ParseIP(p.Address) == nil {
+			log.Printf("[GoBGP] ERROR: Skipping invalid peer address in store: %s", p.Address)
+			continue
+		}
+
 		// Wait a bit to ensure policies are propagated
 		time.Sleep(100 * time.Millisecond)
 		if err := m.addBGPPeer(p); err != nil {
@@ -814,6 +820,13 @@ func (m *BGPManager) announceBlackhole(cidr string, routeType string) error {
 			Pattrs: attrs,
 		},
 	})
+	
+	if err != nil {
+		log.Printf("[GoBGP] ERROR: AddPath failed, rolling back blackhole %s: %v", cidr, err)
+		m.mu.Lock()
+		delete(m.blacklisted, cidr)
+		m.mu.Unlock()
+	}
 	return err
 }
 
@@ -933,12 +946,12 @@ func (m *BGPManager) syncBlacklist() {
 	}
 
 	// If both fetches failed, skip cleanup to avoid withdrawing valid routes during outage
-	if !gotIP && !gotCIDR {
-		log.Printf("[GoBGP] Skipping cleanup due to fetch failure")
+	if !gotIP || !gotCIDR {
+		log.Printf("[GoBGP] Partial/Full fetch failure (IP: %v, CIDR: %v). Skipping cleanup to preserve existing routes.", !gotIP, !gotCIDR)
 		
 		m.syslogMu.Lock()
-		m.syslogStats.LastStatus = "error"
-		m.syslogStats.ErrorMsg = "Fetch failed"
+		m.syslogStats.LastStatus = "warning"
+		m.syslogStats.ErrorMsg = "Partial fetch failure - Cleanup skipped"
 		m.syslogStats.LastSync = time.Now()
 		m.syslogMu.Unlock()
 		return
