@@ -107,7 +107,7 @@
                 showPeerDetailModal: false,
                 
                 // Forms
-                newPeer: { address: '', asn: '', tenant_name: '', route_types: ['all'] },
+                newPeer: { address: '', asn: '', tenant_name: '', route_types: ['dynamic'] },
                 editingPeer: { old_address: '', address: '', asn: '', tenant_name: '', route_types: [] },
                 selectedPeer: null,
                 generatedConfig: '',
@@ -349,7 +349,7 @@
                             this.generateMikrotikConfig(this.newPeer.address, this.newPeer.asn);
                             this.showAddPeerModal = false;
                             this.showConfigModal = true;
-                            this.newPeer = { address: '', asn: '', tenant_name: '', route_types: ['all'] };
+                            this.newPeer = { address: '', asn: '', tenant_name: '', route_types: ['dynamic'] };
                             this.fetchPeers();
                         } else {
                             alert(await res.text());

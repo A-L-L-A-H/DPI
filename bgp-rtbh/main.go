@@ -310,19 +310,15 @@ func (m *BGPManager) Start() error {
 	m.peerStore.mu.RUnlock()
 
 	for _, p := range peers {
-		// Verify p.Address is a valid IP to prevent GoBGP crashes
 		if net.ParseIP(p.Address) == nil {
-			log.Printf("[GoBGP] ERROR: Skipping invalid peer address in store: %s", p.Address)
-			continue
+			return fmt.Errorf("invalid peer address in store: %s", p.Address)
 		}
 
-		// Wait a bit to ensure policies are propagated
 		time.Sleep(100 * time.Millisecond)
 		if err := m.addBGPPeer(p); err != nil {
-			log.Printf("[GoBGP] Failed to add peer %s: %v", p.Address, err)
-		} else {
-			log.Printf("[GoBGP] Peer added: %s (AS%d)", p.Address, p.ASN)
+			return fmt.Errorf("failed to add peer %s: %v", p.Address, err)
 		}
+		log.Printf("[GoBGP] Peer added: %s (AS%d)", p.Address, p.ASN)
 	}
 
 	// Start periodic fetcher if endpoint is configured
@@ -598,6 +594,25 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	}
 
 	return nil
+}
+
+func normalizeRouteTypes(routeTypes []string) []string {
+	result := make([]string, 0, 3)
+	seen := map[string]bool{}
+	for _, t := range routeTypes {
+		normalized := strings.ToLower(strings.TrimSpace(t))
+		if normalized != "static" && normalized != "dynamic" && normalized != "all" {
+			continue
+		}
+		if normalized == "all" {
+			return []string{"all"}
+		}
+		if !seen[normalized] {
+			seen[normalized] = true
+			result = append(result, normalized)
+		}
+	}
+	return result
 }
 
 func (m *BGPManager) removeBGPPeer(address string) error {
@@ -1489,15 +1504,25 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if net.ParseIP(p.Address) == nil || p.ASN == 0 {
+			http.Error(w, "address and asn required", http.StatusBadRequest)
+			return
+		}
+		p.RouteTypes = normalizeRouteTypes(p.RouteTypes)
 		
 		if err := m.peerStore.AddPeer(p); err != nil {
+			if err == os.ErrExist {
+				http.Error(w, "peer address already exists", http.StatusConflict)
+				return
+			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
 		if err := m.addBGPPeer(p); err != nil {
-			log.Printf("Failed to add BGP peer: %v", err)
-			// Don't error HTTP, maybe just connection issue
+			_ = m.peerStore.RemovePeer(p.Address)
+			http.Error(w, "failed to apply peer policy to BGP runtime", http.StatusInternalServerError)
+			return
 		}
 
 		json.NewEncoder(w).Encode(p)
@@ -1515,8 +1540,29 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "address and asn required", http.StatusBadRequest)
 			return
 		}
+		if net.ParseIP(req.Address) == nil {
+			http.Error(w, "invalid peer address", http.StatusBadRequest)
+			return
+		}
 		if req.OldAddress == "" {
 			req.OldAddress = req.Address
+		}
+		req.RouteTypes = normalizeRouteTypes(req.RouteTypes)
+
+		var previous PeerConfig
+		foundPrevious := false
+		m.peerStore.mu.RLock()
+		for _, existing := range m.peerStore.Peers {
+			if existing.Address == req.OldAddress {
+				previous = existing
+				foundPrevious = true
+				break
+			}
+		}
+		m.peerStore.mu.RUnlock()
+		if !foundPrevious {
+			http.Error(w, "peer not found", http.StatusNotFound)
+			return
 		}
 
 		updated := PeerConfig{
@@ -1540,10 +1586,15 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := m.removeBGPPeer(req.OldAddress); err != nil {
-			log.Printf("Failed to remove old BGP peer %s: %v", req.OldAddress, err)
+			_ = m.peerStore.UpdatePeer(updated.Address, previous)
+			http.Error(w, "failed to remove old peer from BGP runtime", http.StatusInternalServerError)
+			return
 		}
 		if err := m.addBGPPeer(updated); err != nil {
-			log.Printf("Failed to add updated BGP peer %s: %v", updated.Address, err)
+			_ = m.peerStore.UpdatePeer(updated.Address, previous)
+			_ = m.addBGPPeer(previous)
+			http.Error(w, "failed to apply updated policy to BGP runtime", http.StatusInternalServerError)
+			return
 		}
 
 		json.NewEncoder(w).Encode(updated)

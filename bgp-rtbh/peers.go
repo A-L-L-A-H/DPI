@@ -57,7 +57,7 @@ func (ps *PeerStore) AddPeer(p PeerConfig) error {
 	// Check duplicate
 	for _, existing := range ps.Peers {
 		if existing.Address == p.Address {
-			return nil // Already exists
+			return os.ErrExist
 		}
 	}
 	
@@ -70,10 +70,16 @@ func (ps *PeerStore) RemovePeer(address string) error {
 	defer ps.mu.Unlock()
 	
 	newPeers := []PeerConfig{}
+	found := false
 	for _, p := range ps.Peers {
 		if p.Address != address {
 			newPeers = append(newPeers, p)
+		} else {
+			found = true
 		}
+	}
+	if !found {
+		return os.ErrNotExist
 	}
 	
 	ps.Peers = newPeers
