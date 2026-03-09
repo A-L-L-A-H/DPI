@@ -35,7 +35,7 @@
             return {
                 tab: 'dashboard',
                 stats: {},
-                config: { local_as: 0, router_id: '' },
+                config: { local_as: 0, router_id: '', dynamic_duration: 5 },
                 routes: [],
                 peers: [],
                 selectedPeer: null,
@@ -90,6 +90,7 @@
                         const data = await res.json();
                         if (!this.config.local_as) this.config.local_as = data.local_as;
                         if (!this.config.router_id) this.config.router_id = data.router_id;
+                        if (data.dynamic_duration) this.config.dynamic_duration = data.dynamic_duration;
                     } catch (e) { console.error('Config fetch error:', e); }
                 },
 
@@ -375,7 +376,7 @@
         <!-- Dashboard Tab -->
         <div x-show="tab === 'dashboard'" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
             <!-- Stats Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
                 <!-- Active Blackholes -->
                 <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
                     <div class="p-3 rounded-lg bg-red-50 text-red-600">
@@ -385,6 +386,18 @@
                         <div class="text-sm font-medium text-gray-500">Active Blackholes</div>
                         <div class="text-2xl font-bold text-gray-900" x-text="stats.route_count || 0">0</div>
                         <div class="text-xs text-gray-400">Synced from DPI server</div>
+                    </div>
+                </div>
+
+                <!-- Dynamic Routes -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
+                    <div class="p-3 rounded-lg bg-yellow-50 text-yellow-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </div>
+                    <div>
+                        <div class="text-sm font-medium text-gray-500">Dynamic Threats</div>
+                        <div class="text-2xl font-bold text-gray-900" x-text="stats.dynamic_routes_count || 0">0</div>
+                        <div class="text-xs text-gray-400">Auto-expiring blackholes</div>
                     </div>
                 </div>
 
@@ -539,6 +552,12 @@
                             <label for="router-id" class="block text-sm font-medium text-gray-700">Router ID</label>
                             <input type="text" x-model="config.router_id" id="router-id" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm">
                             <p class="mt-1 text-xs text-gray-500">Unique IP identifier for this BGP speaker (usually the host IP).</p>
+                        </div>
+
+                        <div>
+                            <label for="dynamic-duration" class="block text-sm font-medium text-gray-700">Dynamic Blackhole Duration (Minutes)</label>
+                            <input type="number" x-model.number="config.dynamic_duration" id="dynamic-duration" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm" placeholder="5">
+                            <p class="mt-1 text-xs text-gray-500">How long to keep dynamically detected threats blackholed before auto-removal.</p>
                         </div>
                         
                         <div class="pt-4 border-t border-gray-100 flex justify-end">

@@ -7,8 +7,9 @@ import (
 )
 
 type GlobalConfig struct {
-	LocalAS  uint32 `json:"local_as"`
-	RouterID string `json:"router_id"`
+	LocalAS         uint32 `json:"local_as"`
+	RouterID        string `json:"router_id"`
+	DynamicDuration int    `json:"dynamic_duration"` // Duration in minutes (default 5)
 }
 
 type ConfigStore struct {

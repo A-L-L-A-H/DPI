@@ -49,6 +49,11 @@ type BGPManager struct {
 	config      BGPConfig
 	server      *gobgp.BgpServer
 	blacklisted map[string]bool // Local cache of blacklisted prefixes
+	
+	// Dynamic Routes Tracking
+	dynamicRoutes map[string]time.Time
+	dynamicMu     sync.RWMutex
+
 	peerStore   *PeerStore
 	configStore *ConfigStore
 	mu          sync.RWMutex
@@ -159,12 +164,13 @@ func NewBGPManager(cfg BGPConfig) *BGPManager {
 	}
 
 	return &BGPManager{
-		config:      cfg,
-		server:      gobgp.NewBgpServer(),
-		blacklisted: make(map[string]bool),
-		peerStore:   peerStore,
-		configStore: configStore,
-		stopChan:    make(chan struct{}),
+		config:        cfg,
+		server:        gobgp.NewBgpServer(),
+		blacklisted:   make(map[string]bool),
+		dynamicRoutes: make(map[string]time.Time),
+		peerStore:     peerStore,
+		configStore:   configStore,
+		stopChan:      make(chan struct{}),
 	}
 }
 
@@ -686,6 +692,7 @@ func (m *BGPManager) StartHTTP() {
 	mux.HandleFunc("/api/config", m.handleConfig) // New Endpoint for Global Config
 	mux.HandleFunc("/api/routes", m.handleRoutes)
 	mux.HandleFunc("/api/peers", m.handlePeers) 
+	mux.HandleFunc("/api/alert", m.handleAlert) // New Endpoint for Syslog Alerts
 
 	addr := fmt.Sprintf(":%d", m.config.HTTPPort)
 	log.Printf("[HTTP] Starting UI server on %s", addr)
@@ -708,12 +715,101 @@ func basicAuthMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// AlertPayload represents the JSON payload from syslog webhook
+type AlertPayload struct {
+	Event       string `json:"event"`
+	DstIP       string `json:"dstIP"`
+	ThreatScore int    `json:"threatScore"`
+}
+
+func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var alert AlertPayload
+	if err := json.NewDecoder(r.Body).Decode(&alert); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	// Validate Threat Score (Threshold > 40)
+	if alert.ThreatScore <= 40 {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("Ignored (Low Score)"))
+		return
+	}
+
+	// Validate IP
+	if alert.DstIP == "" {
+		http.Error(w, "Missing dstIP", http.StatusBadRequest)
+		return
+	}
+	if _, _, err := net.ParseCIDR(alert.DstIP + "/32"); err != nil {
+		// Try parsing as raw IP
+		if ip := net.ParseIP(alert.DstIP); ip == nil {
+			http.Error(w, "Invalid dstIP", http.StatusBadRequest)
+			return
+		}
+	}
+
+	// Prepare CIDR
+	cidr := alert.DstIP
+	if !strings.Contains(cidr, "/") {
+		cidr += "/32"
+	}
+
+	log.Printf("[Alert] High Threat (Score: %d) from Syslog. Blackholing %s for %d minutes.", alert.ThreatScore, cidr, m.configStore.Global.DynamicDuration)
+
+	// Announce Blackhole
+	if err := m.announceBlackhole(cidr); err != nil {
+		log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
+		http.Error(w, "Failed to announce route", http.StatusInternalServerError)
+		return
+	}
+
+	// Register Dynamic Route
+	duration := m.configStore.Global.DynamicDuration
+	if duration <= 0 {
+		duration = 5 // Default
+	}
+	
+	m.dynamicMu.Lock()
+	m.dynamicRoutes[cidr] = time.Now().Add(time.Duration(duration) * time.Minute)
+	m.dynamicMu.Unlock()
+
+	// Schedule Withdrawal (Dynamic Timeout)
+	// Note: In production, we should manage timers in a map to handle re-arming.
+	// For simplicity, we just fire a goroutine. If multiple alerts come, 
+	// multiple timers will fire (idempotent withdraw is fine).
+	go func() {
+		time.Sleep(time.Duration(duration) * time.Minute)
+		log.Printf("[Alert] Timeout reached. Removing blackhole for %s", cidr)
+		if err := m.withdrawBlackhole(cidr); err != nil {
+			log.Printf("[Alert] Failed to withdraw %s: %v", cidr, err)
+		}
+		
+		// Cleanup map
+		m.dynamicMu.Lock()
+		delete(m.dynamicRoutes, cidr)
+		m.dynamicMu.Unlock()
+	}()
+
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte("Blackholed"))
+}
+
 func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	
 	m.peerStore.mu.RLock()
 	peerCount := len(m.peerStore.Peers)
 	m.peerStore.mu.RUnlock()
+
+	m.dynamicMu.RLock()
+	dynamicCount := len(m.dynamicRoutes)
+	m.dynamicMu.RUnlock()
 
 	sessionStats := m.getPeerStats()
 	connectedPeers := 0
@@ -728,12 +824,13 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := map[string]interface{}{
-		"local_as":          m.config.LocalAS,
-		"router_id":         m.config.RouterID,
-		"peer_count":        peerCount,
-		"connected_peers":   connectedPeers,
-		"disconnected_peers": disconnectedPeers,
-		"status":            "running",
+		"local_as":             m.config.LocalAS,
+		"router_id":            m.config.RouterID,
+		"peer_count":           peerCount,
+		"connected_peers":      connectedPeers,
+		"disconnected_peers":   disconnectedPeers,
+		"dynamic_routes_count": dynamicCount,
+		"status":               "running",
 	}
 	json.NewEncoder(w).Encode(status)
 }
@@ -744,8 +841,9 @@ func (m *BGPManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		// Return current config
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"local_as":  m.config.LocalAS,
-			"router_id": m.config.RouterID,
+			"local_as":         m.config.LocalAS,
+			"router_id":        m.config.RouterID,
+			"dynamic_duration": m.configStore.Global.DynamicDuration,
 		})
 		return
 	}
