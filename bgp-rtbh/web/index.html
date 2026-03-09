@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GoBGP RTBH Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>BGP RTBH Dashboard</title>
+    
+    <!-- Tailwind Configuration -->
     <script>
-        tailwind.config = {
+        window.tailwindConfig = {
             theme: {
                 extend: {
                     colors: {
@@ -16,35 +17,178 @@
             }
         }
     </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = window.tailwindConfig;
+    </script>
+
     <style>
         .animate-pulse-slow {
             animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
         }
         [x-cloak] { display: none !important; }
     </style>
-    <!-- Alpine.js for interactivity -->
+
+    <!-- Dashboard Logic -->
+    <script>
+        function dashboard() {
+            return {
+                tab: 'dashboard',
+                stats: {},
+                config: { local_as: 0, router_id: '' },
+                routes: [],
+                peers: [],
+                lastUpdated: '--',
+                showAddPeerModal: false,
+                newPeer: { address: '', asn: '' },
+                
+                init() {
+                    console.log('Dashboard initialized');
+                    this.fetchData();
+                    setInterval(() => this.fetchData(), 5000);
+                },
+
+                async fetchData() {
+                    try {
+                        await Promise.all([
+                            this.fetchStatus(),
+                            this.fetchRoutes(),
+                            this.fetchPeers(),
+                            this.fetchConfig()
+                        ]);
+                        this.lastUpdated = new Date().toLocaleTimeString();
+                    } catch (e) {
+                        console.error('Fetch error:', e);
+                    }
+                },
+
+                async fetchStatus() {
+                    try {
+                        const res = await fetch('/api/status');
+                        if (!res.ok) throw new Error(res.statusText);
+                        this.stats = await res.json();
+                    } catch (e) { console.error('Status fetch error:', e); }
+                },
+
+                async fetchConfig() {
+                    if (this.tab !== 'settings') return;
+                    try {
+                        const res = await fetch('/api/config');
+                        if (!res.ok) throw new Error(res.statusText);
+                        const data = await res.json();
+                        if (!this.config.local_as) this.config.local_as = data.local_as;
+                        if (!this.config.router_id) this.config.router_id = data.router_id;
+                    } catch (e) { console.error('Config fetch error:', e); }
+                },
+
+                async fetchRoutes() {
+                    try {
+                        const res = await fetch('/api/routes');
+                        if (!res.ok) throw new Error(res.statusText);
+                        const data = await res.json();
+                        this.routes = data.routes || [];
+                        this.stats.route_count = this.routes.length;
+                    } catch (e) { console.error('Routes fetch error:', e); }
+                },
+
+                async fetchPeers() {
+                    try {
+                        const res = await fetch('/api/peers');
+                        if (!res.ok) throw new Error(res.statusText);
+                        this.peers = await res.json() || [];
+                    } catch (e) { console.error('Peers fetch error:', e); }
+                },
+
+                async saveConfig() {
+                    if (!confirm('Saving configuration will RESTART the service. Brief downtime will occur. Continue?')) return;
+
+                    try {
+                        const res = await fetch('/api/config', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.config)
+                        });
+                        
+                        if (res.ok) {
+                            alert('Configuration saved. Service is restarting, please wait a moment and refresh.');
+                            setTimeout(() => window.location.reload(), 3000);
+                        } else {
+                            alert('Failed to save config: ' + await res.text());
+                        }
+                    } catch (e) {
+                        alert('Error saving config: ' + e.message);
+                    }
+                },
+
+                async addPeer() {
+                    if (!this.newPeer.address || !this.newPeer.asn) return;
+                    
+                    try {
+                        const res = await fetch('/api/peers', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.newPeer)
+                        });
+                        
+                        if (res.ok) {
+                            this.showAddPeerModal = false;
+                            this.newPeer = { address: '', asn: '' };
+                            await this.fetchPeers();
+                            await this.fetchStatus();
+                        } else {
+                            alert('Failed to add peer: ' + await res.text());
+                        }
+                    } catch (e) {
+                        alert('Error adding peer: ' + e.message);
+                    }
+                },
+
+                async deletePeer(address) {
+                    if (!confirm(`Are you sure you want to remove peer ${address}?`)) return;
+                    
+                    try {
+                        const res = await fetch(`/api/peers?address=${address}`, {
+                            method: 'DELETE'
+                        });
+                        
+                        if (res.ok) {
+                            await this.fetchPeers();
+                            await this.fetchStatus();
+                        } else {
+                            alert('Failed to remove peer');
+                        }
+                    } catch (e) {
+                        alert('Error removing peer: ' + e.message);
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
 </head>
 <body class="bg-gray-50 min-h-screen font-sans text-gray-900" x-data="dashboard()">
     
     <!-- Navigation -->
-    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50">
+    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between h-16">
                 <div class="flex">
                     <div class="flex-shrink-0 flex items-center">
-                        <span class="text-xl font-bold text-gray-800 tracking-tight">🛡️ GoBGP <span class="text-primary">RTBH</span></span>
+                        <span class="text-xl font-bold text-gray-800 tracking-tight cursor-default">🛡️ GoBGP <span class="text-primary">RTBH</span></span>
                     </div>
+                    <!-- Desktop Menu -->
                     <div class="hidden sm:ml-6 sm:flex sm:space-x-8">
-                        <a href="#" @click.prevent="tab = 'dashboard'" :class="{'border-primary text-gray-900': tab === 'dashboard', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'dashboard'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200">
+                        <button type="button" @click="tab = 'dashboard'" :class="{'border-primary text-gray-900': tab === 'dashboard', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'dashboard'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 focus:outline-none">
                             Dashboard
-                        </a>
-                        <a href="#" @click.prevent="tab = 'peers'" :class="{'border-primary text-gray-900': tab === 'peers', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'peers'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200">
+                        </button>
+                        <button type="button" @click="tab = 'peers'" :class="{'border-primary text-gray-900': tab === 'peers', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'peers'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 focus:outline-none">
                             Peers Management
-                        </a>
-                        <a href="#" @click.prevent="tab = 'settings'" :class="{'border-primary text-gray-900': tab === 'settings', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'settings'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200">
+                        </button>
+                        <button type="button" @click="tab = 'settings'" :class="{'border-primary text-gray-900': tab === 'settings', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'settings'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 focus:outline-none">
                             Settings
-                        </a>
+                        </button>
                     </div>
                 </div>
                 <div class="flex items-center">
@@ -54,6 +198,10 @@
                           <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500"></span>
                         </span>
                         <span class="text-xs font-medium text-green-700">System Online</span>
+                    </div>
+                    <!-- Mobile Menu Button (Visible on small screens) -->
+                    <div class="sm:hidden ml-4 flex items-center">
+                         <span class="text-xs text-gray-400 italic">Menu hidden on mobile (expand window)</span>
                     </div>
                 </div>
             </div>
@@ -272,136 +420,5 @@
             </div>
         </div>
     </div>
-
-    <script>
-        function dashboard() {
-            return {
-                tab: 'dashboard',
-                stats: {},
-                config: { local_as: 0, router_id: '' },
-                routes: [],
-                peers: [],
-                lastUpdated: '--',
-                showAddPeerModal: false,
-                newPeer: { address: '', asn: '' },
-                
-                init() {
-                    this.fetchData();
-                    setInterval(() => this.fetchData(), 5000);
-                },
-
-                async fetchData() {
-                    await Promise.all([
-                        this.fetchStatus(),
-                        this.fetchRoutes(),
-                        this.fetchPeers(),
-                        this.fetchConfig()
-                    ]);
-                    this.lastUpdated = new Date().toLocaleTimeString();
-                },
-
-                async fetchStatus() {
-                    try {
-                        const res = await fetch('/api/status');
-                        this.stats = await res.json();
-                    } catch (e) { console.error(e); }
-                },
-
-                async fetchConfig() {
-                    // Only fetch config if we haven't modified it locally (to avoid overwriting user input)
-                    // Or fetch it once? For simplicity, fetch always, but maybe debounce or check active element.
-                    // Better: fetch once on init or tab switch.
-                    if (this.tab !== 'settings') return;
-                    
-                    try {
-                        const res = await fetch('/api/config');
-                        const data = await res.json();
-                        // Only update if values are unset to avoid overwriting typing
-                        if (!this.config.local_as) this.config.local_as = data.local_as;
-                        if (!this.config.router_id) this.config.router_id = data.router_id;
-                    } catch (e) { console.error(e); }
-                },
-
-                async fetchRoutes() {
-                    try {
-                        const res = await fetch('/api/routes');
-                        const data = await res.json();
-                        this.routes = data.routes || [];
-                        this.stats.route_count = this.routes.length;
-                    } catch (e) { console.error(e); }
-                },
-
-                async fetchPeers() {
-                    try {
-                        const res = await fetch('/api/peers');
-                        this.peers = await res.json() || [];
-                    } catch (e) { console.error(e); }
-                },
-
-                async saveConfig() {
-                    if (!confirm('Saving configuration will RESTART the service. Brief downtime will occur. Continue?')) return;
-
-                    try {
-                        const res = await fetch('/api/config', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(this.config)
-                        });
-                        
-                        if (res.ok) {
-                            alert('Configuration saved. Service is restarting, please wait a moment and refresh.');
-                            setTimeout(() => window.location.reload(), 3000);
-                        } else {
-                            alert('Failed to save config: ' + await res.text());
-                        }
-                    } catch (e) {
-                        alert('Error saving config: ' + e.message);
-                    }
-                },
-
-                async addPeer() {
-                    if (!this.newPeer.address || !this.newPeer.asn) return;
-                    
-                    try {
-                        const res = await fetch('/api/peers', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(this.newPeer)
-                        });
-                        
-                        if (res.ok) {
-                            this.showAddPeerModal = false;
-                            this.newPeer = { address: '', asn: '' };
-                            await this.fetchPeers();
-                            await this.fetchStatus(); // Update peer count
-                        } else {
-                            alert('Failed to add peer: ' + await res.text());
-                        }
-                    } catch (e) {
-                        alert('Error adding peer: ' + e.message);
-                    }
-                },
-
-                async deletePeer(address) {
-                    if (!confirm(`Are you sure you want to remove peer ${address}?`)) return;
-                    
-                    try {
-                        const res = await fetch(`/api/peers?address=${address}`, {
-                            method: 'DELETE'
-                        });
-                        
-                        if (res.ok) {
-                            await this.fetchPeers();
-                            await this.fetchStatus();
-                        } else {
-                            alert('Failed to remove peer');
-                        }
-                    } catch (e) {
-                        alert('Error removing peer: ' + e.message);
-                    }
-                }
-            }
-        }
-    </script>
 </body>
 </html>
