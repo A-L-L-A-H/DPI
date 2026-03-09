@@ -4,7 +4,7 @@ services:
   syslog:
     build: ./syslog
     ports:
-      - "3000"
+      - "3000:3000"
       - "514:514/udp"
     volumes:
       - syslog_data:/app/data
@@ -17,6 +17,23 @@ services:
       - "8080"
     restart: unless-stopped
 
+  bgp-rtbh:
+    build: ./bgp-rtbh
+    ports:
+      - "179:179"
+    environment:
+      - BGP_LOCAL_AS=65001
+      - BGP_ROUTER_ID=192.168.1.100  # Ganti dengan IP Host/Container yang reachable
+      - BGP_PORT=179
+      - BGP_PEER_AS=65000
+      - BGP_PEER_ADDR=192.168.1.1    # Ganti dengan IP Router Core/Edge
+      - SYSLOG_ENDPOINT=http://syslog:3000/api/v1/blacklist
+    depends_on:
+      - syslog
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN     # Diperlukan untuk manipulasi network stack jika perlu
+      - NET_BIND_SERVICE # Diperlukan untuk bind port < 1024
 
 volumes:
   syslog_data:

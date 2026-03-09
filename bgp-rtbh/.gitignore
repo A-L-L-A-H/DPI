@@ -1,0 +1,11 @@
+# Binaries
+bgp-rtbh
+bgp-rtbh.exe
+
+# Environment
+.env
+.env.*
+
+# Editor
+.vscode/
+.idea/
