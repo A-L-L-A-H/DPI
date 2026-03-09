@@ -254,7 +254,7 @@ func (m *BGPManager) withdrawBlackhole(cidr string) error {
 		return err
 	}
 
-	_, err = m.server.DeletePath(context.Background(), &gobgpapi.DeletePathRequest{
+	err = m.server.DeletePath(context.Background(), &gobgpapi.DeletePathRequest{
 		Path: &gobgpapi.Path{
 			Family: &gobgpapi.Family{Afi: gobgpapi.Family_AFI_IP, Safi: gobgpapi.Family_SAFI_UNICAST},
 			Nlri:   nlri,
