@@ -50,6 +50,14 @@
                 newPeer: { address: '', asn: '', route_types: ['all'] },
                 editingPeer: { old_address: '', address: '', asn: '', route_types: [] },
                 
+                // New UI Features
+                logs: [],
+                searchQuery: '',
+                currentPage: 1,
+                itemsPerPage: 50,
+                showManualBlackholeModal: false,
+                manualBlackhole: { prefix: '' },
+                
                 init() {
                     console.log('Dashboard initialized');
                     this.fetchData();
@@ -59,7 +67,7 @@
                 async fetchData() {
                     if (document.hidden) return;
                     try {
-                        const tasks = [this.fetchStatus()];
+                        const tasks = [this.fetchStatus(), this.fetchLogs()];
                         if (this.tab === 'dashboard') {
                             tasks.push(this.fetchRoutes());
                         }
@@ -73,6 +81,58 @@
                         this.lastUpdated = new Date().toLocaleTimeString();
                     } catch (e) {
                         console.error('Fetch error:', e);
+                    }
+                },
+
+                async fetchLogs() {
+                    try {
+                        const res = await fetch('/api/logs');
+                        if (!res.ok) throw new Error(res.statusText);
+                        this.logs = await res.json() || [];
+                    } catch (e) { console.error('Logs fetch error:', e); }
+                },
+
+                get paginatedRoutes() {
+                    let routes = this.filteredRoutes;
+                    if (this.searchQuery) {
+                        const lower = this.searchQuery.toLowerCase();
+                        routes = routes.filter(r => r.prefix.toLowerCase().includes(lower));
+                    }
+                    
+                    const start = (this.currentPage - 1) * this.itemsPerPage;
+                    const end = start + this.itemsPerPage;
+                    return routes.slice(start, end);
+                },
+
+                get totalPages() {
+                    let count = this.filteredRoutes.length;
+                    if (this.searchQuery) {
+                        count = this.filteredRoutes.filter(r => r.prefix.toLowerCase().includes(this.searchQuery.toLowerCase())).length;
+                    }
+                    return Math.ceil(count / this.itemsPerPage);
+                },
+
+                async addManualBlackhole() {
+                    if (!this.manualBlackhole.prefix) return;
+                    
+                    try {
+                        const res = await fetch('/api/routes', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.manualBlackhole)
+                        });
+                        
+                        if (res.ok) {
+                            alert('Manual blackhole added successfully.');
+                            this.showManualBlackholeModal = false;
+                            this.manualBlackhole = { prefix: '' };
+                            await this.fetchRoutes();
+                            await this.fetchLogs();
+                        } else {
+                            alert('Failed to add blackhole: ' + await res.text());
+                        }
+                    } catch (e) {
+                        alert('Error adding blackhole: ' + e.message);
                     }
                 },
 
@@ -462,19 +522,48 @@
                 </div>
             </div>
 
+            <!-- Recent Activity Widget -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 mb-8 overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
+                    <h3 class="text-lg font-semibold text-gray-900">Recent Activity</h3>
+                </div>
+                <div class="max-h-48 overflow-y-auto p-4 space-y-2">
+                    <template x-if="logs.length === 0">
+                        <div class="text-sm text-gray-500 italic text-center">No recent activity</div>
+                    </template>
+                    <template x-for="log in logs" :key="log.timestamp">
+                        <div class="flex items-start space-x-3 text-sm">
+                            <span class="text-gray-400 whitespace-nowrap font-mono text-xs mt-0.5" x-text="formatTime(log.timestamp)"></span>
+                            <span :class="{
+                                'text-blue-600': log.type === 'info',
+                                'text-yellow-600': log.type === 'warning',
+                                'text-red-600': log.type === 'danger' || log.type === 'error'
+                            }" class="font-medium" x-text="log.message"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
             <!-- Routes Table -->
             <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 flex-wrap gap-4">
                     <div>
                         <h3 class="text-lg font-semibold text-gray-900">Blackhole Routes</h3>
                         <p class="text-sm text-gray-500">Routes injected to peers via BGP</p>
                     </div>
-                    <div class="flex items-center space-x-3">
+                    <div class="flex items-center space-x-3 flex-wrap gap-2">
+                        <!-- Search Bar -->
+                        <input type="text" x-model="searchQuery" @input="currentPage = 1" placeholder="Search IP/CIDR..." class="text-sm border-gray-300 rounded-md shadow-sm focus:ring-primary focus:border-primary px-3 py-1.5 w-48">
+                        
                         <button @click="toggleDynamicFilter()" :class="filterDynamic ? 'bg-yellow-100 text-yellow-800 border-yellow-200' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'" class="inline-flex items-center px-3 py-1.5 border rounded-md text-xs font-medium transition-colors focus:outline-none">
                             <svg class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                             <span x-text="filterDynamic ? 'Showing Dynamic Only' : 'Show Dynamic Only'"></span>
                         </button>
-                        <span class="text-xs font-mono text-gray-400 bg-gray-100 px-2 py-1 rounded">NextHop: 192.0.2.1</span>
+                        
+                        <button @click="showManualBlackholeModal = true" class="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md text-xs font-medium text-white bg-red-600 hover:bg-red-700 focus:outline-none shadow-sm">
+                            <svg class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                            Block IP
+                        </button>
                     </div>
                 </div>
                 <div class="overflow-x-auto">
@@ -488,14 +577,14 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
-                            <template x-if="filteredRoutes.length === 0">
+                            <template x-if="paginatedRoutes.length === 0">
                                 <tr>
                                     <td colspan="4" class="px-6 py-12 text-center text-gray-500 italic">
                                         No routes found matching current filter.
                                     </td>
                                 </tr>
                             </template>
-                            <template x-for="route in filteredRoutes.slice(0, 200)" :key="route.prefix">
+                            <template x-for="route in paginatedRoutes" :key="route.prefix">
                                 <tr class="hover:bg-gray-50/50 transition-colors" :class="route.source === 'dynamic' ? 'bg-yellow-50/30' : ''">
                                     <td class="px-6 py-4 font-mono text-sm font-medium text-blue-600" x-text="route.prefix"></td>
                                     <td class="px-6 py-4">
@@ -524,9 +613,17 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 text-xs text-gray-500 flex justify-between">
-                    <span x-text="`Showing ${Math.min(filteredRoutes.length, 200)} of ${filteredRoutes.length} routes`">Total: 0 routes</span>
-                    <span x-text="`Updated: ${lastUpdated}`">Updated: --</span>
+                
+                <!-- Pagination Controls -->
+                <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 text-xs text-gray-500 flex justify-between items-center">
+                    <div>
+                        <span x-text="`Showing ${(currentPage-1)*itemsPerPage + 1} to ${Math.min(currentPage*itemsPerPage, filteredRoutes.length)} of ${filteredRoutes.length} routes`"></span>
+                    </div>
+                    <div class="flex space-x-2" x-show="totalPages > 1">
+                        <button @click="currentPage--" :disabled="currentPage === 1" class="px-3 py-1 border rounded bg-white hover:bg-gray-50 disabled:opacity-50">Prev</button>
+                        <span class="px-3 py-1" x-text="`Page ${currentPage} of ${totalPages}`"></span>
+                        <button @click="currentPage++" :disabled="currentPage === totalPages" class="px-3 py-1 border rounded bg-white hover:bg-gray-50 disabled:opacity-50">Next</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -633,6 +730,43 @@
         </div>
 
     </main>
+
+    <!-- Manual Blackhole Modal -->
+    <div x-show="showManualBlackholeModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="manual-modal-title" role="dialog" aria-modal="true" x-cloak>
+        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div x-show="showManualBlackholeModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showManualBlackholeModal = false"></div>
+
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+
+            <div x-show="showManualBlackholeModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+                <div>
+                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
+                        <svg class="h-6 w-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    </div>
+                    <div class="mt-3 text-center sm:mt-5">
+                        <h3 class="text-lg leading-6 font-medium text-gray-900" id="manual-modal-title">Manual Blackhole</h3>
+                        <div class="mt-2">
+                            <p class="text-sm text-gray-500">Manually block an IP or CIDR. It will be treated as a Dynamic Threat.</p>
+                        </div>
+                    </div>
+                    <div class="mt-5 sm:mt-6">
+                        <div>
+                            <label for="manual-prefix" class="block text-sm font-medium text-gray-700">IP or CIDR</label>
+                            <input type="text" x-model="manualBlackhole.prefix" id="manual-prefix" class="mt-1 shadow-sm focus:ring-red-500 focus:border-red-500 block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 1.2.3.4 or 1.2.3.0/24">
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-5 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-3 sm:grid-flow-row-dense">
+                    <button type="button" @click="addManualBlackhole()" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-red-600 text-base font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 sm:col-start-2 sm:text-sm">
+                        Blackhole Now
+                    </button>
+                    <button type="button" @click="showManualBlackholeModal = false" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:mt-0 sm:col-start-1 sm:text-sm">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Add Peer Modal -->
     <div x-show="showAddPeerModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true" x-cloak>

@@ -54,11 +54,38 @@ type BGPManager struct {
 	dynamicRoutes map[string]time.Time
 	dynamicMu     sync.RWMutex
 	dynamicFile   string
+	
+	logsMu        sync.RWMutex
+	activityLogs  []ActivityLog
 
 	peerStore   *PeerStore
 	configStore *ConfigStore
 	mu          sync.RWMutex
 	stopChan    chan struct{}
+}
+
+type ActivityLog struct {
+	Timestamp time.Time `json:"timestamp"`
+	Message   string    `json:"message"`
+	Type      string    `json:"type"` // "info", "warning", "danger"
+}
+
+func (m *BGPManager) addLog(msg string, logType string) {
+	m.logsMu.Lock()
+	defer m.logsMu.Unlock()
+	
+	newLog := ActivityLog{
+		Timestamp: time.Now(),
+		Message:   msg,
+		Type:      logType,
+	}
+	
+	// Keep only last 50 logs
+	m.activityLogs = append([]ActivityLog{newLog}, m.activityLogs...)
+	if len(m.activityLogs) > 50 {
+		m.activityLogs = m.activityLogs[:50]
+	}
+	log.Printf("[%s] %s", strings.ToUpper(logType), msg)
 }
 
 type PeerStats struct {
@@ -175,6 +202,7 @@ func NewBGPManager(cfg BGPConfig) *BGPManager {
 		peerStore:     peerStore,
 		configStore:   configStore,
 		stopChan:      make(chan struct{}),
+		activityLogs:  make([]ActivityLog, 0),
 	}
 
 	m.loadDynamicRoutes()
@@ -817,6 +845,15 @@ func (m *BGPManager) syncBlacklist() {
 	m.mu.Lock()
 	var toWithdraw []string
 	for cidr := range m.blacklisted {
+		// Skip if it's a dynamic route
+		m.dynamicMu.RLock()
+		_, isDynamic := m.dynamicRoutes[cidr]
+		m.dynamicMu.RUnlock()
+		
+		if isDynamic {
+			continue
+		}
+
 		if !fetched[cidr] {
 			toWithdraw = append(toWithdraw, cidr)
 		}
@@ -909,6 +946,7 @@ func (m *BGPManager) StartHTTP() {
 	// Protected Routes (UI & Config)
 	mux.Handle("/", basicAuthMiddleware(http.FileServer(http.FS(webFS))))
 	mux.Handle("/api/status", basicAuthMiddleware(http.HandlerFunc(m.handleStatus)))
+	mux.Handle("/api/logs", basicAuthMiddleware(http.HandlerFunc(m.handleLogs)))
 	mux.Handle("/api/config", basicAuthMiddleware(http.HandlerFunc(m.handleConfig)))
 	mux.Handle("/api/routes", basicAuthMiddleware(http.HandlerFunc(m.handleRoutes)))
 	mux.Handle("/api/peers", basicAuthMiddleware(http.HandlerFunc(m.handlePeers)))
@@ -1029,6 +1067,8 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 			log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
 			continue
 		}
+		
+		m.addLog(fmt.Sprintf("Threat detected: %s (Score: %d). Blackholed.", cidr, alert.ThreatScore), "danger")
 
 		// Register Dynamic Route
 		m.dynamicMu.Lock()
@@ -1044,6 +1084,7 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 				log.Printf("[Alert] Failed to withdraw %s: %v", c, err)
 			}
 			m.removeDynamicRoute(c)
+			m.addLog(fmt.Sprintf("Blackhole expired for %s", c), "info")
 		}(cidr, duration)
 	}
 
@@ -1084,6 +1125,13 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"status":               "running",
 	}
 	json.NewEncoder(w).Encode(status)
+}
+
+func (m *BGPManager) handleLogs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	m.logsMu.RLock()
+	defer m.logsMu.RUnlock()
+	json.NewEncoder(w).Encode(m.activityLogs)
 }
 
 func (m *BGPManager) handleConfig(w http.ResponseWriter, r *http.Request) {
@@ -1149,6 +1197,56 @@ type RouteInfo struct {
 func (m *BGPManager) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	
+	if r.Method == http.MethodPost {
+		var req struct {
+			Prefix string `json:"prefix"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		
+		if req.Prefix == "" {
+			http.Error(w, "prefix required", http.StatusBadRequest)
+			return
+		}
+
+		// Validate CIDR
+		_, _, err := net.ParseCIDR(req.Prefix)
+		if err == nil {
+			// It is a valid CIDR
+		} else {
+			// Try adding /32 if just IP
+			if ip := net.ParseIP(req.Prefix); ip != nil {
+				req.Prefix = req.Prefix + "/32"
+			} else {
+				http.Error(w, "invalid prefix or IP", http.StatusBadRequest)
+				return
+			}
+		}
+
+		// Add as Dynamic Route (Manual)
+		duration := m.configStore.Global.DynamicDuration
+		if duration < 60 {
+			duration = 60 // Minimum 1 hour for manual
+		}
+		
+		m.dynamicMu.Lock()
+		m.dynamicRoutes[req.Prefix] = time.Now().Add(time.Duration(duration) * time.Minute)
+		m.dynamicMu.Unlock()
+		m.saveDynamicRoutes()
+
+		if err := m.announceBlackhole(req.Prefix, "dynamic"); err != nil {
+			m.addLog(fmt.Sprintf("Failed to blackhole %s: %v", req.Prefix, err), "error")
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		
+		m.addLog(fmt.Sprintf("Manually blackholed %s for %d min", req.Prefix, duration), "warning")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	m.mu.RLock()
 	// Create a copy of blacklisted routes to avoid holding lock too long
 	// though iteration is fast enough usually.
