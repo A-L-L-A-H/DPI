@@ -303,21 +303,14 @@ func (m *BGPManager) Start() error {
 		log.Printf("[GoBGP] Failed to add export policy: %v", err)
 	}
 
-	// Restore/Announce Dynamic Routes
-	m.dynamicMu.RLock()
-	for cidr := range m.dynamicRoutes {
-		if err := m.announceBlackhole(cidr, "dynamic"); err != nil {
-			log.Printf("[GoBGP] Failed to announce restored dynamic route %s: %v", cidr, err)
-		}
-	}
-	m.dynamicMu.RUnlock()
-
-	// Add Peers from Store
+	// Add Peers from Store (after policies are ready)
 	m.peerStore.mu.RLock()
 	peers := m.peerStore.Peers
 	m.peerStore.mu.RUnlock()
 
 	for _, p := range peers {
+		// Wait a bit to ensure policies are propagated
+		time.Sleep(100 * time.Millisecond)
 		if err := m.addBGPPeer(p); err != nil {
 			log.Printf("[GoBGP] Failed to add peer %s: %v", p.Address, err)
 		} else {
@@ -335,6 +328,15 @@ func (m *BGPManager) Start() error {
 
 	// Start HTTP Server
 	go m.StartHTTP()
+
+	// Restore/Announce Dynamic Routes (Last, to ensure system is up)
+	m.dynamicMu.RLock()
+	for cidr := range m.dynamicRoutes {
+		if err := m.announceBlackhole(cidr, "dynamic"); err != nil {
+			log.Printf("[GoBGP] Failed to announce restored dynamic route %s: %v", cidr, err)
+		}
+	}
+	m.dynamicMu.RUnlock()
 
 	return nil
 }
@@ -483,29 +485,31 @@ func (m *BGPManager) addExportPolicy() error {
 		},
 	}
 
-	// Drop All (Explicit)
-	stmtDrop := &gobgpapi.Statement{
-		Name: "drop-all",
-		Actions: &gobgpapi.Actions{
-			RouteAction: gobgpapi.RouteAction_REJECT,
-		},
+	// Drop All (Explicit) - Function to create new instance to avoid pointer sharing issues
+	newStmtDrop := func() *gobgpapi.Statement {
+		return &gobgpapi.Statement{
+			Name: "drop-all",
+			Actions: &gobgpapi.Actions{
+				RouteAction: gobgpapi.RouteAction_REJECT,
+			},
+		}
 	}
 
 	// Create Policies
 	// We append stmtDrop to specific policies to ensure implicit deny within the policy itself
-	// This makes the policy "Match Specific -> Accept, Else -> Reject"
 	policies := []*gobgpapi.Policy{
-		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic, stmtDrop}},
-		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic, stmtDrop}},
+		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic, newStmtDrop()}},
+		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic, newStmtDrop()}},
 		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}}, // RTBH-ALL accepts everything tagged with 666
-		{Name: "DROP-ALL", Statements: []*gobgpapi.Statement{stmtDrop}},
+		{Name: "DROP-ALL", Statements: []*gobgpapi.Statement{newStmtDrop()}},
 	}
 
 	for _, p := range policies {
 		err := m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{Policy: p})
 		if err != nil {
 			log.Printf("[GoBGP-Error] Policy %s add result: %v", p.Name, err)
-			return err
+			// Don't return error, try to continue adding other policies
+			// return err
 		}
 	}
 	return nil
@@ -799,26 +803,8 @@ func getPrefixLen(cidr string) uint32 {
 }
 
 func (m *BGPManager) shouldAdvertiseStatic() bool {
-	m.peerStore.mu.RLock()
-	defer m.peerStore.mu.RUnlock()
-
-	if len(m.peerStore.Peers) == 0 {
-		return false // No peers, no need to advertise static (safe default)
-	}
-
-	for _, p := range m.peerStore.Peers {
-		if len(p.RouteTypes) == 0 {
-			// Default to dynamic only if not specified (safe default)
-			continue
-		}
-		for _, t := range p.RouteTypes {
-			if t == "all" || t == "static" {
-				return true
-			}
-		}
-	}
-
-	return false
+	// Always return true to load into memory/RIB, but export policy controls advertisement
+	return true
 }
 
 // Periodic Fetcher Logic
