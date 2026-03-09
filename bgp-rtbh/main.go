@@ -386,9 +386,14 @@ func (m *BGPManager) announceBlackhole(cidr string) error {
 		return err
 	}
 
-	// Create NextHop Attribute (192.0.2.1 is commonly used for blackhole trigger)
+	// Create NextHop Attribute
+	// Use 0.0.0.0 (Self) for local injection so GoBGP considers it valid and best path.
+	// When advertising to eBGP peer, GoBGP will automatically set NextHop to its own IP
+	// or we can use policy to set it to 192.0.2.1 if strictly needed by MikroTik.
+	// But usually MikroTik RTBH needs a route to the NextHop.
+	// Let's try 0.0.0.0 first to get it into the RIB.
 	nh, _ := anypb.New(&gobgpapi.NextHopAttribute{
-		NextHop: "192.0.2.1",
+		NextHop: "0.0.0.0",
 	})
 
 	// Create Origin Attribute (IGP)
