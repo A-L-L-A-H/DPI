@@ -72,6 +72,8 @@ import {
   getDomainThreatSnapshot,
 } from "./domainThreats.js";
 
+let isSystemReady = false;
+
 // Persistent cache for detectApp — the function is pure (same domain → same result)
 // so we can safely cache results for the lifetime of the process.
 // This eliminates repeated fingerprint scanning for the same domain across all
@@ -1584,8 +1586,11 @@ server.on("message", (msg, rinfo) => {
   }
 });
 
-server.bind(UDP_PORT, () => {
-  console.log(`DNS Syslog listener running on UDP ${UDP_PORT}`);
+await new Promise((resolve) => {
+  server.bind(UDP_PORT, () => {
+    console.log(`DNS Syslog listener running on UDP ${UDP_PORT}`);
+    resolve();
+  });
 });
 
 // Auto-cleanup stale pending queries (older than Configured TTL)
@@ -1608,6 +1613,14 @@ setInterval(() => {
 
 // Health check endpoint for monitoring & readiness probes
 fastify.get("/health", (request, reply) => {
+  if (!isSystemReady) {
+    return reply.code(503).send({
+      status: "starting",
+      uptime: formatUptime(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   reply.code(200).send({
     status: "ok",
     uptime: formatUptime(process.uptime()),
@@ -2453,4 +2466,6 @@ registerWebhookRoutes(fastify);
 fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
   if (err) throw err;
   console.log(`Fastify API running at ${address}`);
+  isSystemReady = true;
+  console.log(`[system] All processes finished. System is ready.`);
 });

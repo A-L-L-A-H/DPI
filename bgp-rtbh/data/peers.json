@@ -2,7 +2,8 @@
   "peers": [
     {
       "asn": 65000,
-      "address": "192.168.1.1"
+      "address": "192.168.1.1",
+      "tenant_name": "Default Tenant"
     }
   ]
 }

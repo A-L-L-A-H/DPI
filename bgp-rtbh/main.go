@@ -111,6 +111,7 @@ type PeerStats struct {
 type PeerResponse struct {
 	ASN          uint32    `json:"asn"`
 	Address      string    `json:"address"`
+	TenantName   string    `json:"tenant_name"`
 	SessionState string    `json:"session_state"`
 	Connected    bool      `json:"connected"`
 	Stats        PeerStats `json:"stats"`
@@ -121,6 +122,7 @@ type PeerUpdateRequest struct {
 	OldAddress string   `json:"old_address"`
 	ASN        uint32   `json:"asn"`
 	Address    string   `json:"address"`
+	TenantName string   `json:"tenant_name"`
 	RouteTypes []string `json:"route_types"`
 }
 
@@ -1389,6 +1391,7 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 			result = append(result, PeerResponse{
 				ASN:          p.ASN,
 				Address:      p.Address,
+				TenantName:   p.TenantName,
 				SessionState: stat.SessionState,
 				Connected:    strings.Contains(strings.ToUpper(stat.SessionState), "ESTABLISHED"),
 				Stats:        stat,
@@ -1439,6 +1442,7 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 		updated := PeerConfig{
 			ASN:        req.ASN,
 			Address:    req.Address,
+			TenantName: req.TenantName,
 			RouteTypes: req.RouteTypes,
 		}
 

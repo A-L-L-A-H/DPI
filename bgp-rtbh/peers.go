@@ -9,6 +9,7 @@ import (
 type PeerConfig struct {
 	ASN        uint32   `json:"asn"`
 	Address    string   `json:"address"`
+	TenantName string   `json:"tenant_name"` // New field
 	RouteTypes []string `json:"route_types"` // "static", "dynamic"
 }
 
