@@ -76,12 +76,14 @@ type PeerResponse struct {
 	SessionState string    `json:"session_state"`
 	Connected    bool      `json:"connected"`
 	Stats        PeerStats `json:"stats"`
+	RouteTypes   []string  `json:"route_types"`
 }
 
 type PeerUpdateRequest struct {
-	OldAddress string `json:"old_address"`
-	ASN        uint32 `json:"asn"`
-	Address    string `json:"address"`
+	OldAddress string   `json:"old_address"`
+	ASN        uint32   `json:"asn"`
+	Address    string   `json:"address"`
+	RouteTypes []string `json:"route_types"`
 }
 
 const (
@@ -1176,6 +1178,7 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 				SessionState: stat.SessionState,
 				Connected:    strings.Contains(strings.ToUpper(stat.SessionState), "ESTABLISHED"),
 				Stats:        stat,
+				RouteTypes:   p.RouteTypes,
 			})
 		}
 
@@ -1220,8 +1223,9 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 		}
 
 		updated := PeerConfig{
-			ASN:     req.ASN,
-			Address: req.Address,
+			ASN:        req.ASN,
+			Address:    req.Address,
+			RouteTypes: req.RouteTypes,
 		}
 
 		if err := m.peerStore.UpdatePeer(req.OldAddress, updated); err != nil {
