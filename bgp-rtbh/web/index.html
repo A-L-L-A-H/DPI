@@ -215,13 +215,17 @@
                         old_address: peer.address,
                         address: peer.address,
                         asn: peer.asn,
-                        route_types: peer.route_types && peer.route_types.length > 0 ? peer.route_types : ['all']
+                        route_types: peer.route_types ? [...peer.route_types] : ['all']
                     };
+                    // Ensure default if empty
+                    if (this.editingPeer.route_types.length === 0) {
+                        this.editingPeer.route_types = ['all'];
+                    }
                     this.showEditPeerModal = true;
                 },
 
                 openPeerDetail(peer) {
-                    this.selectedPeer = peer;
+                    this.selectedPeer = JSON.parse(JSON.stringify(peer)); // Deep copy to avoid reference issues
                     this.showPeerDetailModal = true;
                 },
 
@@ -348,44 +352,44 @@
                             <h3 class="text-lg leading-6 font-medium text-gray-900" id="modal-title">
                                 Peer Statistics
                             </h3>
-                            <div class="mt-4" x-if="selectedPeer">
+                            <div class="mt-4" x-show="selectedPeer">
                                 <dl class="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
                                     <div class="sm:col-span-1">
                                         <dt class="text-sm font-medium text-gray-500">Neighbor Address</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer.address"></dd>
+                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.address || '-'"></dd>
                                     </div>
                                     <div class="sm:col-span-1">
                                         <dt class="text-sm font-medium text-gray-500">Remote ASN</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="`AS${selectedPeer.asn}`"></dd>
+                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.asn ? `AS${selectedPeer.asn}` : '-'"></dd>
                                     </div>
                                     <div class="sm:col-span-1">
                                         <dt class="text-sm font-medium text-gray-500">Session State</dt>
                                         <dd class="mt-1">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium" :class="selectedPeer.connected ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'" x-text="selectedPeer.session_state"></span>
+                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium" :class="selectedPeer?.connected ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'" x-text="selectedPeer?.session_state || 'IDLE'"></span>
                                         </dd>
                                     </div>
                                     <div class="sm:col-span-1">
                                         <dt class="text-sm font-medium text-gray-500">Router ID</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer.stats?.router_id || '-'"></dd>
+                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.stats?.router_id || '-'"></dd>
                                     </div>
                                     <div class="sm:col-span-1">
                                         <dt class="text-sm font-medium text-gray-500">Uptime</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer.stats?.uptime || '-'"></dd>
+                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.stats?.uptime || '-'"></dd>
                                     </div>
                                     <div class="sm:col-span-1">
                                         <dt class="text-sm font-medium text-gray-500">Downtime</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer.stats?.downtime || '-'"></dd>
+                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.stats?.downtime || '-'"></dd>
                                     </div>
                                     <div class="sm:col-span-2 border-t border-gray-100 pt-4">
                                         <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">IPv4 Unicast Routes</h4>
                                         <div class="grid grid-cols-2 gap-4">
                                             <div class="bg-gray-50 p-3 rounded-lg text-center">
                                                 <div class="text-xs text-gray-500">Advertised (Sent)</div>
-                                                <div class="text-xl font-bold text-blue-600" x-text="selectedPeer.stats?.advertised || 0">0</div>
+                                                <div class="text-xl font-bold text-blue-600" x-text="selectedPeer?.stats?.advertised || 0">0</div>
                                             </div>
                                             <div class="bg-gray-50 p-3 rounded-lg text-center">
                                                 <div class="text-xs text-gray-500">Received (Accepted)</div>
-                                                <div class="text-xl font-bold text-green-600" x-text="selectedPeer.stats?.received || 0">0</div>
+                                                <div class="text-xl font-bold text-green-600" x-text="selectedPeer?.stats?.received || 0">0</div>
                                             </div>
                                         </div>
                                     </div>

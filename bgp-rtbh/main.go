@@ -53,6 +53,7 @@ type BGPManager struct {
 	// Dynamic Routes Tracking
 	dynamicRoutes map[string]time.Time
 	dynamicMu     sync.RWMutex
+	dynamicFile   string
 
 	peerStore   *PeerStore
 	configStore *ConfigStore
@@ -163,15 +164,80 @@ func NewBGPManager(cfg BGPConfig) *BGPManager {
 		})
 	}
 
-	return &BGPManager{
+	m := &BGPManager{
 		config:        cfg,
 		server:        gobgp.NewBgpServer(),
 		blacklisted:   make(map[string]bool),
 		dynamicRoutes: make(map[string]time.Time),
+		dynamicFile:   fmt.Sprintf("%s/dynamic_routes.json", cfg.DataDir),
 		peerStore:     peerStore,
 		configStore:   configStore,
 		stopChan:      make(chan struct{}),
 	}
+
+	m.loadDynamicRoutes()
+	return m
+}
+
+func (m *BGPManager) loadDynamicRoutes() {
+	data, err := os.ReadFile(m.dynamicFile)
+	if err != nil {
+		return
+	}
+
+	var routes map[string]time.Time
+	if err := json.Unmarshal(data, &routes); err != nil {
+		log.Printf("[Dynamic] Failed to parse routes file: %v", err)
+		return
+	}
+
+	m.dynamicMu.Lock()
+	defer m.dynamicMu.Unlock()
+
+	now := time.Now()
+	count := 0
+	
+	for cidr, expiry := range routes {
+		if expiry.Before(now) {
+			continue
+		}
+		m.dynamicRoutes[cidr] = expiry
+		count++
+
+		// Schedule withdrawal
+		duration := expiry.Sub(now)
+		go func(c string, d time.Duration) {
+			time.Sleep(d)
+			log.Printf("[Dynamic] Expired: Removing restored blackhole %s", c)
+			if err := m.withdrawBlackhole(c); err != nil {
+				log.Printf("[Dynamic] Failed to withdraw %s: %v", c, err)
+			}
+			m.removeDynamicRoute(c)
+		}(cidr, duration)
+	}
+	log.Printf("[Dynamic] Restored %d active routes", count)
+}
+
+func (m *BGPManager) saveDynamicRoutes() {
+	m.dynamicMu.RLock()
+	data, err := json.MarshalIndent(m.dynamicRoutes, "", "  ")
+	m.dynamicMu.RUnlock()
+	
+	if err != nil {
+		log.Printf("[Dynamic] Failed to marshal routes: %v", err)
+		return
+	}
+	
+	if err := os.WriteFile(m.dynamicFile, data, 0644); err != nil {
+		log.Printf("[Dynamic] Failed to save routes: %v", err)
+	}
+}
+
+func (m *BGPManager) removeDynamicRoute(cidr string) {
+	m.dynamicMu.Lock()
+	delete(m.dynamicRoutes, cidr)
+	m.dynamicMu.Unlock()
+	m.saveDynamicRoutes()
 }
 
 // Start initializes the BGP server and starts the periodic fetcher
@@ -193,6 +259,15 @@ func (m *BGPManager) Start() error {
 	if err := m.addExportPolicy(); err != nil {
 		log.Printf("[GoBGP] Failed to add export policy: %v", err)
 	}
+
+	// Restore/Announce Dynamic Routes
+	m.dynamicMu.RLock()
+	for cidr := range m.dynamicRoutes {
+		if err := m.announceBlackhole(cidr, "dynamic"); err != nil {
+			log.Printf("[GoBGP] Failed to announce restored dynamic route %s: %v", cidr, err)
+		}
+	}
+	m.dynamicMu.RUnlock()
 
 	// Add Peers from Store
 	m.peerStore.mu.RLock()
@@ -923,6 +998,7 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 		m.dynamicMu.Lock()
 		m.dynamicRoutes[cidr] = time.Now().Add(time.Duration(duration) * time.Minute)
 		m.dynamicMu.Unlock()
+		m.saveDynamicRoutes()
 
 		// Schedule Withdrawal
 		go func(c string, d int) {
@@ -931,10 +1007,7 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 			if err := m.withdrawBlackhole(c); err != nil {
 				log.Printf("[Alert] Failed to withdraw %s: %v", c, err)
 			}
-			
-			m.dynamicMu.Lock()
-			delete(m.dynamicRoutes, c)
-			m.dynamicMu.Unlock()
+			m.removeDynamicRoute(c)
 		}(cidr, duration)
 	}
 
