@@ -47,8 +47,8 @@
                 showEditPeerModal: false,
                 showConfigModal: false,
                 generatedConfig: '',
-                newPeer: { address: '', asn: '' },
-                editingPeer: { old_address: '', address: '', asn: '' },
+                newPeer: { address: '', asn: '', route_types: ['all'] },
+                editingPeer: { old_address: '', address: '', asn: '', route_types: [] },
                 
                 init() {
                     console.log('Dashboard initialized');
@@ -180,7 +180,7 @@
                             this.showAddPeerModal = false;
                             this.showConfigModal = true;
                             
-                            this.newPeer = { address: '', asn: '' };
+                            this.newPeer = { address: '', asn: '', route_types: ['all'] };
                             await this.fetchPeers();
                             await this.fetchStatus();
                         } else {
@@ -214,7 +214,8 @@
                     this.editingPeer = {
                         old_address: peer.address,
                         address: peer.address,
-                        asn: peer.asn
+                        asn: peer.asn,
+                        route_types: peer.route_types && peer.route_types.length > 0 ? peer.route_types : ['all']
                     };
                     this.showEditPeerModal = true;
                 },
@@ -235,7 +236,7 @@
 
                         if (res.ok) {
                             this.showEditPeerModal = false;
-                            this.editingPeer = { old_address: '', address: '', asn: '' };
+                            this.editingPeer = { old_address: '', address: '', asn: '', route_types: [] };
                             await this.fetchPeers();
                             await this.fetchStatus();
                         } else {
@@ -656,6 +657,23 @@
                             <label for="peer-asn" class="block text-sm font-medium text-gray-700">Remote ASN</label>
                             <input type="number" x-model.number="newPeer.asn" id="peer-asn" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 65000">
                         </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Route Types</label>
+                            <div class="space-y-2">
+                                <div class="flex items-center">
+                                    <input id="add-type-all" type="checkbox" value="all" x-model="newPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
+                                    <label for="add-type-all" class="ml-2 block text-sm text-gray-900">All Routes</label>
+                                </div>
+                                <div class="flex items-center">
+                                    <input id="add-type-static" type="checkbox" value="static" x-model="newPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
+                                    <label for="add-type-static" class="ml-2 block text-sm text-gray-900">Blackhole List (Static)</label>
+                                </div>
+                                <div class="flex items-center">
+                                    <input id="add-type-dynamic" type="checkbox" value="dynamic" x-model="newPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
+                                    <label for="add-type-dynamic" class="ml-2 block text-sm text-gray-900">Threat Alerts (Dynamic)</label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="mt-5 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-3 sm:grid-flow-row-dense">
@@ -696,6 +714,23 @@
                         <div>
                             <label for="edit-peer-asn" class="block text-sm font-medium text-gray-700">Remote ASN</label>
                             <input type="number" x-model.number="editingPeer.asn" id="edit-peer-asn" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 65000">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Route Types</label>
+                            <div class="space-y-2">
+                                <div class="flex items-center">
+                                    <input id="edit-type-all" type="checkbox" value="all" x-model="editingPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
+                                    <label for="edit-type-all" class="ml-2 block text-sm text-gray-900">All Routes</label>
+                                </div>
+                                <div class="flex items-center">
+                                    <input id="edit-type-static" type="checkbox" value="static" x-model="editingPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
+                                    <label for="edit-type-static" class="ml-2 block text-sm text-gray-900">Blackhole List (Static)</label>
+                                </div>
+                                <div class="flex items-center">
+                                    <input id="edit-type-dynamic" type="checkbox" value="dynamic" x-model="editingPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
+                                    <label for="edit-type-dynamic" class="ml-2 block text-sm text-gray-900">Threat Alerts (Dynamic)</label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

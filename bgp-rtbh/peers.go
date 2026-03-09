@@ -7,8 +7,9 @@ import (
 )
 
 type PeerConfig struct {
-	ASN     uint32 `json:"asn"`
-	Address string `json:"address"`
+	ASN        uint32   `json:"asn"`
+	Address    string   `json:"address"`
+	RouteTypes []string `json:"route_types"` // "static", "dynamic"
 }
 
 type PeerStore struct {

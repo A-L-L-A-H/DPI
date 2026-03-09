@@ -287,25 +287,96 @@ func getNextHop(path *gobgpapi.Path) string {
 }
 
 func (m *BGPManager) addExportPolicy() error {
-	policyName := "RTBH-EXPORT"
-	
-	// Create Policy Definition
-	return m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{
-		Policy: &gobgpapi.Policy{
-			Name: policyName,
-			Statements: []*gobgpapi.Statement{
-				{
-					Name: "rewrite-nexthop",
-					Actions: &gobgpapi.Actions{
-						Nexthop: &gobgpapi.NexthopAction{
-							Address: "192.0.2.1",
-						},
-						RouteAction: gobgpapi.RouteAction_ACCEPT,
-					},
-				},
+	// 1. Create Defined Sets (Community Sets)
+	sets := []*gobgpapi.DefinedSet{
+		{
+			DefinedType: gobgpapi.DefinedType_COMMUNITY,
+			Name:        "set-static",
+			List:        []string{"65535:100"},
+		},
+		{
+			DefinedType: gobgpapi.DefinedType_COMMUNITY,
+			Name:        "set-dynamic",
+			List:        []string{"65535:200"},
+		},
+		{
+			DefinedType: gobgpapi.DefinedType_COMMUNITY,
+			Name:        "set-all",
+			List:        []string{"65535:666"},
+		},
+	}
+
+	for _, s := range sets {
+		// We ignore errors here (e.g. already exists)
+		m.server.AddDefinedSet(context.Background(), &gobgpapi.AddDefinedSetRequest{DefinedSet: s})
+	}
+
+	// 2. Define Policy Statements referencing Defined Sets
+	// Static
+	stmtStatic := &gobgpapi.Statement{
+		Name: "match-static",
+		Conditions: &gobgpapi.Conditions{
+			CommunitySet: &gobgpapi.MatchSet{
+				Type: gobgpapi.MatchSet_ANY,
+				Name: "set-static",
 			},
 		},
-	})
+		Actions: &gobgpapi.Actions{
+			Nexthop: &gobgpapi.NexthopAction{
+				Address: "192.0.2.1",
+			},
+			RouteAction: gobgpapi.RouteAction_ACCEPT,
+		},
+	}
+
+	// Dynamic
+	stmtDynamic := &gobgpapi.Statement{
+		Name: "match-dynamic",
+		Conditions: &gobgpapi.Conditions{
+			CommunitySet: &gobgpapi.MatchSet{
+				Type: gobgpapi.MatchSet_ANY,
+				Name: "set-dynamic",
+			},
+		},
+		Actions: &gobgpapi.Actions{
+			Nexthop: &gobgpapi.NexthopAction{
+				Address: "192.0.2.1",
+			},
+			RouteAction: gobgpapi.RouteAction_ACCEPT,
+		},
+	}
+
+	// All
+	stmtAll := &gobgpapi.Statement{
+		Name: "match-all",
+		Conditions: &gobgpapi.Conditions{
+			CommunitySet: &gobgpapi.MatchSet{
+				Type: gobgpapi.MatchSet_ANY,
+				Name: "set-all",
+			},
+		},
+		Actions: &gobgpapi.Actions{
+			Nexthop: &gobgpapi.NexthopAction{
+				Address: "192.0.2.1",
+			},
+			RouteAction: gobgpapi.RouteAction_ACCEPT,
+		},
+	}
+
+	// Create Policies
+	policies := []*gobgpapi.Policy{
+		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic}},
+		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic}},
+		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}},
+	}
+
+	for _, p := range policies {
+		err := m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{Policy: p})
+		if err != nil {
+			log.Printf("[GoBGP] Policy %s add result: %v", p.Name, err)
+		}
+	}
+	return nil
 }
 
 func (m *BGPManager) addBGPPeer(p PeerConfig) error {
@@ -333,13 +404,33 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 		return err
 	}
 	
+	// Determine Policies based on RouteTypes
+	// Default to "all" if empty
+	assignedPolicies := []*gobgpapi.Policy{}
+	
+	if len(p.RouteTypes) == 0 {
+		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
+	} else {
+		for _, t := range p.RouteTypes {
+			if t == "static" {
+				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-STATIC"})
+			}
+			if t == "dynamic" {
+				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-DYNAMIC"})
+			}
+			if t == "all" {
+				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
+			}
+		}
+	}
+
 	// Assign Export Policy
 	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
 		Assignment: &gobgpapi.PolicyAssignment{
 			Name:          p.Address,
 			Direction:     gobgpapi.PolicyDirection_EXPORT,
-			Policies:      []*gobgpapi.Policy{{Name: "RTBH-EXPORT"}},
-			DefaultAction: gobgpapi.RouteAction_ACCEPT,
+			Policies:      assignedPolicies,
+			DefaultAction: gobgpapi.RouteAction_REJECT, // Important: Reject everything not matched
 		},
 	})
 	if err != nil {
@@ -428,7 +519,7 @@ func (m *BGPManager) Stop() {
 }
 
 // announceBlackhole injects a route with next-hop 192.0.2.1 (RFC 5735 TEST-NET-1) or discard community
-func (m *BGPManager) announceBlackhole(cidr string) error {
+func (m *BGPManager) announceBlackhole(cidr string, routeType string) error {
 	m.mu.Lock()
 	if m.blacklisted[cidr] {
 		m.mu.Unlock()
@@ -474,7 +565,23 @@ func (m *BGPManager) announceBlackhole(cidr string) error {
 		Origin: 0,
 	})
 
-	attrs := []*anypb.Any{nh, origin}
+	// Create Communities Attribute
+	// Base Blackhole: 65535:666
+	// Type Tag: 65535:100 (Static), 65535:200 (Dynamic)
+	communities := []uint32{
+		(65535 << 16) | 666,
+	}
+	if routeType == "static" {
+		communities = append(communities, (65535<<16)|100)
+	} else if routeType == "dynamic" {
+		communities = append(communities, (65535<<16)|200)
+	}
+
+	commAttr, _ := anypb.New(&gobgpapi.CommunitiesAttribute{
+		Communities: communities,
+	})
+
+	attrs := []*anypb.Any{nh, origin, commAttr}
 
 	_, err = m.server.AddPath(context.Background(), &gobgpapi.AddPathRequest{
 		Path: &gobgpapi.Path{
@@ -561,7 +668,7 @@ func (m *BGPManager) syncBlacklist() {
 					continue
 				}
 				fetched[cidr] = true
-				if err := m.announceBlackhole(cidr); err != nil {
+				if err := m.announceBlackhole(cidr, "static"); err != nil {
 					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
 				}
 			}
@@ -582,7 +689,7 @@ func (m *BGPManager) syncBlacklist() {
 					continue
 				}
 				fetched[cidr] = true
-				if err := m.announceBlackhole(cidr); err != nil {
+				if err := m.announceBlackhole(cidr, "static"); err != nil {
 					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
 				}
 			}
@@ -807,7 +914,7 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[Alert] Threat detected: %s (Score: %d, Type: %s). Blackholing for %d minutes.", cidr, alert.ThreatScore, threatsStr, duration)
 
 		// Announce Blackhole
-		if err := m.announceBlackhole(cidr); err != nil {
+		if err := m.announceBlackhole(cidr, "dynamic"); err != nil {
 			log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
 			continue
 		}
