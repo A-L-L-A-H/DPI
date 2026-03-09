@@ -53,11 +53,21 @@ type BGPManager struct {
 	stopChan    chan struct{}
 }
 
-type PeerResponse struct {
-	ASN          uint32 `json:"asn"`
-	Address      string `json:"address"`
+type PeerStats struct {
 	SessionState string `json:"session_state"`
-	Connected    bool   `json:"connected"`
+	Uptime       string `json:"uptime"`
+	Downtime     string `json:"downtime"`
+	RouterID     string `json:"router_id"`
+	Advertised   uint32 `json:"advertised"`
+	Received     uint32 `json:"received"`
+}
+
+type PeerResponse struct {
+	ASN          uint32    `json:"asn"`
+	Address      string    `json:"address"`
+	SessionState string    `json:"session_state"`
+	Connected    bool      `json:"connected"`
+	Stats        PeerStats `json:"stats"`
 }
 
 type PeerUpdateRequest struct {
@@ -212,22 +222,58 @@ func (m *BGPManager) removeBGPPeer(address string) error {
 	})
 }
 
-func (m *BGPManager) getPeerSessionStates() map[string]string {
-	states := make(map[string]string)
+func (m *BGPManager) getPeerStats() map[string]PeerStats {
+	stats := make(map[string]PeerStats)
 	err := m.server.ListPeer(context.Background(), &gobgpapi.ListPeerRequest{}, func(peer *gobgpapi.Peer) {
 		if peer == nil || peer.Conf == nil {
 			return
 		}
-		state := "IDLE"
-		if peer.State != nil {
-			state = peer.State.SessionState.String()
+		
+		s := PeerStats{
+			SessionState: "IDLE",
+			Uptime:       "-",
+			Downtime:     "-",
+			RouterID:     "-",
 		}
-		states[peer.Conf.NeighborAddress] = state
+
+		if peer.State != nil {
+			s.SessionState = peer.State.SessionState.String()
+			s.RouterID = peer.State.RouterId
+			
+			if peer.State.SessionState == gobgpapi.PeerState_ESTABLISHED {
+				if peer.Timers != nil && peer.Timers.State != nil && peer.Timers.State.Uptime != nil {
+					// Uptime is in seconds (or timestamp depending on version, let's assume seconds/duration)
+					// GoBGP API returns Timestamp in seconds usually
+					t := time.Unix(peer.Timers.State.Uptime.Seconds, 0)
+					s.Uptime = time.Since(t).Round(time.Second).String()
+				}
+			} else {
+				if peer.Timers != nil && peer.Timers.State != nil && peer.Timers.State.Downtime != nil {
+					t := time.Unix(peer.Timers.State.Downtime.Seconds, 0)
+					s.Downtime = time.Since(t).Round(time.Second).String()
+				}
+			}
+		}
+
+		// Count prefixes
+		if peer.AfiSafis != nil {
+			for _, afi := range peer.AfiSafis {
+				// We only care about IPv4 Unicast
+				if afi.Config.Family.Afi == gobgpapi.Family_AFI_IP && afi.Config.Family.Safi == gobgpapi.Family_SAFI_UNICAST {
+					if afi.State != nil {
+						s.Received = uint32(afi.State.Received)
+						s.Advertised = uint32(afi.State.Advertised)
+					}
+				}
+			}
+		}
+
+		stats[peer.Conf.NeighborAddress] = s
 	})
 	if err != nil {
 		log.Printf("Failed to list BGP peers: %v", err)
 	}
-	return states
+	return stats
 }
 
 // Stop stops the BGP server and fetcher
@@ -493,10 +539,10 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	peerCount := len(m.peerStore.Peers)
 	m.peerStore.mu.RUnlock()
 
-	sessionStates := m.getPeerSessionStates()
+	sessionStats := m.getPeerStats()
 	connectedPeers := 0
-	for _, state := range sessionStates {
-		if strings.Contains(strings.ToUpper(state), "ESTABLISHED") {
+	for _, stat := range sessionStats {
+		if strings.Contains(strings.ToUpper(stat.SessionState), "ESTABLISHED") {
 			connectedPeers++
 		}
 	}
@@ -593,18 +639,23 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 		copy(peers, m.peerStore.Peers)
 		m.peerStore.mu.RUnlock()
 
-		sessionStates := m.getPeerSessionStates()
+		sessionStats := m.getPeerStats()
 		result := make([]PeerResponse, 0, len(peers))
 		for _, p := range peers {
-			state := sessionStates[p.Address]
-			if state == "" {
-				state = "IDLE"
+			stat, ok := sessionStats[p.Address]
+			if !ok {
+				stat = PeerStats{
+					SessionState: "IDLE",
+					Uptime:       "-",
+					Downtime:     "-",
+				}
 			}
 			result = append(result, PeerResponse{
 				ASN:          p.ASN,
 				Address:      p.Address,
-				SessionState: state,
-				Connected:    strings.Contains(strings.ToUpper(state), "ESTABLISHED"),
+				SessionState: stat.SessionState,
+				Connected:    strings.Contains(strings.ToUpper(stat.SessionState), "ESTABLISHED"),
+				Stats:        stat,
 			})
 		}
 
