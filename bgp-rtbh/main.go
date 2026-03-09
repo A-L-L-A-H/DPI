@@ -522,9 +522,10 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 			}
 		}
 	} else {
-		// Legacy behavior: If empty, assume ALL? Or Assume Static+Dynamic?
-		// Safer: Assume ALL (existing behavior) but log warning.
-		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
+		// Default to SAFE: Only allow Dynamic routes if not specified.
+		// Previous legacy behavior allowed ALL, which caused leaks.
+		log.Printf("[GoBGP] Warning: Peer %s has no route_types defined. Defaulting to RTBH-DYNAMIC for safety.", p.Address)
+		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-DYNAMIC"})
 	}
 	
 	// Verify policies exist before assigning
