@@ -522,7 +522,7 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	}
 	log.Printf("Assigning policies to %s: %v", p.Address, policyNames)
 
-	// Add Peer with Policy
+	// Add Peer (without embedded policy, to be safe)
 	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
 		Peer: &gobgpapi.Peer{
 			Conf: &gobgpapi.PeerConf{
@@ -540,20 +540,29 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 					},
 				},
 			},
-			ApplyPolicy: &gobgpapi.ApplyPolicy{
-				ExportPolicy: &gobgpapi.PolicyAssignment{
-					Name:          p.Address,
-					Direction:     gobgpapi.PolicyDirection_EXPORT,
-					Policies:      assignedPolicies,
-					DefaultAction: gobgpapi.RouteAction_REJECT,
-				},
-			},
 		},
 	})
 	if err != nil {
 		return err
 	}
-	
+
+	// Explicitly Assign Policy
+	// This ensures the policy is strictly applied to the neighbor
+	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
+		Assignment: &gobgpapi.PolicyAssignment{
+			Name:          p.Address,
+			Direction:     gobgpapi.PolicyDirection_EXPORT,
+			Policies:      assignedPolicies,
+			DefaultAction: gobgpapi.RouteAction_REJECT,
+		},
+	})
+	if err != nil {
+		log.Printf("[GoBGP-Error] Failed to assign policy to %s: %v", p.Address, err)
+		// Try to cleanup if policy fails?
+		// m.removeBGPPeer(p.Address)
+		return err
+	}
+
 	return nil
 }
 
@@ -770,6 +779,28 @@ func getPrefixLen(cidr string) uint32 {
 	return uint32(ones)
 }
 
+func (m *BGPManager) shouldAdvertiseStatic() bool {
+	m.peerStore.mu.RLock()
+	defer m.peerStore.mu.RUnlock()
+
+	if len(m.peerStore.Peers) == 0 {
+		return true
+	}
+
+	for _, p := range m.peerStore.Peers {
+		if len(p.RouteTypes) == 0 {
+			return true
+		}
+		for _, t := range p.RouteTypes {
+			if t == "all" || t == "static" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // Periodic Fetcher Logic
 func (m *BGPManager) startPeriodicFetcher() {
 	ticker := time.NewTicker(30 * time.Second)
@@ -791,6 +822,7 @@ func (m *BGPManager) startPeriodicFetcher() {
 func (m *BGPManager) syncBlacklist() {
 	fetched := make(map[string]bool)
 	var gotIP, gotCIDR bool
+	advertiseStatic := m.shouldAdvertiseStatic()
 
 	// Fetch IPs
 	ips, err := m.fetchSyslogBlacklist("ip")
@@ -806,9 +838,11 @@ func (m *BGPManager) syncBlacklist() {
 					log.Printf("[Fetcher-Warning] Invalid IP format skipped: %s", ip)
 					continue
 				}
-				fetched[cidr] = true
-				if err := m.announceBlackhole(cidr, "static"); err != nil {
-					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
+				if advertiseStatic {
+					fetched[cidr] = true
+					if err := m.announceBlackhole(cidr, "static"); err != nil {
+						log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
+					}
 				}
 			}
 		}
@@ -827,9 +861,11 @@ func (m *BGPManager) syncBlacklist() {
 					log.Printf("[Fetcher-Warning] Invalid CIDR format skipped: %s", cidr)
 					continue
 				}
-				fetched[cidr] = true
-				if err := m.announceBlackhole(cidr, "static"); err != nil {
-					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
+				if advertiseStatic {
+					fetched[cidr] = true
+					if err := m.announceBlackhole(cidr, "static"); err != nil {
+						log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
+					}
 				}
 			}
 		}
