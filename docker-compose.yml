@@ -14,14 +14,14 @@ services:
     build: ./netflow-engine
     ports:
       - "5055:2055/udp"
-      - "8082:8080"
+      - "8080"
     restart: unless-stopped
 
   bgp-rtbh:
     build: ./bgp-rtbh
     ports:
       - "179:179"
-      - "8081:8080" # UI Dashboard mapped to host 8081
+      - "8080" # UI Dashboard mapped to host 8081
     environment:
       - BGP_LOCAL_AS=65001
       - BGP_ROUTER_ID=192.168.1.100  # Ganti dengan IP Host/Container yang reachable

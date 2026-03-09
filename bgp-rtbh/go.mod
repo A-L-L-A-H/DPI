@@ -1,8 +1,9 @@
 module bgp-rtbh
 
-go 1.25.5
+go 1.23.0
 
 require (
+	github.com/joho/godotenv v1.5.1
 	github.com/osrg/gobgp/v3 v3.37.0
 	google.golang.org/protobuf v1.33.0
 )
@@ -15,7 +16,6 @@ require (
 	github.com/golang/protobuf v1.5.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/hcl v1.0.0 // indirect
-	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/k-sone/critbitgo v1.4.0 // indirect
 	github.com/magiconair/properties v1.8.7 // indirect
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
