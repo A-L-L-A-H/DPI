@@ -24,6 +24,7 @@ import (
 	gobgp "github.com/osrg/gobgp/v3/pkg/server"
 	"github.com/joho/godotenv"
 	"google.golang.org/protobuf/types/known/anypb"
+	"github.com/sirupsen/logrus"
 )
 
 //go:embed web
@@ -103,6 +104,12 @@ func loadConfig() BGPConfig {
 
 // NewBGPManager creates a new BGP manager instance
 func NewBGPManager(cfg BGPConfig) *BGPManager {
+	// Configure global logrus to Debug level
+	logrus.SetLevel(logrus.DebugLevel)
+	logrus.SetFormatter(&logrus.TextFormatter{
+		FullTimestamp: true,
+	})
+	
 	// Ensure data directory exists
 	if err := os.MkdirAll(cfg.DataDir, 0755); err != nil {
 		log.Printf("[Init] Failed to create data dir: %v", err)
