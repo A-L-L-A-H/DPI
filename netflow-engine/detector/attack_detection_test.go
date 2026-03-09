@@ -1,0 +1,118 @@
+package detector
+
+import (
+	"netflow-engine/analyzer"
+	"netflow-engine/internal/types"
+	"testing"
+	"time"
+)
+
+func TestDetectMultiVectorPattern(t *testing.T) {
+	a := analyzer.NewAnalyzer()
+	d := NewDetectionEngine(a, nil, nil, nil)
+	d.thresholds = AttackThresholds{
+		UDPFloodPPS:         100,
+		TCPFloodPPS:         100,
+		SYNFloodPPS:         80,
+		DNSAmplificationPPS: 60,
+		NTPAmplificationPPS: 40,
+		ICMPFloodPPS:        60,
+	}
+	d.tuning = DetectionTuning{
+		MinPPSForDecision:   50,
+		BaselineAlpha:       0.2,
+		BaselineMultiplier:  100,
+		BurstPPSMultiplier:  100,
+		BurstBPSMultiplier:  100,
+		ReflectionRatioMin:  0.5,
+		TCPSynRatioMax:      0.35,
+		MultiVectorSignals:  2,
+		ScoreToTrigger:      2,
+		CleanCyclesToRecover: 3,
+		AlertCooldown:       0,
+	}
+
+	srcIP := uint32(0x0a000001)
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x08080808, SrcPort: 10000, DstPort: 80, Protocol: 6, TCPFlags: 0x10, Packets: 10, Bytes: 1000, Timestamp: time.Now().Unix()})
+	d.detect()
+
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x08080808, SrcPort: 53, DstPort: 45000, Protocol: 17, Packets: 200, Bytes: 30000, Timestamp: time.Now().Unix()})
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x01010101, SrcPort: 12345, DstPort: 443, Protocol: 6, TCPFlags: 0x02, Packets: 250, Bytes: 40000, Timestamp: time.Now().Unix()})
+	d.detect()
+
+	attacks := d.GetAttacks()
+	if len(attacks) == 0 {
+		t.Fatal("expected at least one attack event")
+	}
+
+	event := attacks[len(attacks)-1]
+	if event.AttackType != "Multi-Vector DDoS" {
+		t.Fatalf("expected Multi-Vector DDoS, got %s", event.AttackType)
+	}
+
+	patterns, ok := event.Details["matched_patterns"].([]string)
+	if !ok {
+		t.Fatalf("expected matched_patterns []string, got %T", event.Details["matched_patterns"])
+	}
+	if !containsPattern(patterns, "multi_vector") {
+		t.Fatalf("expected multi_vector pattern, got %v", patterns)
+	}
+}
+
+func TestDetectTCPFloodLowSynRatio(t *testing.T) {
+	a := analyzer.NewAnalyzer()
+	d := NewDetectionEngine(a, nil, nil, nil)
+	d.thresholds = AttackThresholds{
+		UDPFloodPPS:         1000,
+		TCPFloodPPS:         100,
+		SYNFloodPPS:         1000,
+		DNSAmplificationPPS: 1000,
+		NTPAmplificationPPS: 1000,
+		ICMPFloodPPS:        1000,
+	}
+	d.tuning = DetectionTuning{
+		MinPPSForDecision:   50,
+		BaselineAlpha:       0.2,
+		BaselineMultiplier:  100,
+		BurstPPSMultiplier:  100,
+		BurstBPSMultiplier:  100,
+		ReflectionRatioMin:  0.8,
+		TCPSynRatioMax:      0.2,
+		MultiVectorSignals:  2,
+		ScoreToTrigger:      2,
+		CleanCyclesToRecover: 3,
+		AlertCooldown:       0,
+	}
+
+	srcIP := uint32(0x0a000002)
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x08080404, SrcPort: 10001, DstPort: 80, Protocol: 6, TCPFlags: 0x10, Packets: 5, Bytes: 500, Timestamp: time.Now().Unix()})
+	d.detect()
+
+	a.ProcessFlow(types.FlowRecord{SrcIP: srcIP, DstIP: 0x08080404, SrcPort: 5555, DstPort: 80, Protocol: 6, TCPFlags: 0x10, Packets: 300, Bytes: 60000, Timestamp: time.Now().Unix()})
+	d.detect()
+
+	attacks := d.GetAttacks()
+	if len(attacks) == 0 {
+		t.Fatal("expected attack event for tcp flood")
+	}
+	event := attacks[len(attacks)-1]
+	if event.AttackType != "TCP Flood" {
+		t.Fatalf("expected TCP Flood, got %s", event.AttackType)
+	}
+	patterns, ok := event.Details["matched_patterns"].([]string)
+	if !ok {
+		t.Fatalf("expected matched_patterns []string, got %T", event.Details["matched_patterns"])
+	}
+	if !containsPattern(patterns, "tcp_flood_low_syn_ratio") {
+		t.Fatalf("expected tcp_flood_low_syn_ratio pattern, got %v", patterns)
+	}
+}
+
+func containsPattern(patterns []string, wanted string) bool {
+	for _, pattern := range patterns {
+		if pattern == wanted {
+			return true
+		}
+	}
+	return false
+}

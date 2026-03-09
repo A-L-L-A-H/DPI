@@ -66,6 +66,7 @@ import {
   loadDomainThreats,
   checkDomain,
   getDomainSummary,
+  getDomainThreatSnapshot,
 } from "./domainThreats.js";
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
@@ -364,6 +365,7 @@ import {
   updateBlocklists,
   checkThreat,
   getBlocklistSummary,
+  getBlocklistsSnapshot,
 } from "./utils.js";
 import redis, { saveToHash, loadFromHash, incrHashField } from "./redis.js";
 
@@ -433,6 +435,458 @@ fastify.post("/api/v1/domain-threats/reload", async (req, reply) => {
     reply.code(500);
     return { ok: false, error: e.message };
   }
+});
+
+function parsePagination(query) {
+  const rawPage = Number.parseInt(query?.page, 10);
+  const rawLimit = Number.parseInt(query?.limit, 10);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(rawLimit, 1000)
+      : 100;
+  return { page, limit };
+}
+
+function normalizeQueryFilter(query) {
+  return {
+    type: String(query?.type || "").trim().toLowerCase(),
+    date: String(query?.date || "").trim(),
+    format: String(query?.format || "json").trim().toLowerCase(),
+    style: String(query?.style || "plain").trim().toLowerCase(),
+  };
+}
+
+function applyDateFilter(items, date) {
+  if (!date) return items;
+  return items.filter((x) => String(x.lastSeen || x.lastUpdated || "").startsWith(date));
+}
+
+function paginate(items, page, limit) {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const start = (page - 1) * limit;
+  const data = items.slice(start, start + limit);
+  return { total, totalPages, data };
+}
+
+function toDatasetResponse(endpoint, data, page, limit, total, totalPages, filters) {
+  return {
+    ok: true,
+    endpoint,
+    filters,
+    pagination: { page, limit, total, totalPages },
+    data,
+  };
+}
+
+function wantsTxt(filters) {
+  return filters.format === "txt";
+}
+
+function toTxtLines(items, mapper) {
+  return items.map(mapper).filter(Boolean).join("\n");
+}
+
+function blacklistRowsToTxt(items, style) {
+  if (style === "hosts") {
+    return toTxtLines(items, (x) => {
+      if (x.indicatorType !== "domain") return "";
+      const v = String(x.indicator || "").trim();
+      if (!v) return "";
+      if (v.includes("*")) return "";
+      return `0.0.0.0 ${v}`;
+    });
+  }
+  return toTxtLines(items, (x) => String(x.indicator || "").trim());
+}
+
+function buildIPDatasetRows() {
+  const byIp = new Map();
+  for (const [srcIP, src] of Object.entries(srcIPSummary)) {
+    if (!byIp.has(srcIP)) {
+      byIp.set(srcIP, {
+        ip: srcIP,
+        roles: new Set(),
+        totalQueries: 0,
+        totalResolutions: 0,
+        threatCount: 0,
+        threatCategories: new Set(),
+        firstSeen: null,
+        lastSeen: null,
+      });
+    }
+    const row = byIp.get(srcIP);
+    row.roles.add("src");
+    row.totalQueries += Number(src.total || 0);
+    row.threatCount += Number(src.threatenedQueries || 0);
+    for (const k of Object.keys(src.threatCounts || {})) row.threatCategories.add(k);
+    if (!row.firstSeen || (src.firstSeen && src.firstSeen < row.firstSeen)) row.firstSeen = src.firstSeen || row.firstSeen;
+    if (!row.lastSeen || (src.lastSeen && src.lastSeen > row.lastSeen)) row.lastSeen = src.lastSeen || row.lastSeen;
+  }
+
+  for (const summary of Object.values(realtimeSummary)) {
+    for (const [dstIP, cnt] of Object.entries(summary.dstIPCounts || {})) {
+      if (!byIp.has(dstIP)) {
+        byIp.set(dstIP, {
+          ip: dstIP,
+          roles: new Set(),
+          totalQueries: 0,
+          totalResolutions: 0,
+          threatCount: 0,
+          threatCategories: new Set(),
+          firstSeen: null,
+          lastSeen: null,
+        });
+      }
+      const row = byIp.get(dstIP);
+      row.roles.add("dst");
+      row.totalResolutions += Number(cnt || 0);
+      for (const t of summary.dstIPThreats?.[dstIP] || []) row.threatCategories.add(t);
+      if (!row.lastSeen || (summary.lastSeen && summary.lastSeen > row.lastSeen)) row.lastSeen = summary.lastSeen || row.lastSeen;
+      if (!row.firstSeen || (summary.firstSeen && summary.firstSeen < row.firstSeen)) row.firstSeen = summary.firstSeen || row.firstSeen;
+    }
+  }
+
+  return Array.from(byIp.values()).map((x) => ({
+    ip: x.ip,
+    roles: Array.from(x.roles).sort(),
+    totalQueries: x.totalQueries,
+    totalResolutions: x.totalResolutions,
+    threatCount: x.threatCount,
+    threatCategories: Array.from(x.threatCategories).sort(),
+    isMalicious: x.threatCategories.size > 0,
+    firstSeen: x.firstSeen,
+    lastSeen: x.lastSeen,
+  }));
+}
+
+function buildDomainDatasetRows() {
+  const byDomain = new Map();
+  for (const src of Object.values(srcIPSummary)) {
+    for (const [domain, count] of Object.entries(src.domainCounts || {})) {
+      if (!byDomain.has(domain)) {
+        const det = detectAppCached(domain);
+        byDomain.set(domain, {
+          domain,
+          totalQueries: 0,
+          threatCategories: new Set(),
+          app: det.app || null,
+          category: det.category || null,
+          firstSeen: src.firstSeen || null,
+          lastSeen: src.lastSeen || null,
+        });
+      }
+      const row = byDomain.get(domain);
+      row.totalQueries += Number(count || 0);
+      for (const t of src.domainThreats?.[domain] || []) row.threatCategories.add(t);
+      if (src.firstSeen && (!row.firstSeen || src.firstSeen < row.firstSeen)) row.firstSeen = src.firstSeen;
+      if (src.lastSeen && (!row.lastSeen || src.lastSeen > row.lastSeen)) row.lastSeen = src.lastSeen;
+    }
+  }
+  return Array.from(byDomain.values()).map((x) => ({
+    domain: x.domain,
+    totalQueries: x.totalQueries,
+    app: x.app,
+    category: x.category,
+    threatCategories: Array.from(x.threatCategories).sort(),
+    isMalicious: x.threatCategories.size > 0,
+    isValidated: true,
+    firstSeen: x.firstSeen,
+    lastSeen: x.lastSeen,
+  }));
+}
+
+function buildBlacklistRows() {
+  const rows = [];
+  const ipSnapshot = getBlocklistsSnapshot();
+  for (const [category, item] of Object.entries(ipSnapshot)) {
+    for (const ip of item.ips || []) {
+      rows.push({
+        indicator: ip,
+        indicatorType: "ip",
+        category,
+        sourceType: "ip_blocklist",
+        sourceUrls: item.sources || [],
+        lastUpdated: item.lastUpdated || null,
+      });
+    }
+    for (const cidr of item.cidrs || []) {
+      rows.push({
+        indicator: cidr,
+        indicatorType: "cidr",
+        category,
+        sourceType: "ip_blocklist",
+        sourceUrls: item.sources || [],
+        lastUpdated: item.lastUpdated || null,
+      });
+    }
+  }
+
+  const domainSnapshot = getDomainThreatSnapshot();
+  const domainLastReloadAt = domainSnapshot?._meta?.lastReloadAt || null;
+  for (const [category, item] of Object.entries(domainSnapshot || {})) {
+    if (category === "_meta") continue;
+    for (const domain of item.domains || []) {
+      rows.push({
+        indicator: domain,
+        indicatorType: "domain",
+        category,
+        sourceType: "domain_feed",
+        sourceUrls: item.url ? [item.url] : [],
+        lastUpdated: domainLastReloadAt,
+      });
+    }
+  }
+
+  return rows;
+}
+
+function buildBlacklistPage(filters, page, limit) {
+  const start = (page - 1) * limit;
+  const end = start + limit;
+  const type = filters.type;
+  const fastType =
+    !filters.date &&
+    (!type ||
+      type === "malicious" ||
+      type === "ip" ||
+      type === "cidr" ||
+      type === "domain");
+
+  if (fastType) {
+    const ipSnapshot = getBlocklistsSnapshot();
+    const domainSnapshot = getDomainThreatSnapshot();
+    const domainLastReloadAt = domainSnapshot?._meta?.lastReloadAt || null;
+    const includeIp = !type || type === "malicious" || type === "ip";
+    const includeCidr = !type || type === "malicious" || type === "cidr";
+    const includeDomain = !type || type === "malicious" || type === "domain";
+    let total = 0;
+    if (includeIp) {
+      for (const item of Object.values(ipSnapshot)) total += (item.ips || []).length;
+    }
+    if (includeCidr) {
+      for (const item of Object.values(ipSnapshot)) total += (item.cidrs || []).length;
+    }
+    if (includeDomain) {
+      for (const [category, item] of Object.entries(domainSnapshot || {})) {
+        if (category === "_meta") continue;
+        total += (item.domains || []).length;
+      }
+    }
+
+    const data = [];
+    let idx = 0;
+    const pushIfInPage = (row) => {
+      if (idx >= start && idx < end) data.push(row);
+      idx += 1;
+    };
+
+    if (includeIp) {
+      for (const [category, item] of Object.entries(ipSnapshot)) {
+        for (const ip of item.ips || []) {
+          pushIfInPage({
+            indicator: ip,
+            indicatorType: "ip",
+            category,
+            sourceType: "ip_blocklist",
+            sourceUrls: item.sources || [],
+            lastUpdated: item.lastUpdated || null,
+          });
+          if (idx >= end) break;
+        }
+        if (idx >= end) break;
+      }
+    }
+
+    if (includeCidr && idx < end) {
+      for (const [category, item] of Object.entries(ipSnapshot)) {
+        for (const cidr of item.cidrs || []) {
+          pushIfInPage({
+            indicator: cidr,
+            indicatorType: "cidr",
+            category,
+            sourceType: "ip_blocklist",
+            sourceUrls: item.sources || [],
+            lastUpdated: item.lastUpdated || null,
+          });
+          if (idx >= end) break;
+        }
+        if (idx >= end) break;
+      }
+    }
+
+    if (includeDomain && idx < end) {
+      for (const [category, item] of Object.entries(domainSnapshot || {})) {
+        if (category === "_meta") continue;
+        for (const domain of item.domains || []) {
+          pushIfInPage({
+            indicator: domain,
+            indicatorType: "domain",
+            category,
+            sourceType: "domain_feed",
+            sourceUrls: item.url ? [item.url] : [],
+            lastUpdated: domainLastReloadAt,
+          });
+          if (idx >= end) break;
+        }
+        if (idx >= end) break;
+      }
+    }
+
+    return { total, totalPages: Math.max(1, Math.ceil(total / limit)), data };
+  }
+
+  let rows = buildBlacklistRows();
+  if (filters.type) {
+    if (filters.type !== "malicious") {
+      rows = rows.filter(
+        (x) =>
+          x.indicatorType === filters.type ||
+          String(x.category || "").toLowerCase().includes(filters.type) ||
+          String(x.sourceType || "").toLowerCase().includes(filters.type),
+      );
+    }
+  }
+  rows = applyDateFilter(rows, filters.date);
+  rows.sort((a, b) => {
+    const byUpdated = String(b.lastUpdated || "").localeCompare(String(a.lastUpdated || ""));
+    if (byUpdated !== 0) return byUpdated;
+    return String(a.indicator).localeCompare(String(b.indicator));
+  });
+  return paginate(rows, page, limit);
+}
+
+fastify.get("/api/v1/dataset/ip", async (request, reply) => {
+  const { page, limit } = parsePagination(request.query);
+  const filters = normalizeQueryFilter(request.query);
+  let rows = buildIPDatasetRows();
+  if (filters.type) {
+    if (filters.type === "malicious") rows = rows.filter((x) => x.isMalicious);
+    else if (filters.type === "clean") rows = rows.filter((x) => !x.isMalicious);
+    else rows = rows.filter((x) => x.roles.includes(filters.type));
+  }
+  rows = applyDateFilter(rows, filters.date);
+  rows.sort((a, b) => {
+    const byLastSeen = String(b.lastSeen || "").localeCompare(String(a.lastSeen || ""));
+    if (byLastSeen !== 0) return byLastSeen;
+    return b.totalQueries - a.totalQueries;
+  });
+  const pg = paginate(rows, page, limit);
+  if (wantsTxt(filters)) {
+    const txt = toTxtLines(pg.data, (x) => String(x.ip || "").trim());
+    reply.type("text/plain; charset=utf-8");
+    return txt;
+  }
+  return toDatasetResponse("/api/v1/dataset/ip", pg.data, page, limit, pg.total, pg.totalPages, filters);
+});
+
+fastify.get("/api/v1/dataset/domain", async (request, reply) => {
+  const { page, limit } = parsePagination(request.query);
+  const filters = normalizeQueryFilter(request.query);
+  let rows = buildDomainDatasetRows();
+  if (filters.type) {
+    if (filters.type === "malicious") rows = rows.filter((x) => x.isMalicious);
+    else if (filters.type === "clean") rows = rows.filter((x) => !x.isMalicious);
+    else rows = rows.filter((x) => String(x.category || "").toLowerCase().includes(filters.type));
+  }
+  rows = applyDateFilter(rows, filters.date);
+  rows.sort((a, b) => {
+    const byCount = b.totalQueries - a.totalQueries;
+    if (byCount !== 0) return byCount;
+    return String(a.domain).localeCompare(String(b.domain));
+  });
+  const pg = paginate(rows, page, limit);
+  if (wantsTxt(filters)) {
+    const txt = toTxtLines(pg.data, (x) => String(x.domain || "").trim());
+    reply.type("text/plain; charset=utf-8");
+    return txt;
+  }
+  return toDatasetResponse("/api/v1/dataset/domain", pg.data, page, limit, pg.total, pg.totalPages, filters);
+});
+
+fastify.get("/api/v1/blacklist", async (request, reply) => {
+  const { page, limit } = parsePagination(request.query);
+  const filters = normalizeQueryFilter(request.query);
+  const pg = buildBlacklistPage(filters, page, limit);
+  if (wantsTxt(filters)) {
+    const txt = blacklistRowsToTxt(pg.data, filters.style);
+    reply.type("text/plain; charset=utf-8");
+    return txt;
+  }
+  return toDatasetResponse("/api/v1/blacklist", pg.data, page, limit, pg.total, pg.totalPages, filters);
+});
+
+fastify.get("/api/v1/blacklist.txt", async (request, reply) => {
+  const query = request.query || {};
+  const merged = {
+    ...query,
+    format: "txt",
+    page: query.page || "1",
+    limit: query.limit || "10000",
+  };
+  const { page, limit } = parsePagination(merged);
+  const filters = normalizeQueryFilter(merged);
+  const pg = buildBlacklistPage(filters, page, limit);
+  const txt = blacklistRowsToTxt(pg.data, filters.style);
+  reply.type("text/plain; charset=utf-8");
+  return txt;
+});
+
+fastify.get("/api/v1/docs/datasets", async () => {
+  return {
+    ok: true,
+    endpoints: [
+      {
+        path: "/api/v1/dataset/ip",
+        method: "GET",
+        description: "Daftar IP final hasil pemrosesan yang sudah deduplikasi",
+        query: {
+          type: "malicious|clean|src|dst",
+          date: "YYYY-MM-DD",
+          format: "json|txt",
+          page: "number >= 1",
+          limit: "number >= 1 (max 1000)",
+        },
+      },
+      {
+        path: "/api/v1/dataset/domain",
+        method: "GET",
+        description: "Daftar domain tervalidasi tanpa data redundant",
+        query: {
+          type: "malicious|clean|<substring kategori>",
+          date: "YYYY-MM-DD",
+          format: "json|txt",
+          page: "number >= 1",
+          limit: "number >= 1 (max 1000)",
+        },
+      },
+      {
+        path: "/api/v1/blacklist",
+        method: "GET",
+        description: "Data blacklist matang gabungan IP/CIDR/domain feed",
+        query: {
+          type: "malicious|ip|cidr|domain|<substring kategori>",
+          date: "YYYY-MM-DD",
+          format: "json|txt",
+          style: "plain|hosts (saat format=txt)",
+          page: "number >= 1",
+          limit: "number >= 1 (max 1000)",
+        },
+      },
+      {
+        path: "/api/v1/blacklist.txt",
+        method: "GET",
+        description: "Shortcut TXT feed untuk konsumsi eksternal",
+        query: {
+          type: "malicious|ip|cidr|domain|<substring kategori>",
+          style: "plain|hosts",
+          page: "number >= 1",
+          limit: "number >= 1 (max 1000)",
+        },
+      },
+    ],
+  };
 });
 
 // helper route for administratively clearing redis data
@@ -1009,16 +1463,7 @@ fastify.get("/health", (request, reply) => {
   });
 });
 
-// Realtime analysis per IP
-fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
-  const ip = request.params.ip;
-  // Use srcIPSummary (keyed by DNS query source IP)
-  const summary = srcIPSummary[ip];
-
-  if (!summary) {
-    return { ip, message: "No data yet" };
-  }
-
+function buildAnalyzePayload(ip, summary) {
   const total = summary.total || 0;
 
   // --- Top Domains (with geo from actual dstIP, not dns.lookup) ---
@@ -1277,6 +1722,278 @@ fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
       recentThreats,
     },
   };
+}
+
+fastify.get("/api/v1/analyze/:ip", async (request, reply) => {
+  const ip = request.params.ip;
+  const summary = srcIPSummary[ip];
+  if (!summary) {
+    return { ip, message: "No data yet" };
+  }
+  return buildAnalyzePayload(ip, summary);
+});
+
+function isTruthyParam(v) {
+  const s = String(v || "")
+    .trim()
+    .toLowerCase();
+  return s === "1" || s === "true" || s === "yes" || s === "on";
+}
+
+async function fetchExternalIpIntel(ip, providerInput) {
+  const provider = String(providerInput || "ipwhois")
+    .trim()
+    .toLowerCase();
+  const timeoutMs = 1500;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    if (provider === "ipapi") {
+      const url = `https://ipapi.co/${encodeURIComponent(ip)}/json/`;
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return { ok: false, provider, error: `http_${res.status}` };
+      const data = await res.json();
+      return {
+        ok: true,
+        provider,
+        geo: {
+          country: data.country_name || null,
+          countryCode: data.country_code || null,
+          city: data.city || null,
+          continent: data.continent_code || null,
+          lat: data.latitude || null,
+          lng: data.longitude || null,
+          timezone: data.timezone || null,
+        },
+        asn: {
+          asn: data.asn ? Number(String(data.asn).replace(/^AS/i, "")) : null,
+          asnOrg: data.org || null,
+          asnCompany: data.org || null,
+          asnType: null,
+        },
+      };
+    }
+    const url = `https://ipwho.is/${encodeURIComponent(ip)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return { ok: false, provider: "ipwhois", error: `http_${res.status}` };
+    const data = await res.json();
+    if (!data?.success) {
+      return {
+        ok: false,
+        provider: "ipwhois",
+        error: String(data?.message || "lookup_failed"),
+      };
+    }
+    return {
+      ok: true,
+      provider: "ipwhois",
+      geo: {
+        country: data.country || null,
+        countryCode: data.country_code || null,
+        city: data.city || null,
+        continent: data.continent || null,
+        lat: data.latitude || null,
+        lng: data.longitude || null,
+        timezone: data.timezone?.id || null,
+      },
+      asn: {
+        asn: data.connection?.asn || null,
+        asnOrg: data.connection?.org || null,
+        asnCompany: data.connection?.org || null,
+        asnType: null,
+      },
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      provider: provider === "ipapi" ? "ipapi" : "ipwhois",
+      error: e?.name === "AbortError" ? "timeout" : String(e?.message || "request_failed"),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function buildCheckIPPayload(ip, options = {}) {
+  const enableFallback = !!options.enableFallback;
+  const forceFallback = !!options.forceFallback;
+  const fallbackProvider = options.fallbackProvider || "ipwhois";
+  const geo = lookupGeo(ip);
+  const asnInfo = geo.asn ? getAsnInfo(geo.asn) : null;
+  const ipThreats = checkThreat(ip) || [];
+  const summary = srcIPSummary[ip] || null;
+  const hasLocalGeo = !!(geo.country || geo.asn);
+  let external = null;
+  if (enableFallback && (forceFallback || !hasLocalGeo)) {
+    external = await fetchExternalIpIntel(ip, fallbackProvider);
+  }
+  const effGeo = external?.ok
+    ? {
+        country: external.geo?.country || geo.country || null,
+        countryCode: external.geo?.countryCode || geo.countryCode || null,
+        city: external.geo?.city || geo.city || null,
+        continent: external.geo?.continent || geo.continent || null,
+        lat: external.geo?.lat || geo.lat || null,
+        lng: external.geo?.lng || geo.lng || null,
+        timezone: external.geo?.timezone || geo.timezone || null,
+      }
+    : {
+        country: geo.country || null,
+        countryCode: geo.countryCode || null,
+        city: geo.city || null,
+        continent: geo.continent || null,
+        lat: geo.lat || null,
+        lng: geo.lng || null,
+        timezone: geo.timezone || null,
+      };
+  const effAsn = external?.ok
+    ? {
+        asn: external.asn?.asn || geo.asn || null,
+        asnOrg: external.asn?.asnOrg || geo.asnOrg || null,
+        asnCompany: external.asn?.asnCompany || asnInfo?.company || null,
+        asnType: external.asn?.asnType || asnInfo?.type || null,
+      }
+    : {
+        asn: geo.asn || null,
+        asnOrg: geo.asnOrg || null,
+        asnCompany: asnInfo?.company || null,
+        asnType: asnInfo?.type || null,
+      };
+  return {
+    ok: true,
+    kind: "ip",
+    value: ip,
+    found: ipThreats.length > 0 || !!summary,
+    checks: {
+      threatMatch: ipThreats.length > 0,
+      hasAnalyzeData: !!summary,
+      hasGeoData: !!(geo.country || geo.asn),
+    },
+    threat: {
+      categories: ipThreats,
+      totalCategories: ipThreats.length,
+    },
+    geo: effGeo,
+    asn: effAsn,
+    enrichment: {
+      local: { mmdb: hasLocalGeo },
+      external: external
+        ? {
+            attempted: true,
+            ok: !!external.ok,
+            provider: external.provider,
+            error: external.ok ? null : external.error,
+          }
+        : {
+            attempted: false,
+            ok: false,
+            provider: fallbackProvider,
+            error: null,
+          },
+    },
+    analyze: summary ? buildAnalyzePayload(ip, summary) : null,
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+function buildCheckDomainPayload(domainInput) {
+  const domain = String(domainInput || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.$/, "");
+  const domainThreats = checkDomain(domain) || [];
+  const { app, category } = detectAppCached(domain);
+  const usageRows = [];
+  for (const [srcIP, s] of Object.entries(srcIPSummary)) {
+    const count = Number(s?.domainCounts?.[domain] || 0);
+    if (count > 0) {
+      usageRows.push({
+        srcIP,
+        count,
+        firstSeen: s.firstSeen || null,
+        lastSeen: s.lastSeen || null,
+      });
+    }
+  }
+  usageRows.sort((a, b) => b.count - a.count);
+  const totalQueries = usageRows.reduce((sum, x) => sum + x.count, 0);
+  const topSrcIPs = usageRows.slice(0, 10);
+  return {
+    ok: true,
+    kind: "domain",
+    value: domain,
+    found: domainThreats.length > 0 || totalQueries > 0 || !!app,
+    checks: {
+      threatMatch: domainThreats.length > 0,
+      hasUsageData: totalQueries > 0,
+      fingerprinted: !!app,
+    },
+    threat: {
+      categories: domainThreats,
+      totalCategories: domainThreats.length,
+    },
+    fingerprint: {
+      app: app || null,
+      category: category || null,
+    },
+    usage: {
+      totalQueries,
+      uniqueSrcIPs: usageRows.length,
+      topSrcIPs,
+    },
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+fastify.get("/api/v1/check", async (request, reply) => {
+  const kind = String(request.query?.kind || "").trim().toLowerCase();
+  const value = String(request.query?.value || "").trim();
+  const enableFallback = isTruthyParam(request.query?.fallback);
+  const forceFallback = isTruthyParam(request.query?.fallback_force);
+  const fallbackProvider = String(request.query?.provider || "ipwhois")
+    .trim()
+    .toLowerCase();
+  if (!kind || !value) {
+    reply.code(400);
+    return { ok: false, error: "kind and value are required" };
+  }
+  if (kind === "ip") {
+    return await buildCheckIPPayload(value, {
+      enableFallback,
+      forceFallback,
+      fallbackProvider,
+    });
+  }
+  if (kind === "domain") return buildCheckDomainPayload(value);
+  reply.code(400);
+  return { ok: false, error: "kind must be ip or domain" };
+});
+
+fastify.get("/api/v1/check/ip/:ip", async (request, reply) => {
+  const ip = String(request.params?.ip || "").trim();
+  const enableFallback = isTruthyParam(request.query?.fallback);
+  const forceFallback = isTruthyParam(request.query?.fallback_force);
+  const fallbackProvider = String(request.query?.provider || "ipwhois")
+    .trim()
+    .toLowerCase();
+  if (!ip) {
+    reply.code(400);
+    return { ok: false, error: "ip is required" };
+  }
+  return await buildCheckIPPayload(ip, {
+    enableFallback,
+    forceFallback,
+    fallbackProvider,
+  });
+});
+
+fastify.get("/api/v1/check/domain/:domain", async (request, reply) => {
+  const domain = String(request.params?.domain || "").trim();
+  if (!domain) {
+    reply.code(400);
+    return { ok: false, error: "domain is required" };
+  }
+  return buildCheckDomainPayload(domain);
 });
 
 // List all tracked syslog senders (devices sending syslog)

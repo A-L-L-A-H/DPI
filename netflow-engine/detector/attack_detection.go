@@ -15,6 +15,7 @@ import (
 // AttackThresholds defines configurable thresholds for detection
 type AttackThresholds struct {
 	UDPFloodPPS         uint64
+	TCPFloodPPS         uint64
 	SYNFloodPPS         uint64
 	DNSAmplificationPPS uint64
 	NTPAmplificationPPS uint64
@@ -25,6 +26,11 @@ type DetectionTuning struct {
 	MinPPSForDecision  uint64
 	BaselineAlpha      float64
 	BaselineMultiplier float64
+	BurstPPSMultiplier float64
+	BurstBPSMultiplier float64
+	ReflectionRatioMin float64
+	TCPSynRatioMax     float64
+	MultiVectorSignals uint8
 	ScoreToTrigger     uint8
 	CleanCyclesToRecover int
 	AlertCooldown      time.Duration
@@ -34,6 +40,7 @@ type DetectionTuning struct {
 func DefaultThresholds() AttackThresholds {
 	return AttackThresholds{
 		UDPFloodPPS:         500000,
+		TCPFloodPPS:         300000,
 		SYNFloodPPS:         200000,
 		DNSAmplificationPPS: 100000,
 		NTPAmplificationPPS: 50000,
@@ -46,6 +53,11 @@ func DefaultTuning() DetectionTuning {
 		MinPPSForDecision:   10000,
 		BaselineAlpha:       0.2,
 		BaselineMultiplier:  2.5,
+		BurstPPSMultiplier:  4.0,
+		BurstBPSMultiplier:  4.0,
+		ReflectionRatioMin:  0.6,
+		TCPSynRatioMax:      0.35,
+		MultiVectorSignals:  2,
 		ScoreToTrigger:      2,
 		CleanCyclesToRecover: 3,
 		AlertCooldown:       30 * time.Second,
@@ -154,11 +166,12 @@ func (d *DetectionEngine) detect() {
 		basePPS := baselinePPSSnapshot[stat.SrcIP]
 		baseBPS := baselineBPSSnapshot[stat.SrcIP]
 
-		var pps, bps, udpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
+		var pps, bps, udpPPS, tcpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
 		if ok {
 			pps = calculateDelta(stat.PPS, last.PPS)
 			bps = calculateDelta(stat.BPS, last.BPS)
 			udpPPS = calculateDelta(stat.UDPPackets, last.UDPPackets)
+			tcpPPS = calculateDelta(stat.TCPPackets, last.TCPPackets)
 			synPPS = calculateDelta(stat.SYNPackets, last.SYNPackets)
 			dnsPPS = calculateDelta(stat.DNSPackets, last.DNSPackets)
 			ntpPPS = calculateDelta(stat.NTPPackets, last.NTPPackets)
@@ -174,34 +187,101 @@ func (d *DetectionEngine) detect() {
 
 		score := 0
 		attackType := ""
+		matchedPatterns := make([]string, 0, 6)
+		protocolSignals := 0
+		synRatio := 0.0
+		if tcpPPS > 0 {
+			synRatio = float64(synPPS) / float64(tcpPPS)
+		}
+		reflectionRatio := 0.0
+		if udpPPS > 0 {
+			reflectionRatio = float64(dnsPPS+ntpPPS) / float64(udpPPS)
+		}
+
 		if udpPPS > d.thresholds.UDPFloodPPS {
+			score += 2
+			protocolSignals++
+			matchedPatterns = append(matchedPatterns, "udp_flood")
 			attackType = "UDP Flood"
+		}
+		if synPPS > d.thresholds.SYNFloodPPS {
 			score += 2
-		} else if synPPS > d.thresholds.SYNFloodPPS {
-			attackType = "TCP SYN Flood"
+			protocolSignals++
+			matchedPatterns = append(matchedPatterns, "tcp_syn_flood")
+			if attackType == "" {
+				attackType = "TCP SYN Flood"
+			}
+		}
+		if tcpPPS > d.thresholds.TCPFloodPPS && synRatio <= d.tuning.TCPSynRatioMax {
 			score += 2
-		} else if dnsPPS > d.thresholds.DNSAmplificationPPS {
-			attackType = "DNS Amplification"
+			protocolSignals++
+			matchedPatterns = append(matchedPatterns, "tcp_flood_low_syn_ratio")
+			if attackType == "" {
+				attackType = "TCP Flood"
+			}
+		}
+		if dnsPPS > d.thresholds.DNSAmplificationPPS {
 			score += 2
-		} else if ntpPPS > d.thresholds.NTPAmplificationPPS {
-			attackType = "NTP Amplification"
+			protocolSignals++
+			matchedPatterns = append(matchedPatterns, "dns_amplification")
+			if attackType == "" {
+				attackType = "DNS Amplification"
+			}
+		}
+		if ntpPPS > d.thresholds.NTPAmplificationPPS {
 			score += 2
-		} else if icmpPPS > d.thresholds.ICMPFloodPPS {
-			attackType = "ICMP Flood"
+			protocolSignals++
+			matchedPatterns = append(matchedPatterns, "ntp_amplification")
+			if attackType == "" {
+				attackType = "NTP Amplification"
+			}
+		}
+		if icmpPPS > d.thresholds.ICMPFloodPPS {
 			score += 2
+			protocolSignals++
+			matchedPatterns = append(matchedPatterns, "icmp_flood")
+			if attackType == "" {
+				attackType = "ICMP Flood"
+			}
+		}
+		if udpPPS >= d.thresholds.UDPFloodPPS/2 && reflectionRatio >= d.tuning.ReflectionRatioMin {
+			score += 2
+			matchedPatterns = append(matchedPatterns, "udp_reflection_ratio")
+			if attackType == "" {
+				attackType = "UDP Reflection/Amplification"
+			}
+		}
+		if uint8(protocolSignals) >= d.tuning.MultiVectorSignals {
+			score += 2
+			matchedPatterns = append(matchedPatterns, "multi_vector")
+			attackType = "Multi-Vector DDoS"
 		}
 
 		if basePPS > 0 && float64(pps) > basePPS*d.tuning.BaselineMultiplier {
 			score++
+			matchedPatterns = append(matchedPatterns, "baseline_pps_anomaly")
 		}
 		if baseBPS > 0 && float64(bps) > baseBPS*d.tuning.BaselineMultiplier {
 			score++
+			matchedPatterns = append(matchedPatterns, "baseline_bps_anomaly")
+		}
+		if basePPS > 0 && baseBPS > 0 &&
+			float64(pps) > basePPS*d.tuning.BurstPPSMultiplier &&
+			float64(bps) > baseBPS*d.tuning.BurstBPSMultiplier {
+			score += 2
+			matchedPatterns = append(matchedPatterns, "volumetric_burst")
+			if attackType == "" {
+				attackType = "Volumetric Burst"
+			}
+		}
+		if attackType == "" && len(matchedPatterns) > 0 {
+			attackType = "Traffic Anomaly"
 		}
 
 		isAttack := pps >= d.tuning.MinPPSForDecision && uint8(score) >= d.tuning.ScoreToTrigger
 		if isAttack {
 			severity := severityFromTraffic(pps, bps)
-			confidence := score * 20
+			confidence := score * 15
 			if confidence > 100 {
 				confidence = 100
 			}
@@ -213,15 +293,21 @@ func (d *DetectionEngine) detect() {
 				Timestamp:  now,
 				Details: map[string]interface{}{
 					"udp_pps":        udpPPS,
+					"tcp_pps":        tcpPPS,
 					"syn_pps":        synPPS,
 					"dns_pps":        dnsPPS,
 					"ntp_pps":        ntpPPS,
 					"icmp_pps":       icmpPPS,
+					"syn_ratio":      synRatio,
+					"reflection_ratio": reflectionRatio,
 					"flow_version":   stat.FlowVersion,
 					"exporter_vendor": stat.ExporterVendor,
 					"exporter_domain_id": stat.ExporterDomainID,
 					"severity":       severity,
 					"confidence":     confidence,
+					"score":          score,
+					"protocol_signals": protocolSignals,
+					"matched_patterns": matchedPatterns,
 					"baseline_pps":   uint64(basePPS),
 					"baseline_bps":   uint64(baseBPS),
 					"baseline_ratio": float64(pps) / (basePPS + 1),
@@ -358,5 +444,26 @@ func (d *DetectionEngine) GetDiagnostics() map[string]interface{} {
 		"last_detect_duration_ms":  atomic.LoadInt64(&d.lastDetectDurNs) / int64(time.Millisecond),
 		"active_attack_states":     attackStates,
 		"buffered_attacks_in_mem":  bufferedAttacks,
+		"thresholds": map[string]interface{}{
+			"udp_flood_pps":          d.thresholds.UDPFloodPPS,
+			"tcp_flood_pps":          d.thresholds.TCPFloodPPS,
+			"syn_flood_pps":          d.thresholds.SYNFloodPPS,
+			"dns_amplification_pps":  d.thresholds.DNSAmplificationPPS,
+			"ntp_amplification_pps":  d.thresholds.NTPAmplificationPPS,
+			"icmp_flood_pps":         d.thresholds.ICMPFloodPPS,
+		},
+		"tuning": map[string]interface{}{
+			"min_pps_for_decision":   d.tuning.MinPPSForDecision,
+			"baseline_alpha":         d.tuning.BaselineAlpha,
+			"baseline_multiplier":    d.tuning.BaselineMultiplier,
+			"burst_pps_multiplier":   d.tuning.BurstPPSMultiplier,
+			"burst_bps_multiplier":   d.tuning.BurstBPSMultiplier,
+			"reflection_ratio_min":   d.tuning.ReflectionRatioMin,
+			"tcp_syn_ratio_max":      d.tuning.TCPSynRatioMax,
+			"multi_vector_signals":   d.tuning.MultiVectorSignals,
+			"score_to_trigger":       d.tuning.ScoreToTrigger,
+			"clean_cycles_recover":   d.tuning.CleanCyclesToRecover,
+			"alert_cooldown_seconds": d.tuning.AlertCooldown.Seconds(),
+		},
 	}
 }

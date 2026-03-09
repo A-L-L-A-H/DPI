@@ -1,0 +1,11 @@
+module,code_loc,total_loc,functions,complexity_total
+api,554,636,34,87
+parser,432,477,15,100
+analyzer,386,440,25,69
+detector,323,362,10,60
+mitigation,199,264,22,48
+cmd,172,254,2,47
+storage,130,176,7,30
+collector,109,139,5,24
+notification,102,118,2,13
+internal,84,108,3,8

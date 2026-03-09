@@ -3,6 +3,7 @@ package parser
 import (
 	"encoding/binary"
 	"fmt"
+	"log"
 	"netflow-engine/internal/types"
 	"sync/atomic"
 )
@@ -16,29 +17,72 @@ var (
 	flowRecordsEnqueued uint64
 	flowBatchesDropped  uint64
 	flowRecordsDropped  uint64
+	packetsV5Parsed     uint64
+	packetsV9Parsed     uint64
+	packetsV10Parsed    uint64
 )
 
-// ParsePacket only accepts IPFIX (version 10)
 func ParsePacket(packet []byte) ([]types.FlowRecord, error) {
 	atomic.AddUint64(&packetsReceived, 1)
 	if len(packet) < 2 {
 		atomic.AddUint64(&packetsTooShort, 1)
 		atomic.AddUint64(&parseErrors, 1)
-		return nil, fmt.Errorf("packet too short")
+		err := fmt.Errorf("packet too short")
+		logParserError("packet_too_short", err)
+		return nil, err
 	}
 
 	version := binary.BigEndian.Uint16(packet[0:2])
-	if version != 10 {
-		atomic.AddUint64(&packetsUnsupported, 1)
-		atomic.AddUint64(&parseErrors, 1)
-		return nil, fmt.Errorf("unsupported flow version: %d (IPFIX v10 only)", version)
-	}
-	flows, err := ParseIPFIX(packet)
+	flows, err := parseByVersion(version, packet)
 	if err != nil {
+		if version != 5 && version != 9 && version != 10 {
+			atomic.AddUint64(&packetsUnsupported, 1)
+		}
 		atomic.AddUint64(&parseErrors, 1)
+		logParserError("parse_failed", fmt.Errorf("version=%d: %w", version, err))
 		return nil, err
 	}
+	versionCount := recordVersionParsed(version)
+	logParserSuccess(version, versionCount, len(flows))
 	return flows, nil
+}
+
+func parseByVersion(version uint16, packet []byte) ([]types.FlowRecord, error) {
+	switch version {
+	case 5:
+		return ParseNetFlowV5(packet)
+	case 9:
+		return ParseNetFlowV9(packet)
+	case 10:
+		return ParseIPFIX(packet)
+	default:
+		return nil, fmt.Errorf("unsupported flow version: %d", version)
+	}
+}
+
+func recordVersionParsed(version uint16) uint64 {
+	switch version {
+	case 5:
+		return atomic.AddUint64(&packetsV5Parsed, 1)
+	case 9:
+		return atomic.AddUint64(&packetsV9Parsed, 1)
+	case 10:
+		return atomic.AddUint64(&packetsV10Parsed, 1)
+	}
+	return 0
+}
+
+func logParserError(kind string, err error) {
+	current := atomic.LoadUint64(&parseErrors)
+	if current <= 5 || current%100 == 0 {
+		log.Printf("parser_error kind=%s count=%d err=%v", kind, current, err)
+	}
+}
+
+func logParserSuccess(version uint16, count uint64, flowCount int) {
+	if count <= 3 || count%1000 == 0 {
+		log.Printf("parser_success version=%d packet_count=%d flow_count=%d", version, count, flowCount)
+	}
 }
 
 func RecordFlowBatchEnqueued(records int) {
@@ -67,5 +111,8 @@ func GetParserDiagnostics() map[string]interface{} {
 		"flow_records_enqueued": atomic.LoadUint64(&flowRecordsEnqueued),
 		"flow_batches_dropped":  atomic.LoadUint64(&flowBatchesDropped),
 		"flow_records_dropped":  atomic.LoadUint64(&flowRecordsDropped),
+		"packets_v5_parsed":     atomic.LoadUint64(&packetsV5Parsed),
+		"packets_v9_parsed":     atomic.LoadUint64(&packetsV9Parsed),
+		"packets_v10_parsed":    atomic.LoadUint64(&packetsV10Parsed),
 	}
 }

@@ -1,0 +1,16 @@
+file,module,function,complexity,lines
+cmd/main.go,cmd,main,39,201
+detector/attack_detection.go,detector,detect,37,182
+parser/ipfix.go,parser,parseIPFIXDataSet,37,104
+parser/ipfix.go,parser,ParseIPFIX,14,51
+collector/udp_listener.go,collector,listenLoop,14,46
+notification/telegram.go,notification,SendAttackAlert,12,80
+api/http_server.go,api,analyzeClient,12,54
+analyzer/stats.go,analyzer,ProcessFlow,10,67
+parser/ipfix.go,parser,parseIPFIXTemplateSet,10,55
+storage/redis_store.go,storage,processQueue,9,37
+analyzer/stats.go,analyzer,cleanup,8,44
+cmd/main.go,cmd,loadEnv,8,25
+parser/ipfix.go,parser,detectIPFIXVendorFromTemplate,8,23
+detector/attack_detection.go,detector,severityFromTraffic,8,13
+analyzer/stats.go,analyzer,GetTopSources,7,28

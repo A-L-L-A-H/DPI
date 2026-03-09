@@ -4,7 +4,7 @@ A high-performance NetFlow collector and traffic analysis engine written in Go.
 
 ## Features
 
-- **NetFlow v5 Support**: Full parsing and analysis.
+- **Multi-Format Flow Support**: Dynamic parsing untuk NetFlow v5, NetFlow v9, dan IPFIX v10.
 - **High Performance**: 
   - Non-blocking UDP collector with 10MB read buffer.
   - Buffered channels for packet and flow processing.

@@ -1,0 +1,36 @@
+{
+  "system": "netflow-engine",
+  "go_file_count": 19,
+  "function_count": 125,
+  "loc": {
+    "total": 2974,
+    "blank": 333,
+    "comment": 150,
+    "code": 2491
+  },
+  "complexity_distribution": {
+    "16+": 3,
+    "11-15": 4,
+    "6-10": 17,
+    "1-5": 101
+  },
+  "route_count": 16,
+  "route_methods": {
+    "GET": 14,
+    "POST": 2
+  },
+  "diagnostics_routes": [
+    "GET /diagnostics/ipfix",
+    "GET /diagnostics/pipeline"
+  ],
+  "channel_buffers": {
+    "packetQueue": 100000,
+    "flowQueue": 10000,
+    "quit": 1
+  },
+  "documentation_drift": {
+    "readme_claims_netflow_v5": true,
+    "parser_enforces_ipfix_v10_only": true,
+    "drift_detected": true
+  }
+}

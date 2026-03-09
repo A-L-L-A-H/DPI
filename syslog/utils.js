@@ -390,3 +390,16 @@ export function getBlocklistSummary() {
   }
   return res;
 }
+
+export function getBlocklistsSnapshot() {
+  const res = {};
+  for (const c of THREAT_CATEGORIES) {
+    res[c] = {
+      ips: Array.from(blocklists[c].ips),
+      cidrs: Array.from(blocklists[c].cidrs),
+      lastUpdated: blocklistMeta[c].lastUpdated,
+      sources: Array.from(blocklistMeta[c].sources || []),
+    };
+  }
+  return res;
+}

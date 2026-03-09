@@ -227,3 +227,14 @@ export function getDomainSummary() {
   }
   return res;
 }
+
+export function getDomainThreatSnapshot() {
+  const res = { _meta: { lastReloadAt } };
+  for (const [cat, list] of Object.entries(store)) {
+    res[cat] = {
+      domains: Array.from(list),
+      url: FEEDS[cat] || null,
+    };
+  }
+  return res;
+}

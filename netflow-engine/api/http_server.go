@@ -236,6 +236,8 @@ func (s *Server) getPipelineDiagnostics(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"collector": collector.GetDiagnostics(),
 		"parser":    parser.GetParserDiagnostics(),
+		"netflow_v5": parser.GetNetFlowV5Diagnostics(),
+		"netflow_v9": parser.GetNetFlowV9Diagnostics(),
 		"ipfix":     parser.GetIPFIXDiagnostics(),
 		"analyzer":  s.analyzer.GetDiagnostics(),
 		"detector":  s.detector.GetDiagnostics(),
