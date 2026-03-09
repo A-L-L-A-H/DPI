@@ -548,6 +548,12 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	// Explicitly append DROP-ALL at the end
 	safePolicies = append(safePolicies, &gobgpapi.Policy{Name: "DROP-ALL"})
 	
+	// Create Import Policy (Strictly Drop All Inbound Routes)
+	// RTBH Server should NEVER accept routes from clients.
+	importPolicies := []*gobgpapi.Policy{
+		{Name: "DROP-ALL"},
+	}
+	
 	// If for some reason assignedPolicies only has DROP-ALL (e.g. invalid type), that's fine (deny all).
 	// If it has RTBH-DYNAMIC, we assume it exists because Start() would fail otherwise.
 
@@ -555,7 +561,7 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	for _, pol := range safePolicies {
 		policyNames = append(policyNames, pol.Name)
 	}
-	log.Printf("Assigning policies to %s: %v", p.Address, policyNames)
+	log.Printf("Assigning policies to %s: Export=%v, Import=[DROP-ALL]", p.Address, policyNames)
 
 	// Add Peer with embedded policy to avoid "non-rs-client" errors
 	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
@@ -579,6 +585,10 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 				ExportPolicy: &gobgpapi.PolicyAssignment{
 					DefaultAction: gobgpapi.RouteAction_REJECT,
 					Policies:      safePolicies,
+				},
+				ImportPolicy: &gobgpapi.PolicyAssignment{
+					DefaultAction: gobgpapi.RouteAction_REJECT,
+					Policies:      importPolicies,
 				},
 			},
 		},
@@ -952,6 +962,23 @@ func (m *BGPManager) syncBlacklist() {
 		m.syslogMu.Lock()
 		m.syslogStats.LastStatus = "warning"
 		m.syslogStats.ErrorMsg = "Partial fetch failure - Cleanup skipped"
+		m.syslogStats.LastSync = time.Now()
+		m.syslogMu.Unlock()
+		return
+	}
+
+	// Safety Valve: Empty List Protection
+	// If we have existing routes (>100) and suddenly receive 0 (or very few <10), it's highly suspicious.
+	// This prevents massive accidental withdrawal (route flapping/looping) if API returns empty list due to backend error.
+	currentCount := len(m.blacklisted)
+	newCount := len(fetched)
+	
+	if currentCount > 100 && newCount < 10 {
+		log.Printf("[GoBGP] CRITICAL SAFETY VALVE: Suspicious drop in routes (From %d to %d). Aborting cleanup to prevent massive withdrawal.", currentCount, newCount)
+		
+		m.syslogMu.Lock()
+		m.syslogStats.LastStatus = "warning"
+		m.syslogStats.ErrorMsg = fmt.Sprintf("Safety Valve Triggered: %d -> %d routes", currentCount, newCount)
 		m.syslogStats.LastSync = time.Now()
 		m.syslogMu.Unlock()
 		return
