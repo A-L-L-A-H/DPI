@@ -513,6 +513,15 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	if err != nil {
 		log.Printf("Failed to assign policy to %s: %v", p.Address, err)
 	}
+
+	// Trigger Soft Reset to apply policy immediately
+	// Note: We ignore error here as peer might not be established yet
+	m.server.ResetPeer(context.Background(), &gobgpapi.ResetPeerRequest{
+		Address:   p.Address,
+		Soft:      true,
+		Direction: gobgpapi.ResetPeerRequest_OUT,
+	})
+	
 	return nil
 }
 
