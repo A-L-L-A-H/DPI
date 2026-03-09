@@ -1,0 +1,315 @@
+package bgp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	gobgpapi "github.com/osrg/gobgp/v3/api"
+	gobgp "github.com/osrg/gobgp/v3/pkg/server"
+	"github.com/sirupsen/logrus"
+
+	"bgp-rtbh/config"
+	"bgp-rtbh/models"
+	"bgp-rtbh/peers"
+)
+
+// BGPManager handles BGP session and route injection
+type BGPManager struct {
+	Config      config.BGPConfig
+	PeerStore   *peers.PeerStore
+	ConfigStore *config.ConfigStore
+
+	server      *gobgp.BgpServer
+	blacklisted map[string]bool
+	mu          sync.RWMutex
+
+	dynamicRoutes map[string]time.Time
+	dynamicMu     sync.RWMutex
+	dynamicFile   string
+
+	logsMu       sync.RWMutex
+	activityLogs []models.ActivityLog
+
+	stopChan chan struct{}
+
+	syslogMu    sync.RWMutex
+	syslogStats models.SyslogStats
+}
+
+// NewBGPManager creates a new BGP manager instance
+func NewBGPManager(cfg config.BGPConfig) *BGPManager {
+	logrus.SetLevel(logrus.WarnLevel)
+	logrus.SetFormatter(&logrus.TextFormatter{FullTimestamp: true})
+
+	if err := os.MkdirAll(cfg.DataDir, 0755); err != nil {
+		log.Printf("[Init] Failed to create data dir: %v", err)
+	}
+
+	peerStore := peers.NewPeerStore(fmt.Sprintf("%s/peers.json", cfg.DataDir))
+	if err := peerStore.Load(); err != nil {
+		log.Printf("[Init] Failed to load peers: %v", err)
+	}
+
+	configStore := config.NewConfigStore(fmt.Sprintf("%s/config.json", cfg.DataDir))
+	if err := configStore.Load(); err != nil {
+		log.Printf("[Init] Failed to load global config: %v", err)
+	}
+
+	// Override Config from Store if exists
+	global := configStore.GetGlobal()
+	if global.LocalAS != 0 {
+		log.Printf("[Init] Using LocalAS from store: %d", global.LocalAS)
+		cfg.LocalAS = global.LocalAS
+	}
+	if global.RouterID != "" {
+		log.Printf("[Init] Using RouterID from store: %s", global.RouterID)
+		cfg.RouterID = global.RouterID
+	}
+
+	// Import legacy env config to store if empty
+	if peerStore.PeerCount() == 0 && cfg.PeerAddress != "" {
+		log.Printf("[Init] Importing peer from ENV: %s (AS%d)", cfg.PeerAddress, cfg.PeerAS)
+		peerStore.AddPeer(peers.PeerConfig{
+			ASN:     cfg.PeerAS,
+			Address: cfg.PeerAddress,
+		})
+	}
+
+	m := &BGPManager{
+		Config:        cfg,
+		server:        gobgp.NewBgpServer(),
+		blacklisted:   make(map[string]bool),
+		dynamicRoutes: make(map[string]time.Time),
+		dynamicFile:   fmt.Sprintf("%s/dynamic_routes.json", cfg.DataDir),
+		PeerStore:     peerStore,
+		ConfigStore:   configStore,
+		stopChan:      make(chan struct{}),
+		activityLogs:  make([]models.ActivityLog, 0),
+	}
+
+	m.loadDynamicRoutes()
+	return m
+}
+
+// Start initializes the BGP server and starts background workers
+func (m *BGPManager) Start() error {
+	go m.server.Serve()
+
+	if err := m.server.StartBgp(context.Background(), &gobgpapi.StartBgpRequest{
+		Global: &gobgpapi.Global{
+			Asn:        m.Config.LocalAS,
+			RouterId:   m.Config.RouterID,
+			ListenPort: m.Config.ListenPort,
+		},
+	}); err != nil {
+		return fmt.Errorf("failed to start BGP global: %v", err)
+	}
+
+	if err := m.addExportPolicy(); err != nil {
+		log.Printf("[GoBGP] CRITICAL: Failed to add export policy: %v", err)
+		return err
+	}
+
+	allPeers := m.PeerStore.GetPeers()
+	for _, p := range allPeers {
+		if net.ParseIP(p.Address) == nil {
+			return fmt.Errorf("invalid peer address in store: %s", p.Address)
+		}
+		time.Sleep(models.PeerAddDelay)
+		if err := m.AddBGPPeer(p); err != nil {
+			return fmt.Errorf("failed to add peer %s: %v", p.Address, err)
+		}
+		log.Printf("[GoBGP] Peer added: %s (AS%d)", p.Address, p.ASN)
+	}
+
+	if m.Config.SyslogEndpoint != "" {
+		go m.startPeriodicFetcher()
+	}
+
+	go m.startRouteWatcher()
+
+	// Restore/Announce Dynamic Routes
+	m.dynamicMu.RLock()
+	for cidr := range m.dynamicRoutes {
+		if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+			log.Printf("[GoBGP] Failed to restore dynamic route %s: %v", cidr, err)
+		}
+	}
+	m.dynamicMu.RUnlock()
+
+	return nil
+}
+
+// Stop stops the BGP server
+func (m *BGPManager) Stop() {
+	close(m.stopChan)
+	m.server.Stop()
+}
+
+// AddLog adds an activity log entry
+func (m *BGPManager) AddLog(msg string, logType string) {
+	m.logsMu.Lock()
+	defer m.logsMu.Unlock()
+
+	newLog := models.ActivityLog{
+		Timestamp: time.Now(),
+		Message:   msg,
+		Type:      logType,
+	}
+	m.activityLogs = append([]models.ActivityLog{newLog}, m.activityLogs...)
+	if len(m.activityLogs) > models.MaxActivityLogs {
+		m.activityLogs = m.activityLogs[:models.MaxActivityLogs]
+	}
+	log.Printf("[%s] %s", strings.ToUpper(logType), msg)
+}
+
+// ActivityLogs returns a copy of current activity logs
+func (m *BGPManager) ActivityLogs() []models.ActivityLog {
+	m.logsMu.RLock()
+	defer m.logsMu.RUnlock()
+	logs := make([]models.ActivityLog, len(m.activityLogs))
+	copy(logs, m.activityLogs)
+	return logs
+}
+
+// GetSyslogStats returns a copy of syslog stats
+func (m *BGPManager) GetSyslogStats() models.SyslogStats {
+	m.syslogMu.RLock()
+	defer m.syslogMu.RUnlock()
+	return m.syslogStats
+}
+
+// DynamicRouteCount returns the count of active dynamic routes
+func (m *BGPManager) DynamicRouteCount() int {
+	m.dynamicMu.RLock()
+	defer m.dynamicMu.RUnlock()
+	return len(m.dynamicRoutes)
+}
+
+// RouteCount returns the total count of blacklisted routes
+func (m *BGPManager) RouteCount() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return len(m.blacklisted)
+}
+
+// GetRoutes returns all current routes with their type and expiry
+func (m *BGPManager) GetRoutes() []models.RouteInfo {
+	m.mu.RLock()
+	currentRoutes := make([]string, 0, len(m.blacklisted))
+	for r := range m.blacklisted {
+		currentRoutes = append(currentRoutes, r)
+	}
+	m.mu.RUnlock()
+
+	m.dynamicMu.RLock()
+	dynamicMap := make(map[string]time.Time, len(m.dynamicRoutes))
+	for k, v := range m.dynamicRoutes {
+		dynamicMap[k] = v
+	}
+	m.dynamicMu.RUnlock()
+
+	result := make([]models.RouteInfo, 0, len(currentRoutes))
+	for _, prefix := range currentRoutes {
+		info := models.RouteInfo{
+			Prefix: prefix,
+			Source: "static",
+		}
+		if expireTime, ok := dynamicMap[prefix]; ok {
+			info.Source = "dynamic"
+			info.ExpiresAt = expireTime
+		}
+		result = append(result, info)
+	}
+	return result
+}
+
+// RegisterDynamicRoute adds a dynamic route with expiry and schedules withdrawal
+// FIX: This was missing the withdrawal scheduler for manual routes
+func (m *BGPManager) RegisterDynamicRoute(cidr string, duration time.Duration) {
+	expiry := time.Now().Add(duration)
+	m.dynamicMu.Lock()
+	m.dynamicRoutes[cidr] = expiry
+	m.dynamicMu.Unlock()
+	m.saveDynamicRoutes()
+	m.scheduleWithdrawal(cidr, duration)
+}
+
+// RemoveDynamicRoute removes a dynamic route from tracking
+func (m *BGPManager) RemoveDynamicRoute(cidr string) {
+	m.dynamicMu.Lock()
+	delete(m.dynamicRoutes, cidr)
+	m.dynamicMu.Unlock()
+	m.saveDynamicRoutes()
+}
+
+// scheduleWithdrawal schedules a goroutine to withdraw a route after duration
+// FIX: Uses stopChan to allow cancellation on shutdown
+func (m *BGPManager) scheduleWithdrawal(cidr string, duration time.Duration) {
+	go func() {
+		select {
+		case <-time.After(duration):
+			log.Printf("[Dynamic] Expired: Removing blackhole %s", cidr)
+			if err := m.WithdrawBlackhole(cidr); err != nil {
+				log.Printf("[Dynamic] Failed to withdraw %s: %v", cidr, err)
+			}
+			m.RemoveDynamicRoute(cidr)
+			m.AddLog(fmt.Sprintf("Blackhole expired for %s", cidr), "info")
+		case <-m.stopChan:
+			return
+		}
+	}()
+}
+
+// loadDynamicRoutes restores persisted dynamic routes
+func (m *BGPManager) loadDynamicRoutes() {
+	data, err := os.ReadFile(m.dynamicFile)
+	if err != nil {
+		return
+	}
+
+	var routes map[string]time.Time
+	if err := json.Unmarshal(data, &routes); err != nil {
+		log.Printf("[Dynamic] Failed to parse routes file: %v", err)
+		return
+	}
+
+	m.dynamicMu.Lock()
+	defer m.dynamicMu.Unlock()
+
+	now := time.Now()
+	count := 0
+	for cidr, expiry := range routes {
+		if expiry.Before(now) {
+			continue
+		}
+		m.dynamicRoutes[cidr] = expiry
+		count++
+
+		duration := expiry.Sub(now)
+		m.scheduleWithdrawal(cidr, duration)
+	}
+	log.Printf("[Dynamic] Restored %d active routes", count)
+}
+
+// saveDynamicRoutes persists dynamic routes to disk
+func (m *BGPManager) saveDynamicRoutes() {
+	m.dynamicMu.RLock()
+	data, err := json.MarshalIndent(m.dynamicRoutes, "", "  ")
+	m.dynamicMu.RUnlock()
+
+	if err != nil {
+		log.Printf("[Dynamic] Failed to marshal routes: %v", err)
+		return
+	}
+	if err := os.WriteFile(m.dynamicFile, data, 0644); err != nil {
+		log.Printf("[Dynamic] Failed to save routes: %v", err)
+	}
+}
