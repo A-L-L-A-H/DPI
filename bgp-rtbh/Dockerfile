@@ -17,7 +17,7 @@ COPY . .
 
 # Build the binary
 # CGO_ENABLED=0 for static binary
-RUN CGO_ENABLED=0 GOOS=linux go build -o bgp-rtbh main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -o bgp-rtbh .
 
 # Runtime Stage
 FROM alpine:3.19

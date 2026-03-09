@@ -302,7 +302,11 @@ export async function sendUrl(rule, payload) {
     const res = await axios(config);
 
     const ok = res.status >= 200 && res.status < 300;
-    return { ok, status: res.status };
+    const responseBody =
+      typeof res.data === "string"
+        ? res.data.slice(0, 2000)
+        : JSON.stringify(res.data ?? null).slice(0, 2000);
+    return { ok, status: res.status, responseBody };
   } catch (e) {
     const status  = e.response?.status;
     const errBody = e.response?.data

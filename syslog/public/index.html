@@ -798,6 +798,19 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="testResponseOverlay">
+    <div class="modal">
+      <h2 id="testResponseTitle">Webhook Test Response</h2>
+      <div class="form-group">
+        <label>Response Body</label>
+        <pre id="testResponseBody" style="max-height: 320px; overflow: auto; white-space: pre-wrap; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; border: 1px solid #334155; font-size: 12px; line-height: 1.5;">-</pre>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" onclick="closeTestResponseModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
@@ -1060,7 +1073,11 @@
         });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || data.message || 'Failed to test');
-        showToast('Test alert sent', 'success');
+        const statusText = data.status ? `HTTP ${data.status}` : 'success';
+        if (data.responseBody !== null && data.responseBody !== undefined && String(data.responseBody).trim() !== '') {
+          openTestResponseModal(data.responseBody, statusText);
+        }
+        showToast(`Test alert sent (${statusText})`, 'success');
       } catch (e) {
         showToast(`Error: ${e.message}`, 'error');
       }
@@ -1123,6 +1140,18 @@
 
     function closeModal() {
       document.getElementById('modalOverlay').classList.remove('open');
+    }
+
+    function openTestResponseModal(body, statusText = '') {
+      const title = document.getElementById('testResponseTitle');
+      const pre = document.getElementById('testResponseBody');
+      title.textContent = statusText ? `Webhook Test Response (${statusText})` : 'Webhook Test Response';
+      pre.textContent = String(body ?? '');
+      document.getElementById('testResponseOverlay').classList.add('open');
+    }
+
+    function closeTestResponseModal() {
+      document.getElementById('testResponseOverlay').classList.remove('open');
     }
 
     function editSender(s) {
@@ -1239,10 +1268,16 @@
     document.getElementById('modalOverlay').addEventListener('click', (e) => {
       if (e.target === e.currentTarget) closeModal();
     });
+    document.getElementById('testResponseOverlay').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeTestResponseModal();
+    });
 
     // Close modal on Escape
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeModal();
+      if (e.key === 'Escape') {
+        closeModal();
+        closeTestResponseModal();
+      }
     });
 
     // ── Auto-refresh every 30s ──

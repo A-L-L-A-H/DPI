@@ -289,6 +289,7 @@ export function registerWebhookRoutes(fastify) {
         ok: true,
         message: `Test alert sent successfully via ${rule.type}.`,
         status: result.status,
+        responseBody: result.responseBody ?? null,
       };
     }
 
