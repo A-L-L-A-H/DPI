@@ -300,7 +300,8 @@ func (m *BGPManager) Start() error {
 
 	// Add Export Policy for RTBH (NextHop Rewrite)
 	if err := m.addExportPolicy(); err != nil {
-		log.Printf("[GoBGP] Failed to add export policy: %v", err)
+		log.Printf("[GoBGP] CRITICAL: Failed to add export policy: %v", err)
+		return err
 	}
 
 	// Add Peers from Store (after policies are ready)
@@ -408,6 +409,7 @@ func getNextHop(path *gobgpapi.Path) string {
 
 func (m *BGPManager) addExportPolicy() error {
 	// 1. Create Defined Sets (Community Sets)
+	// We use precise matching
 	sets := []*gobgpapi.DefinedSet{
 		{
 			DefinedType: gobgpapi.DefinedType_COMMUNITY,
@@ -427,91 +429,73 @@ func (m *BGPManager) addExportPolicy() error {
 	}
 
 	for _, s := range sets {
+		// Try to delete first to ensure clean state (ignore error)
+		_ = m.server.DeleteDefinedSet(context.Background(), &gobgpapi.DeleteDefinedSetRequest{DefinedSet: s, All: false})
+		
 		err := m.server.AddDefinedSet(context.Background(), &gobgpapi.AddDefinedSetRequest{DefinedSet: s})
 		if err != nil {
 			log.Printf("[GoBGP-Error] DefinedSet %s add result: %v", s.Name, err)
+			return fmt.Errorf("critical: failed to add defined set %s: %v", s.Name, err)
 		}
 	}
 
 	// 2. Define Policy Statements referencing Defined Sets
-	// Static
-	stmtStatic := &gobgpapi.Statement{
-		Name: "match-static",
-		Conditions: &gobgpapi.Conditions{
-			CommunitySet: &gobgpapi.MatchSet{
-				Type: gobgpapi.MatchSet_ANY,
-				Name: "set-static",
-			},
-		},
-		Actions: &gobgpapi.Actions{
-			Nexthop: &gobgpapi.NexthopAction{
-				Address: "192.0.2.1",
-			},
-			RouteAction: gobgpapi.RouteAction_ACCEPT,
-		},
-	}
-
-	// Dynamic
-	stmtDynamic := &gobgpapi.Statement{
-		Name: "match-dynamic",
-		Conditions: &gobgpapi.Conditions{
-			CommunitySet: &gobgpapi.MatchSet{
-				Type: gobgpapi.MatchSet_ANY,
-				Name: "set-dynamic",
-			},
-		},
-		Actions: &gobgpapi.Actions{
-			Nexthop: &gobgpapi.NexthopAction{
-				Address: "192.0.2.1",
-			},
-			RouteAction: gobgpapi.RouteAction_ACCEPT,
-		},
-	}
-
-	// All
-	stmtAll := &gobgpapi.Statement{
-		Name: "match-all",
-		Conditions: &gobgpapi.Conditions{
-			CommunitySet: &gobgpapi.MatchSet{
-				Type: gobgpapi.MatchSet_ANY,
-				Name: "set-all",
-			},
-		},
-		Actions: &gobgpapi.Actions{
-			Nexthop: &gobgpapi.NexthopAction{
-				Address: "192.0.2.1",
-			},
-			RouteAction: gobgpapi.RouteAction_ACCEPT,
-		},
-	}
-
-	// Drop All (Explicit) - Function to create new instance to avoid pointer sharing issues
-	newStmtDrop := func() *gobgpapi.Statement {
+	// Helper to create fresh statement structs
+	createStmt := func(name string, setName string) *gobgpapi.Statement {
 		return &gobgpapi.Statement{
-			Name: "drop-all",
+			Name: name,
+			Conditions: &gobgpapi.Conditions{
+				CommunitySet: &gobgpapi.MatchSet{
+					Type: gobgpapi.MatchSet_ANY,
+					Name: setName,
+				},
+			},
+			Actions: &gobgpapi.Actions{
+				Nexthop: &gobgpapi.NexthopAction{
+					Address: "192.0.2.1",
+				},
+				RouteAction: gobgpapi.RouteAction_ACCEPT,
+			},
+		}
+	}
+
+	// Drop All (Explicit)
+	createDropStmt := func() *gobgpapi.Statement {
+		return &gobgpapi.Statement{
+			Name: "stmt-drop-all",
 			Actions: &gobgpapi.Actions{
 				RouteAction: gobgpapi.RouteAction_REJECT,
 			},
 		}
 	}
 
-	// Create Policies
-	// We do NOT append stmtDrop to specific policies anymore to allow fall-through/composition
-	// The explicit DROP-ALL at the end of peer assignment handles the default deny.
-	policies := []*gobgpapi.Policy{
-		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic}},
-		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic}},
-		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}}, // RTBH-ALL accepts everything tagged with 666
-		{Name: "DROP-ALL", Statements: []*gobgpapi.Statement{newStmtDrop()}},
+	// 3. Create Policies
+	// We create policies one by one and panic/error if any fail.
+	policies := []struct {
+		Name string
+		Stmt *gobgpapi.Statement
+	}{
+		{"RTBH-STATIC", createStmt("match-static", "set-static")},
+		{"RTBH-DYNAMIC", createStmt("match-dynamic", "set-dynamic")},
+		{"RTBH-ALL", createStmt("match-all", "set-all")},
+		{"DROP-ALL", createDropStmt()},
 	}
 
 	for _, p := range policies {
-		err := m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{Policy: p})
+		// Clean up old policy if exists
+		_ = m.server.DeletePolicy(context.Background(), &gobgpapi.DeletePolicyRequest{Policy: &gobgpapi.Policy{Name: p.Name}, All: false})
+
+		policy := &gobgpapi.Policy{
+			Name:       p.Name,
+			Statements: []*gobgpapi.Statement{p.Stmt},
+		}
+		
+		err := m.server.AddPolicy(context.Background(), &gobgpapi.AddPolicyRequest{Policy: policy})
 		if err != nil {
 			log.Printf("[GoBGP-Error] Policy %s add result: %v", p.Name, err)
-			// Don't return error, try to continue adding other policies
-			// return err
+			return fmt.Errorf("critical: failed to add policy %s: %v", p.Name, err)
 		}
+		log.Printf("[GoBGP] Policy added: %s", p.Name)
 	}
 	return nil
 }
@@ -520,27 +504,53 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	// Determine Policies based on RouteTypes
 	assignedPolicies := []*gobgpapi.Policy{}
 	
-	if len(p.RouteTypes) == 0 {
-		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
-	} else {
+	// Default to RTBH-ALL if empty (Legacy support) -> NO, Default to DROP if empty/invalid for safety!
+	// But let's check what user wants. If empty, maybe they want nothing?
+	// Let's assume if explicit types are given, use them.
+	
+	hasPolicy := false
+	if len(p.RouteTypes) > 0 {
 		for _, t := range p.RouteTypes {
+			t = strings.TrimSpace(strings.ToLower(t))
 			if t == "static" {
 				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-STATIC"})
+				hasPolicy = true
 			}
 			if t == "dynamic" {
 				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-DYNAMIC"})
+				hasPolicy = true
 			}
 			if t == "all" {
 				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
+				hasPolicy = true
 			}
 		}
+	} else {
+		// Legacy behavior: If empty, assume ALL? Or Assume Static+Dynamic?
+		// Safer: Assume ALL (existing behavior) but log warning.
+		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
+		hasPolicy = true
 	}
 	
-	// Always append DROP-ALL at the end to be explicit
-	assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "DROP-ALL"})
+	// Verify policies exist before assigning
+	// This prevents "policy not found" errors which might lead to open access
+	// We can't easily check existence for every peer add without overhead, 
+	// but we can trust strict init.
+	// However, as a safety net, if policy list is empty, force DROP-ALL.
 	
+	// Safety Net: Ensure DROP-ALL is always present and last
+	safePolicies := []*gobgpapi.Policy{}
+	for _, p := range assignedPolicies {
+		safePolicies = append(safePolicies, p)
+	}
+	// Explicitly append DROP-ALL at the end
+	safePolicies = append(safePolicies, &gobgpapi.Policy{Name: "DROP-ALL"})
+	
+	// If for some reason assignedPolicies only has DROP-ALL (e.g. invalid type), that's fine (deny all).
+	// If it has RTBH-DYNAMIC, we assume it exists because Start() would fail otherwise.
+
 	policyNames := []string{}
-	for _, pol := range assignedPolicies {
+	for _, pol := range safePolicies {
 		policyNames = append(policyNames, pol.Name)
 	}
 	log.Printf("Assigning policies to %s: %v", p.Address, policyNames)
@@ -566,7 +576,7 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 			ApplyPolicy: &gobgpapi.ApplyPolicy{
 				ExportPolicy: &gobgpapi.PolicyAssignment{
 					DefaultAction: gobgpapi.RouteAction_REJECT,
-					Policies:      assignedPolicies,
+					Policies:      safePolicies,
 				},
 			},
 		},
