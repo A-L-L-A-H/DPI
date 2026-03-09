@@ -77,3 +77,28 @@ func (ps *PeerStore) RemovePeer(address string) error {
 	ps.Peers = newPeers
 	return ps.Save()
 }
+
+func (ps *PeerStore) UpdatePeer(oldAddress string, updated PeerConfig) error {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+
+	index := -1
+	for i, p := range ps.Peers {
+		if p.Address == oldAddress {
+			index = i
+			break
+		}
+	}
+	if index == -1 {
+		return os.ErrNotExist
+	}
+
+	for i, p := range ps.Peers {
+		if i != index && p.Address == updated.Address {
+			return os.ErrExist
+		}
+	}
+
+	ps.Peers[index] = updated
+	return ps.Save()
+}

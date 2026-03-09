@@ -5,6 +5,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"io"
 	"io/fs"
 	"log"
@@ -48,6 +49,19 @@ type BGPManager struct {
 	configStore *ConfigStore
 	mu          sync.RWMutex
 	stopChan    chan struct{}
+}
+
+type PeerResponse struct {
+	ASN          uint32 `json:"asn"`
+	Address      string `json:"address"`
+	SessionState string `json:"session_state"`
+	Connected    bool   `json:"connected"`
+}
+
+type PeerUpdateRequest struct {
+	OldAddress string `json:"old_address"`
+	ASN        uint32 `json:"asn"`
+	Address    string `json:"address"`
 }
 
 func loadConfig() BGPConfig {
@@ -185,6 +199,24 @@ func (m *BGPManager) removeBGPPeer(address string) error {
 	})
 }
 
+func (m *BGPManager) getPeerSessionStates() map[string]string {
+	states := make(map[string]string)
+	err := m.server.ListPeer(context.Background(), &gobgpapi.ListPeerRequest{}, func(peer *gobgpapi.Peer) {
+		if peer == nil || peer.Conf == nil {
+			return
+		}
+		state := "IDLE"
+		if peer.State != nil {
+			state = peer.State.SessionState.String()
+		}
+		states[peer.Conf.NeighborAddress] = state
+	})
+	if err != nil {
+		log.Printf("Failed to list BGP peers: %v", err)
+	}
+	return states
+}
+
 // Stop stops the BGP server and fetcher
 func (m *BGPManager) Stop() {
 	close(m.stopChan)
@@ -292,12 +324,14 @@ func (m *BGPManager) startPeriodicFetcher() {
 
 func (m *BGPManager) syncBlacklist() {
 	fetched := make(map[string]bool)
+	var gotIP, gotCIDR bool
 
 	// Fetch IPs
 	ips, err := m.fetchSyslogBlacklist("ip")
 	if err != nil {
 		log.Printf("[GoBGP] Failed to fetch IP blacklist: %v", err)
 	} else {
+		gotIP = true
 		for _, ip := range ips {
 			if ip != "" && !strings.Contains(ip, "/") {
 				cidr := ip + "/32"
@@ -312,12 +346,19 @@ func (m *BGPManager) syncBlacklist() {
 	if err != nil {
 		log.Printf("[GoBGP] Failed to fetch CIDR blacklist: %v", err)
 	} else {
+		gotCIDR = true
 		for _, cidr := range cidrs {
 			if cidr != "" {
 				fetched[cidr] = true
 				m.announceBlackhole(cidr)
 			}
 		}
+	}
+
+	// If both fetches failed, skip cleanup to avoid withdrawing valid routes during outage
+	if !gotIP && !gotCIDR {
+		log.Printf("[GoBGP] Skipping cleanup due to fetch failure")
+		return
 	}
 
 	// Cleanup stale blackholes
@@ -339,32 +380,47 @@ func (m *BGPManager) syncBlacklist() {
 func (m *BGPManager) fetchSyslogBlacklist(listType string) ([]string, error) {
 	// Ensure format=txt is used as per user requirement
 	url := fmt.Sprintf("%s?type=%s&all=1&format=txt", m.config.SyslogEndpoint, listType)
-	client := http.Client{Timeout: 10 * time.Second}
-	
-	resp, err := client.Get(url)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
+	client := http.Client{Timeout: 7 * time.Second}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("bad status: %s", resp.Status)
-	}
+	const maxAttempts = 5
+	baseDelay := 500 * time.Millisecond
+	var lastErr error
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		resp, err := client.Get(url)
+		if err == nil && resp != nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				body, err := io.ReadAll(resp.Body)
+				if err != nil {
+					lastErr = err
+				} else {
+					lines := strings.Split(string(body), "\n")
+					var result []string
+					for _, line := range lines {
+						trimmed := strings.TrimSpace(line)
+						if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+							result = append(result, trimmed)
+						}
+					}
+					return result, nil
+				}
+			} else {
+				lastErr = fmt.Errorf("bad status: %s", resp.Status)
+			}
+		} else if err != nil {
+			lastErr = err
+		}
 
-	lines := strings.Split(string(body), "\n")
-	var result []string
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-			result = append(result, trimmed)
+		// Backoff before retrying (exponential with jitter)
+		if attempt < maxAttempts {
+			jitter := time.Duration(rand.Intn(250)) * time.Millisecond
+			sleep := baseDelay*time.Duration(1<<uint(attempt-1)) + jitter
+			time.Sleep(sleep)
 		}
 	}
-	return result, nil
+
+	return nil, fmt.Errorf("fetch failed after %d attempts for %s: %w", maxAttempts, url, lastErr)
 }
 
 // StartHTTP starts the web server
@@ -479,8 +535,26 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodGet {
 		m.peerStore.mu.RLock()
-		defer m.peerStore.mu.RUnlock()
-		json.NewEncoder(w).Encode(m.peerStore.Peers)
+		peers := make([]PeerConfig, len(m.peerStore.Peers))
+		copy(peers, m.peerStore.Peers)
+		m.peerStore.mu.RUnlock()
+
+		sessionStates := m.getPeerSessionStates()
+		result := make([]PeerResponse, 0, len(peers))
+		for _, p := range peers {
+			state := sessionStates[p.Address]
+			if state == "" {
+				state = "IDLE"
+			}
+			result = append(result, PeerResponse{
+				ASN:          p.ASN,
+				Address:      p.Address,
+				SessionState: state,
+				Connected:    strings.Contains(strings.ToUpper(state), "ESTABLISHED"),
+			})
+		}
+
+		json.NewEncoder(w).Encode(result)
 		return
 	}
 
@@ -502,6 +576,50 @@ func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
 		}
 
 		json.NewEncoder(w).Encode(p)
+		return
+	}
+
+	if r.Method == http.MethodPut {
+		var req PeerUpdateRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		if req.Address == "" || req.ASN == 0 {
+			http.Error(w, "address and asn required", http.StatusBadRequest)
+			return
+		}
+		if req.OldAddress == "" {
+			req.OldAddress = req.Address
+		}
+
+		updated := PeerConfig{
+			ASN:     req.ASN,
+			Address: req.Address,
+		}
+
+		if err := m.peerStore.UpdatePeer(req.OldAddress, updated); err != nil {
+			if err == os.ErrNotExist {
+				http.Error(w, "peer not found", http.StatusNotFound)
+				return
+			}
+			if err == os.ErrExist {
+				http.Error(w, "peer address already exists", http.StatusConflict)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if err := m.removeBGPPeer(req.OldAddress); err != nil {
+			log.Printf("Failed to remove old BGP peer %s: %v", req.OldAddress, err)
+		}
+		if err := m.addBGPPeer(updated); err != nil {
+			log.Printf("Failed to add updated BGP peer %s: %v", updated.Address, err)
+		}
+
+		json.NewEncoder(w).Encode(updated)
 		return
 	}
 
