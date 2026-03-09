@@ -198,6 +198,92 @@ const CATEGORY_RISK_WEIGHTS = Object.freeze(
   ),
 );
 
+const collectiveThreatPatterns = new Map();
+
+function scoreToThreatLevel(score) {
+  return score >= 85
+    ? "Critical"
+    : score >= 65
+      ? "High"
+      : score >= 40
+        ? "Medium"
+        : "Low";
+}
+
+function buildCollectiveThreatPatternKey({ domain, dstIP, allThreats, category }) {
+  const domainKey = String(domain || "")
+    .trim()
+    .toLowerCase();
+  const dstKey = String(dstIP || "")
+    .trim()
+    .toLowerCase();
+  const categoryKey = String(category || "")
+    .trim()
+    .toLowerCase();
+  const threatsKey = [...new Set(allThreats || [])]
+    .map((x) => String(x || "").trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+    .join("|");
+  const anchor = domainKey ? `domain:${domainKey}` : `dst:${dstKey || "-"}`;
+  return `${anchor}|threats:${threatsKey || "-"}|cat:${categoryKey || "-"}`;
+}
+
+function applyCollectiveThreatRisk(risk, context) {
+  const srcIP = String(context?.srcIP || "").trim();
+  const allThreats = Array.isArray(context?.allThreats) ? context.allThreats : [];
+  if (!srcIP || allThreats.length === 0 || risk?.score == null) {
+    return { risk, collective: null };
+  }
+
+  const patternKey = buildCollectiveThreatPatternKey(context);
+  let record = collectiveThreatPatterns.get(patternKey);
+  const nowIso = new Date().toISOString();
+  if (!record) {
+    record = {
+      clients: new Set(),
+      totalHits: 0,
+      firstSeen: nowIso,
+      lastSeen: nowIso,
+    };
+    collectiveThreatPatterns.set(patternKey, record);
+  }
+
+  const previousClients = Array.from(record.clients);
+  const alreadySeenClient = record.clients.has(srcIP);
+  if (!alreadySeenClient) {
+    record.clients.add(srcIP);
+  }
+  record.totalHits += 1;
+  record.lastSeen = nowIso;
+
+  const uniqueClients = record.clients.size;
+  const collectiveBoost = Math.max(0, Math.min(20, uniqueClients - 1));
+  const score = Math.max(1, Math.min(100, Number(risk.score || 0) + collectiveBoost));
+  const reasons = Array.isArray(risk.reasons) ? [...risk.reasons] : [];
+  if (collectiveBoost > 0) {
+    reasons.push(`collective:unique_clients:+${collectiveBoost}`);
+  }
+
+  return {
+    risk: {
+      score,
+      level: scoreToThreatLevel(score),
+      reasons,
+    },
+    collective: {
+      patternKey,
+      uniqueClients,
+      collectiveBoost,
+      incremented: !alreadySeenClient && previousClients.length > 0,
+      previousClients,
+      totalHits: record.totalHits,
+      firstSeen: record.firstSeen,
+      lastSeen: record.lastSeen,
+    },
+  };
+}
+
 function computeThreatRiskContext({ ipThreats, domThreats, category }) {
   const ipList = [...new Set(Array.isArray(ipThreats) ? ipThreats : [])];
   const domList = [...new Set(Array.isArray(domThreats) ? domThreats : [])];
@@ -233,14 +319,7 @@ function computeThreatRiskContext({ ipThreats, domThreats, category }) {
   }
 
   const clamped = Math.max(1, Math.min(100, score));
-  const level =
-    clamped >= 85
-      ? "Critical"
-      : clamped >= 65
-        ? "High"
-        : clamped >= 40
-          ? "Medium"
-          : "Low";
+  const level = scoreToThreatLevel(clamped);
   return { score: clamped, level, reasons };
 }
 
@@ -1070,9 +1149,21 @@ setInterval(() => {
     }
   }
 
-  if (removedSenders > 0 || removedSrcIPs > 0) {
+  let removedCollectivePatterns = 0;
+  for (const [patternKey, record] of collectiveThreatPatterns.entries()) {
+    const lastSeenMs = record?.lastSeen ? Date.parse(record.lastSeen) : NaN;
+    if (
+      !Number.isFinite(lastSeenMs) ||
+      now - lastSeenMs > SUMMARY_STALE_TTL_MS
+    ) {
+      collectiveThreatPatterns.delete(patternKey);
+      removedCollectivePatterns++;
+    }
+  }
+
+  if (removedSenders > 0 || removedSrcIPs > 0 || removedCollectivePatterns > 0) {
     console.log(
-      `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}`,
+      `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}, collectivePatterns=${removedCollectivePatterns}`,
     );
   }
 }, SUMMARY_CLEANUP_INTERVAL_MS); // every 10 minutes
@@ -1263,12 +1354,22 @@ server.on("message", (msg, rinfo) => {
       // Track threats per srcIP (client-level threat tracking)
       const allThreats = Array.from(new Set([...ipThreats, ...domThreats]));
       let risk = { score: null, level: null, reasons: [] };
+      let collective = null;
       if (allThreats.length > 0) {
         risk = computeThreatRiskContext({
           ipThreats,
           domThreats,
           category,
         });
+        const collectiveApplied = applyCollectiveThreatRisk(risk, {
+          srcIP,
+          domain,
+          dstIP,
+          category,
+          allThreats,
+        });
+        risk = collectiveApplied.risk;
+        collective = collectiveApplied.collective;
         accumulateRiskBreakdown(
           summary.riskBreakdownAllTime,
           risk.score,
@@ -1284,6 +1385,11 @@ server.on("message", (msg, rinfo) => {
           threatScore: risk.score,
           threatLevel: risk.level,
           threatReasons: risk.reasons,
+          collectivePattern: collective?.patternKey || null,
+          collectiveBoost: collective?.collectiveBoost ?? 0,
+          collectiveUniqueClients: collective?.uniqueClients ?? 1,
+          collectiveIncremented: !!collective?.incremented,
+          collectivePreviousClients: collective?.previousClients || [],
           country: geo.country || null,
           city: geo.city || null,
           app: app || null,
@@ -1367,6 +1473,9 @@ server.on("message", (msg, rinfo) => {
         threatScore: risk.score,
         threatLevel: risk.level,
         threatReasons: risk.reasons,
+        collectivePattern: collective?.patternKey || null,
+        collectiveBoost: collective?.collectiveBoost ?? 0,
+        collectiveUniqueClients: collective?.uniqueClients ?? 1,
       };
 
       try {

@@ -49,6 +49,8 @@ function formatTelegramMessage(payload) {
             ? "Fingerprint"
             : source === "correlation"
               ? "Correlation"
+          : source === "collective"
+            ? "Collective"
               : source;
     const deltaNum = Number(String(delta).replace(/[^\d+-]/g, ""));
     return {
@@ -110,6 +112,22 @@ function formatTelegramMessage(payload) {
     if (payload.threatScore !== null && payload.threatScore !== undefined) {
       const level = payload.threatLevel ? ` (${esc(payload.threatLevel)})` : "";
       lines.push(`📊 <b>Threat Score:</b> ${esc(payload.threatScore)}/100${level}`);
+    }
+    if ((payload.collectiveBoost || 0) > 0) {
+      lines.push(
+        `🧬 <b>Collective Boost:</b> +${esc(payload.collectiveBoost)} (unique clients: ${esc(payload.collectiveUniqueClients || 1)})`,
+      );
+      if (
+        payload.collectiveIncremented &&
+        Array.isArray(payload.collectivePreviousClients) &&
+        payload.collectivePreviousClients.length > 0
+      ) {
+        const prev = payload.collectivePreviousClients
+          .slice(-10)
+          .map((ip) => `<code>${esc(ip)}</code>`)
+          .join(", ");
+        lines.push(`👥 <b>Previously Seen Clients:</b> ${prev}`);
+      }
     }
     if (Array.isArray(payload.threatReasons) && payload.threatReasons.length > 0) {
       const sortedReasons = [...payload.threatReasons].sort((a, b) => {
