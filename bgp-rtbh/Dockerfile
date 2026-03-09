@@ -40,9 +40,11 @@ ENV BGP_PORT=179
 ENV BGP_LOCAL_AS=65001
 ENV BGP_ROUTER_ID=127.0.0.1
 ENV SYSLOG_ENDPOINT="http://syslog:3000/api/v1/blacklist"
+ENV HTTP_PORT=8080
 
-# Expose BGP port
+# Expose BGP port and HTTP UI
 EXPOSE 179
+EXPOSE 8080
 
 # Run
 CMD ["./bgp-rtbh"]

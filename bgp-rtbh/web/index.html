@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GoBGP RTBH Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3b82f6',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .animate-pulse-slow {
+            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        [x-cloak] { display: none !important; }
+    </style>
+    <!-- Alpine.js for interactivity -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-900" x-data="dashboard()">
+    
+    <!-- Navigation -->
+    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex">
+                    <div class="flex-shrink-0 flex items-center">
+                        <span class="text-xl font-bold text-gray-800 tracking-tight">🛡️ GoBGP <span class="text-primary">RTBH</span></span>
+                    </div>
+                    <div class="hidden sm:ml-6 sm:flex sm:space-x-8">
+                        <a href="#" @click.prevent="tab = 'dashboard'" :class="{'border-primary text-gray-900': tab === 'dashboard', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'dashboard'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200">
+                            Dashboard
+                        </a>
+                        <a href="#" @click.prevent="tab = 'peers'" :class="{'border-primary text-gray-900': tab === 'peers', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'peers'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200">
+                            Peers Management
+                        </a>
+                        <a href="#" @click.prevent="tab = 'settings'" :class="{'border-primary text-gray-900': tab === 'settings', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'settings'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200">
+                            Settings
+                        </a>
+                    </div>
+                </div>
+                <div class="flex items-center">
+                    <div class="flex items-center space-x-2 bg-green-50 px-3 py-1 rounded-full border border-green-100">
+                        <span class="relative flex h-2.5 w-2.5">
+                          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                          <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500"></span>
+                        </span>
+                        <span class="text-xs font-medium text-green-700">System Online</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <!-- Dashboard Tab -->
+        <div x-show="tab === 'dashboard'" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                <!-- Active Blackholes -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
+                    <div class="p-3 rounded-lg bg-red-50 text-red-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                    </div>
+                    <div>
+                        <div class="text-sm font-medium text-gray-500">Active Blackholes</div>
+                        <div class="text-2xl font-bold text-gray-900" x-text="stats.route_count || 0">0</div>
+                        <div class="text-xs text-gray-400">Synced from Syslog</div>
+                    </div>
+                </div>
+
+                <!-- Local AS Info -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
+                    <div class="p-3 rounded-lg bg-blue-50 text-blue-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                    </div>
+                    <div>
+                        <div class="text-sm font-medium text-gray-500">Local Configuration</div>
+                        <div class="text-2xl font-bold text-gray-900" x-text="`AS${stats.local_as || '---'}`">AS---</div>
+                        <div class="text-xs text-gray-400" x-text="`Router ID: ${stats.router_id || '---'}`">Router ID: ---</div>
+                    </div>
+                </div>
+
+                <!-- Peers Count -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
+                    <div class="p-3 rounded-lg bg-purple-50 text-purple-600">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                    </div>
+                    <div>
+                        <div class="text-sm font-medium text-gray-500">Configured Peers</div>
+                        <div class="text-2xl font-bold text-gray-900" x-text="stats.peer_count || 0">0</div>
+                        <div class="text-xs text-gray-400">BGP Neighbors</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Routes Table -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">Blackhole Routes</h3>
+                        <p class="text-sm text-gray-500">Routes injected to peers via BGP</p>
+                    </div>
+                    <span class="text-xs font-mono text-gray-400 bg-gray-100 px-2 py-1 rounded">NextHop: 192.0.2.1</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-semibold">
+                            <tr>
+                                <th class="px-6 py-3">Network Prefix</th>
+                                <th class="px-6 py-3">Next Hop</th>
+                                <th class="px-6 py-3">Status</th>
+                                <th class="px-6 py-3 text-right">Origin</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <template x-if="routes.length === 0">
+                                <tr>
+                                    <td colspan="4" class="px-6 py-12 text-center text-gray-500 italic">
+                                        No active blackholes found.
+                                    </td>
+                                </tr>
+                            </template>
+                            <template x-for="route in routes" :key="route">
+                                <tr class="hover:bg-gray-50/50 transition-colors">
+                                    <td class="px-6 py-4 font-mono text-sm font-medium text-blue-600" x-text="route"></td>
+                                    <td class="px-6 py-4 text-sm text-gray-500 font-mono">192.0.2.1</td>
+                                    <td class="px-6 py-4">
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                                            Advertised
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 text-right text-xs text-gray-400">Syslog API</td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 text-xs text-gray-500 flex justify-between">
+                    <span x-text="`Total: ${routes.length} routes`">Total: 0 routes</span>
+                    <span x-text="`Updated: ${lastUpdated}`">Updated: --</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Peers Tab -->
+        <div x-show="tab === 'peers'" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-6">
+                <div class="px-6 py-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-900">BGP Neighbors</h3>
+                        <p class="text-sm text-gray-500">Manage your BGP peering configurations</p>
+                    </div>
+                    <button @click="showAddPeerModal = true" class="inline-flex items-center px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors">
+                        <svg class="-ml-1 mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                        Add Peer
+                    </button>
+                </div>
+                
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-semibold">
+                            <tr>
+                                <th class="px-6 py-3">Neighbor Address</th>
+                                <th class="px-6 py-3">ASN</th>
+                                <th class="px-6 py-3 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            <template x-if="peers.length === 0">
+                                <tr>
+                                    <td colspan="3" class="px-6 py-12 text-center text-gray-500 italic">
+                                        No peers configured. Add one to start peering.
+                                    </td>
+                                </tr>
+                            </template>
+                            <template x-for="peer in peers" :key="peer.address">
+                                <tr class="hover:bg-gray-50/50 transition-colors group">
+                                    <td class="px-6 py-4 font-mono text-sm font-medium text-gray-900" x-text="peer.address"></td>
+                                    <td class="px-6 py-4 font-mono text-sm text-gray-600" x-text="`AS${peer.asn}`"></td>
+                                    <td class="px-6 py-4 text-right">
+                                        <button @click="deletePeer(peer.address)" class="text-red-400 hover:text-red-600 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 font-medium text-sm">
+                                            Remove
+                                        </button>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Settings Tab -->
+        <div x-show="tab === 'settings'" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
+            <div class="max-w-2xl mx-auto">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                    <div class="px-6 py-5 border-b border-gray-100 bg-gray-50/50">
+                        <h3 class="text-lg font-semibold text-gray-900">Global Configuration</h3>
+                        <p class="text-sm text-gray-500">Update local BGP server settings. <span class="text-red-500 font-medium">Changing these requires a restart.</span></p>
+                    </div>
+                    <div class="p-6 space-y-6">
+                        <div>
+                            <label for="local-as" class="block text-sm font-medium text-gray-700">Local ASN</label>
+                            <input type="number" x-model.number="config.local_as" id="local-as" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm">
+                            <p class="mt-1 text-xs text-gray-500">Autonomous System Number for this service.</p>
+                        </div>
+                        <div>
+                            <label for="router-id" class="block text-sm font-medium text-gray-700">Router ID</label>
+                            <input type="text" x-model="config.router_id" id="router-id" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm">
+                            <p class="mt-1 text-xs text-gray-500">Unique IP identifier for this BGP speaker (usually the host IP).</p>
+                        </div>
+                        
+                        <div class="pt-4 border-t border-gray-100 flex justify-end">
+                            <button @click="saveConfig()" class="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors">
+                                Save & Restart Service
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Add Peer Modal -->
+    <div x-show="showAddPeerModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true" x-cloak>
+        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div x-show="showAddPeerModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showAddPeerModal = false"></div>
+
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+
+            <div x-show="showAddPeerModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+                <div>
+                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-blue-100">
+                        <svg class="h-6 w-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+                    </div>
+                    <div class="mt-3 text-center sm:mt-5">
+                        <h3 class="text-lg leading-6 font-medium text-gray-900" id="modal-title">Add BGP Peer</h3>
+                        <div class="mt-2">
+                            <p class="text-sm text-gray-500">Configure a new BGP neighbor connection.</p>
+                        </div>
+                    </div>
+                    <div class="mt-5 sm:mt-6 space-y-4">
+                        <div>
+                            <label for="peer-addr" class="block text-sm font-medium text-gray-700">Neighbor Address (IP)</label>
+                            <input type="text" x-model="newPeer.address" id="peer-addr" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 192.168.1.1">
+                        </div>
+                        <div>
+                            <label for="peer-asn" class="block text-sm font-medium text-gray-700">Remote ASN</label>
+                            <input type="number" x-model.number="newPeer.asn" id="peer-asn" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 65000">
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-5 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-3 sm:grid-flow-row-dense">
+                    <button type="button" @click="addPeer()" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-primary text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:col-start-2 sm:text-sm">
+                        Add Peer
+                    </button>
+                    <button type="button" @click="showAddPeerModal = false" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:mt-0 sm:col-start-1 sm:text-sm">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function dashboard() {
+            return {
+                tab: 'dashboard',
+                stats: {},
+                config: { local_as: 0, router_id: '' },
+                routes: [],
+                peers: [],
+                lastUpdated: '--',
+                showAddPeerModal: false,
+                newPeer: { address: '', asn: '' },
+                
+                init() {
+                    this.fetchData();
+                    setInterval(() => this.fetchData(), 5000);
+                },
+
+                async fetchData() {
+                    await Promise.all([
+                        this.fetchStatus(),
+                        this.fetchRoutes(),
+                        this.fetchPeers(),
+                        this.fetchConfig()
+                    ]);
+                    this.lastUpdated = new Date().toLocaleTimeString();
+                },
+
+                async fetchStatus() {
+                    try {
+                        const res = await fetch('/api/status');
+                        this.stats = await res.json();
+                    } catch (e) { console.error(e); }
+                },
+
+                async fetchConfig() {
+                    // Only fetch config if we haven't modified it locally (to avoid overwriting user input)
+                    // Or fetch it once? For simplicity, fetch always, but maybe debounce or check active element.
+                    // Better: fetch once on init or tab switch.
+                    if (this.tab !== 'settings') return;
+                    
+                    try {
+                        const res = await fetch('/api/config');
+                        const data = await res.json();
+                        // Only update if values are unset to avoid overwriting typing
+                        if (!this.config.local_as) this.config.local_as = data.local_as;
+                        if (!this.config.router_id) this.config.router_id = data.router_id;
+                    } catch (e) { console.error(e); }
+                },
+
+                async fetchRoutes() {
+                    try {
+                        const res = await fetch('/api/routes');
+                        const data = await res.json();
+                        this.routes = data.routes || [];
+                        this.stats.route_count = this.routes.length;
+                    } catch (e) { console.error(e); }
+                },
+
+                async fetchPeers() {
+                    try {
+                        const res = await fetch('/api/peers');
+                        this.peers = await res.json() || [];
+                    } catch (e) { console.error(e); }
+                },
+
+                async saveConfig() {
+                    if (!confirm('Saving configuration will RESTART the service. Brief downtime will occur. Continue?')) return;
+
+                    try {
+                        const res = await fetch('/api/config', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.config)
+                        });
+                        
+                        if (res.ok) {
+                            alert('Configuration saved. Service is restarting, please wait a moment and refresh.');
+                            setTimeout(() => window.location.reload(), 3000);
+                        } else {
+                            alert('Failed to save config: ' + await res.text());
+                        }
+                    } catch (e) {
+                        alert('Error saving config: ' + e.message);
+                    }
+                },
+
+                async addPeer() {
+                    if (!this.newPeer.address || !this.newPeer.asn) return;
+                    
+                    try {
+                        const res = await fetch('/api/peers', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.newPeer)
+                        });
+                        
+                        if (res.ok) {
+                            this.showAddPeerModal = false;
+                            this.newPeer = { address: '', asn: '' };
+                            await this.fetchPeers();
+                            await this.fetchStatus(); // Update peer count
+                        } else {
+                            alert('Failed to add peer: ' + await res.text());
+                        }
+                    } catch (e) {
+                        alert('Error adding peer: ' + e.message);
+                    }
+                },
+
+                async deletePeer(address) {
+                    if (!confirm(`Are you sure you want to remove peer ${address}?`)) return;
+                    
+                    try {
+                        const res = await fetch(`/api/peers?address=${address}`, {
+                            method: 'DELETE'
+                        });
+                        
+                        if (res.ok) {
+                            await this.fetchPeers();
+                            await this.fetchStatus();
+                        } else {
+                            alert('Failed to remove peer');
+                        }
+                    } catch (e) {
+                        alert('Error removing peer: ' + e.message);
+                    }
+                }
+            }
+        }
+    </script>
+</body>
+</html>

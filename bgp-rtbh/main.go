@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -21,14 +24,19 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
+//go:embed web
+var content embed.FS
+
 // BGPConfig holds configuration for the BGP server
 type BGPConfig struct {
 	LocalAS        uint32
 	RouterID       string
 	ListenPort     int32
-	PeerAS         uint32
-	PeerAddress    string
+	PeerAS         uint32 // Deprecated: Use Peers list
+	PeerAddress    string // Deprecated: Use Peers list
 	SyslogEndpoint string
+	HTTPPort       int
+	DataDir        string
 }
 
 // BGPManager handles BGP session and route injection
@@ -36,6 +44,8 @@ type BGPManager struct {
 	config      BGPConfig
 	server      *gobgp.BgpServer
 	blacklisted map[string]bool // Local cache of blacklisted prefixes
+	peerStore   *PeerStore
+	configStore *ConfigStore
 	mu          sync.RWMutex
 	stopChan    chan struct{}
 }
@@ -49,6 +59,15 @@ func loadConfig() BGPConfig {
 	if listenPort == 0 {
 		listenPort = 179
 	}
+	httpPort, _ := strconv.ParseInt(os.Getenv("HTTP_PORT"), 10, 32)
+	if httpPort == 0 {
+		httpPort = 8080
+	}
+	
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "./data"
+	}
 
 	return BGPConfig{
 		LocalAS:        uint32(localAS),
@@ -57,15 +76,55 @@ func loadConfig() BGPConfig {
 		PeerAS:         uint32(peerAS),
 		PeerAddress:    os.Getenv("BGP_PEER_ADDR"),
 		SyslogEndpoint: os.Getenv("SYSLOG_ENDPOINT"), // e.g., http://localhost:3000/api/v1/blacklist
+		HTTPPort:       int(httpPort),
+		DataDir:        dataDir,
 	}
 }
 
 // NewBGPManager creates a new BGP manager instance
 func NewBGPManager(cfg BGPConfig) *BGPManager {
+	// Ensure data directory exists
+	if err := os.MkdirAll(cfg.DataDir, 0755); err != nil {
+		log.Printf("[Init] Failed to create data dir: %v", err)
+	}
+
+	// Initialize PeerStore
+	peerStore := NewPeerStore(fmt.Sprintf("%s/peers.json", cfg.DataDir))
+	if err := peerStore.Load(); err != nil {
+		log.Printf("[Init] Failed to load peers: %v", err)
+	}
+
+	// Initialize ConfigStore (Global Settings)
+	configStore := NewConfigStore(fmt.Sprintf("%s/config.json", cfg.DataDir))
+	if err := configStore.Load(); err != nil {
+		log.Printf("[Init] Failed to load global config: %v", err)
+	}
+
+	// Override Config from Store if exists
+	if configStore.Global.LocalAS != 0 {
+		log.Printf("[Init] Using LocalAS from store: %d", configStore.Global.LocalAS)
+		cfg.LocalAS = configStore.Global.LocalAS
+	}
+	if configStore.Global.RouterID != "" {
+		log.Printf("[Init] Using RouterID from store: %s", configStore.Global.RouterID)
+		cfg.RouterID = configStore.Global.RouterID
+	}
+
+	// Import legacy env config to store if empty and env vars exist
+	if len(peerStore.Peers) == 0 && cfg.PeerAddress != "" {
+		log.Printf("[Init] Importing peer from ENV: %s (AS%d)", cfg.PeerAddress, cfg.PeerAS)
+		peerStore.AddPeer(PeerConfig{
+			ASN:     cfg.PeerAS,
+			Address: cfg.PeerAddress,
+		})
+	}
+
 	return &BGPManager{
 		config:      cfg,
 		server:      gobgp.NewBgpServer(),
 		blacklisted: make(map[string]bool),
+		peerStore:   peerStore,
+		configStore: configStore,
 		stopChan:    make(chan struct{}),
 	}
 }
@@ -85,19 +144,17 @@ func (m *BGPManager) Start() error {
 		return fmt.Errorf("failed to start BGP global: %v", err)
 	}
 
-	// Add Peer
-	if m.config.PeerAddress != "" {
-		if err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
-			Peer: &gobgpapi.Peer{
-				Conf: &gobgpapi.PeerConf{
-					NeighborAddress: m.config.PeerAddress,
-					PeerAsn:         m.config.PeerAS,
-				},
-			},
-		}); err != nil {
-			return fmt.Errorf("failed to add peer: %v", err)
+	// Add Peers from Store
+	m.peerStore.mu.RLock()
+	peers := m.peerStore.Peers
+	m.peerStore.mu.RUnlock()
+
+	for _, p := range peers {
+		if err := m.addBGPPeer(p); err != nil {
+			log.Printf("[GoBGP] Failed to add peer %s: %v", p.Address, err)
+		} else {
+			log.Printf("[GoBGP] Peer added: %s (AS%d)", p.Address, p.ASN)
 		}
-		log.Printf("[GoBGP] Peer added: %s (AS%d)", m.config.PeerAddress, m.config.PeerAS)
 	}
 
 	// Start periodic fetcher if endpoint is configured
@@ -105,7 +162,27 @@ func (m *BGPManager) Start() error {
 		go m.startPeriodicFetcher()
 	}
 
+	// Start HTTP Server
+	go m.StartHTTP()
+
 	return nil
+}
+
+func (m *BGPManager) addBGPPeer(p PeerConfig) error {
+	return m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
+		Peer: &gobgpapi.Peer{
+			Conf: &gobgpapi.PeerConf{
+				NeighborAddress: p.Address,
+				PeerAsn:         p.ASN,
+			},
+		},
+	})
+}
+
+func (m *BGPManager) removeBGPPeer(address string) error {
+	return m.server.DeletePeer(context.Background(), &gobgpapi.DeletePeerRequest{
+		Address: address,
+	})
 }
 
 // Stop stops the BGP server and fetcher
@@ -290,16 +367,189 @@ func (m *BGPManager) fetchSyslogBlacklist(listType string) ([]string, error) {
 	return result, nil
 }
 
-func main() {
-	cfg := loadConfig()
-	if cfg.LocalAS == 0 || cfg.RouterID == "" {
-		log.Fatal("BGP_LOCAL_AS and BGP_ROUTER_ID environment variables are required")
+// StartHTTP starts the web server
+func (m *BGPManager) StartHTTP() {
+	webFS, err := fs.Sub(content, "web")
+	if err != nil {
+		log.Printf("[HTTP] Failed to sub web fs: %v", err)
+		return
 	}
 
-	log.Printf("Starting GoBGP RTBH Service (AS%d, RouterID: %s)", cfg.LocalAS, cfg.RouterID)
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServer(http.FS(webFS)))
+	mux.HandleFunc("/api/status", m.handleStatus)
+	mux.HandleFunc("/api/config", m.handleConfig) // New Endpoint for Global Config
+	mux.HandleFunc("/api/routes", m.handleRoutes)
+	mux.HandleFunc("/api/peers", m.handlePeers) 
+
+	addr := fmt.Sprintf(":%d", m.config.HTTPPort)
+	log.Printf("[HTTP] Starting UI server on %s", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Printf("[HTTP] Server failed: %v", err)
+	}
+}
+
+func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	
+	m.peerStore.mu.RLock()
+	peerCount := len(m.peerStore.Peers)
+	m.peerStore.mu.RUnlock()
+
+	// Simple status for now
+	status := map[string]interface{}{
+		"local_as":   m.config.LocalAS,
+		"router_id":  m.config.RouterID,
+		"peer_count": peerCount,
+		"status":     "running", // TODO: Get real session state from GoBGP
+	}
+	json.NewEncoder(w).Encode(status)
+}
+
+func (m *BGPManager) handleConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodGet {
+		// Return current config
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"local_as":  m.config.LocalAS,
+			"router_id": m.config.RouterID,
+		})
+		return
+	}
+
+	if r.Method == http.MethodPost {
+		var cfg GlobalConfig
+		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		if cfg.LocalAS == 0 || cfg.RouterID == "" {
+			http.Error(w, "local_as and router_id required", http.StatusBadRequest)
+			return
+		}
+
+		// Save config
+		if err := m.configStore.Save(cfg); err != nil {
+			http.Error(w, "Failed to save config: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Update in-memory config for future reference (though restart is needed)
+		m.config.LocalAS = cfg.LocalAS
+		m.config.RouterID = cfg.RouterID
+
+		// Trigger restart (simplified: exit, let docker/supervisor restart)
+		// Or we could implement graceful restart of GoBGP instance here.
+		// For robustness in this setup, crashing/exiting and letting Docker restart is safest to ensure clean state.
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status": "ok", "message": "Configuration saved. Service restarting..."}`))
+		
+		go func() {
+			time.Sleep(1 * time.Second)
+			log.Println("Restarting service due to configuration change...")
+			os.Exit(0) 
+		}()
+		return
+	}
+	
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+}
+
+func (m *BGPManager) handleRoutes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	
+	routes := make([]string, 0, len(m.blacklisted))
+	for r := range m.blacklisted {
+		routes = append(routes, r)
+	}
+	
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"count":  len(routes),
+		"routes": routes,
+	})
+}
+
+func (m *BGPManager) handlePeers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodGet {
+		m.peerStore.mu.RLock()
+		defer m.peerStore.mu.RUnlock()
+		json.NewEncoder(w).Encode(m.peerStore.Peers)
+		return
+	}
+
+	if r.Method == http.MethodPost {
+		var p PeerConfig
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		
+		if err := m.peerStore.AddPeer(p); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if err := m.addBGPPeer(p); err != nil {
+			log.Printf("Failed to add BGP peer: %v", err)
+			// Don't error HTTP, maybe just connection issue
+		}
+
+		json.NewEncoder(w).Encode(p)
+		return
+	}
+
+	if r.Method == http.MethodDelete {
+		address := r.URL.Query().Get("address")
+		if address == "" {
+			http.Error(w, "address required", http.StatusBadRequest)
+			return
+		}
+
+		if err := m.peerStore.RemovePeer(address); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if err := m.removeBGPPeer(address); err != nil {
+			log.Printf("Failed to remove BGP peer: %v", err)
+		}
+
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+}
+
+func main() {
+	cfg := loadConfig()
+	// Validation relaxed here because LoadConfig/NewBGPManager might load from store
+	// We check after manager creation if still missing? 
+	// Actually loadConfig reads env. NewBGPManager reads store and OVERRIDES cfg.
+	// So we should check validity inside NewBGPManager or after it.
+	
+	// BUT, main() calls NewBGPManager. So let's just warn here or move validation.
+	// Let's defer validation to BGP Start.
+
+	log.Printf("Initializing GoBGP RTBH Service...")
 	log.Printf("Fetching blacklist from: %s", cfg.SyslogEndpoint)
 
 	manager := NewBGPManager(cfg)
+	
+	// Now validate effective config
+	if manager.config.LocalAS == 0 || manager.config.RouterID == "" {
+		log.Fatal("BGP_LOCAL_AS and BGP_ROUTER_ID are required (via ENV or Config Store)")
+	}
+	
+	log.Printf("Effective Config: AS%d, RouterID: %s", manager.config.LocalAS, manager.config.RouterID)
+
 	if err := manager.Start(); err != nil {
 		log.Fatalf("Failed to start BGP Manager: %v", err)
 	}

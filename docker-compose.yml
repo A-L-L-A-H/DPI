@@ -4,7 +4,7 @@ services:
   syslog:
     build: ./syslog
     ports:
-      - "3000:3000"
+      - "3000"
       - "514:514/udp"
     volumes:
       - syslog_data:/app/data
@@ -14,20 +14,25 @@ services:
     build: ./netflow-engine
     ports:
       - "5055:2055/udp"
-      - "8080"
+      - "8082:8080"
     restart: unless-stopped
 
   bgp-rtbh:
     build: ./bgp-rtbh
     ports:
       - "179:179"
+      - "8081:8080" # UI Dashboard mapped to host 8081
     environment:
       - BGP_LOCAL_AS=65001
       - BGP_ROUTER_ID=192.168.1.100  # Ganti dengan IP Host/Container yang reachable
       - BGP_PORT=179
+      # Peer config via ENV is now optional/legacy, use UI for dynamic management
       - BGP_PEER_AS=65000
-      - BGP_PEER_ADDR=192.168.1.1    # Ganti dengan IP Router Core/Edge
+      - BGP_PEER_ADDR=192.168.1.1    
       - SYSLOG_ENDPOINT=http://syslog:3000/api/v1/blacklist
+      - DATA_DIR=/app/data
+    volumes:
+      - bgp_data:/app/data
     depends_on:
       - syslog
     restart: unless-stopped
@@ -37,3 +42,4 @@ services:
 
 volumes:
   syslog_data:
+  bgp_data:

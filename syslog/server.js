@@ -160,7 +160,7 @@ const IP_THREAT_WEIGHTS = Object.freeze(
     Malware: 35,
     Phishing: 28,
     Tor: 18,
-    Spam: 12,
+    Spam: 20,
   }),
 );
 
@@ -168,7 +168,11 @@ const DOMAIN_THREAT_WEIGHTS = Object.freeze(
   buildWeightedMap(Object.keys(DOMAIN_THREAT_FEEDS), 10, {
     c2_threatfox: 40,
     malware_abuse_ch: 35,
-    threat_intel: 25,
+    threat_intel: 30,
+    botnet_spam: 30,
+    c2_botnet: 40,
+    botnet: 35,
+    spam_domain: 18,
     fake_scam: 22,
     nrd_7d: 15,
     nrd_14d: 10,
