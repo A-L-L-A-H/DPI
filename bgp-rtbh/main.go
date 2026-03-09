@@ -151,8 +151,8 @@ func loadConfig() BGPConfig {
 
 // NewBGPManager creates a new BGP manager instance
 func NewBGPManager(cfg BGPConfig) *BGPManager {
-	// Configure global logrus to Debug level
-	logrus.SetLevel(logrus.DebugLevel)
+	// Configure global logrus to Warn level to reduce noise from unconfigured peers
+	logrus.SetLevel(logrus.WarnLevel)
 	logrus.SetFormatter(&logrus.TextFormatter{
 		FullTimestamp: true,
 	})
@@ -527,7 +527,7 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 	}
 	log.Printf("Assigning policies to %s: %v", p.Address, policyNames)
 
-	// Add Peer (without embedded policy, to be safe)
+	// Add Peer with embedded policy to avoid "non-rs-client" errors
 	err := m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
 		Peer: &gobgpapi.Peer{
 			Conf: &gobgpapi.PeerConf{
@@ -545,26 +545,15 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 					},
 				},
 			},
+			ApplyPolicy: &gobgpapi.ApplyPolicy{
+				ExportPolicy: &gobgpapi.PolicyAssignment{
+					DefaultAction: gobgpapi.RouteAction_REJECT,
+					Policies:      assignedPolicies,
+				},
+			},
 		},
 	})
 	if err != nil {
-		return err
-	}
-
-	// Explicitly Assign Policy
-	// This ensures the policy is strictly applied to the neighbor
-	err = m.server.AddPolicyAssignment(context.Background(), &gobgpapi.AddPolicyAssignmentRequest{
-		Assignment: &gobgpapi.PolicyAssignment{
-			Name:          p.Address,
-			Direction:     gobgpapi.PolicyDirection_EXPORT,
-			Policies:      assignedPolicies,
-			DefaultAction: gobgpapi.RouteAction_REJECT,
-		},
-	})
-	if err != nil {
-		log.Printf("[GoBGP-Error] Failed to assign policy to %s: %v", p.Address, err)
-		// Try to cleanup if policy fails?
-		// m.removeBGPPeer(p.Address)
 		return err
 	}
 
@@ -572,6 +561,15 @@ func (m *BGPManager) addBGPPeer(p PeerConfig) error {
 }
 
 func (m *BGPManager) removeBGPPeer(address string) error {
+	// Try to remove policy assignment if it exists (cleanup legacy state)
+	// We ignore error here because if it doesn't exist, it's fine
+	_ = m.server.DeletePolicyAssignment(context.Background(), &gobgpapi.DeletePolicyAssignmentRequest{
+		Assignment: &gobgpapi.PolicyAssignment{
+			Name:      address,
+			Direction: gobgpapi.PolicyDirection_EXPORT,
+		},
+	})
+
 	return m.server.DeletePeer(context.Background(), &gobgpapi.DeletePeerRequest{
 		Address: address,
 	})
