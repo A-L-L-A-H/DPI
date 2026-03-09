@@ -2,13 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"fmt"
-	"math/rand"
 	"io"
 	"io/fs"
 	"log"
+	"math/rand"
 	"net"
 	"net/http"
 	"os"
@@ -63,6 +64,11 @@ type PeerUpdateRequest struct {
 	ASN        uint32 `json:"asn"`
 	Address    string `json:"address"`
 }
+
+const (
+	authUser = "admin"
+	authPass = "Youknowm@2025"
+)
 
 func loadConfig() BGPConfig {
 	_ = godotenv.Load() // Load .env file if it exists
@@ -440,9 +446,23 @@ func (m *BGPManager) StartHTTP() {
 
 	addr := fmt.Sprintf(":%d", m.config.HTTPPort)
 	log.Printf("[HTTP] Starting UI server on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	if err := http.ListenAndServe(addr, basicAuthMiddleware(mux)); err != nil {
 		log.Printf("[HTTP] Server failed: %v", err)
 	}
+}
+
+func basicAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		validUser := subtle.ConstantTimeCompare([]byte(user), []byte(authUser)) == 1
+		validPass := subtle.ConstantTimeCompare([]byte(pass), []byte(authPass)) == 1
+		if !ok || !validUser || !validPass {
+			w.Header().Set("WWW-Authenticate", `Basic realm="NextBGP RTBH"`)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -452,12 +472,25 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	peerCount := len(m.peerStore.Peers)
 	m.peerStore.mu.RUnlock()
 
-	// Simple status for now
+	sessionStates := m.getPeerSessionStates()
+	connectedPeers := 0
+	for _, state := range sessionStates {
+		if strings.Contains(strings.ToUpper(state), "ESTABLISHED") {
+			connectedPeers++
+		}
+	}
+	disconnectedPeers := peerCount - connectedPeers
+	if disconnectedPeers < 0 {
+		disconnectedPeers = 0
+	}
+
 	status := map[string]interface{}{
-		"local_as":   m.config.LocalAS,
-		"router_id":  m.config.RouterID,
-		"peer_count": peerCount,
-		"status":     "running", // TODO: Get real session state from GoBGP
+		"local_as":          m.config.LocalAS,
+		"router_id":         m.config.RouterID,
+		"peer_count":        peerCount,
+		"connected_peers":   connectedPeers,
+		"disconnected_peers": disconnectedPeers,
+		"status":            "running",
 	}
 	json.NewEncoder(w).Encode(status)
 }

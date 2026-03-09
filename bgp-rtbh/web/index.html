@@ -327,7 +327,7 @@
                     <div>
                         <div class="text-sm font-medium text-gray-500">Configured Peers</div>
                         <div class="text-2xl font-bold text-gray-900" x-text="stats.peer_count || 0">0</div>
-                        <div class="text-xs text-gray-400">BGP Neighbors</div>
+                        <div class="text-xs text-gray-400" x-text="`${stats.connected_peers || 0} connected / ${stats.peer_count || 0}`">0 connected / 0</div>
                     </div>
                 </div>
             </div>
