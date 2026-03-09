@@ -496,10 +496,11 @@ func (m *BGPManager) addExportPolicy() error {
 	}
 
 	// Create Policies
-	// We append stmtDrop to specific policies to ensure implicit deny within the policy itself
+	// We do NOT append stmtDrop to specific policies anymore to allow fall-through/composition
+	// The explicit DROP-ALL at the end of peer assignment handles the default deny.
 	policies := []*gobgpapi.Policy{
-		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic, newStmtDrop()}},
-		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic, newStmtDrop()}},
+		{Name: "RTBH-STATIC", Statements: []*gobgpapi.Statement{stmtStatic}},
+		{Name: "RTBH-DYNAMIC", Statements: []*gobgpapi.Statement{stmtDynamic}},
 		{Name: "RTBH-ALL", Statements: []*gobgpapi.Statement{stmtAll}}, // RTBH-ALL accepts everything tagged with 666
 		{Name: "DROP-ALL", Statements: []*gobgpapi.Statement{newStmtDrop()}},
 	}
