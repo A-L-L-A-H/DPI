@@ -687,16 +687,21 @@ func (m *BGPManager) StartHTTP() {
 	}
 
 	mux := http.NewServeMux()
-	mux.Handle("/", http.FileServer(http.FS(webFS)))
-	mux.HandleFunc("/api/status", m.handleStatus)
-	mux.HandleFunc("/api/config", m.handleConfig) // New Endpoint for Global Config
-	mux.HandleFunc("/api/routes", m.handleRoutes)
-	mux.HandleFunc("/api/peers", m.handlePeers) 
-	mux.HandleFunc("/api/alert", m.handleAlert) // New Endpoint for Syslog Alerts
+	
+	// Protected Routes (UI & Config)
+	mux.Handle("/", basicAuthMiddleware(http.FileServer(http.FS(webFS))))
+	mux.Handle("/api/status", basicAuthMiddleware(http.HandlerFunc(m.handleStatus)))
+	mux.Handle("/api/config", basicAuthMiddleware(http.HandlerFunc(m.handleConfig)))
+	mux.Handle("/api/routes", basicAuthMiddleware(http.HandlerFunc(m.handleRoutes)))
+	mux.Handle("/api/peers", basicAuthMiddleware(http.HandlerFunc(m.handlePeers)))
+
+	// Public/Internal Routes (No Auth for Webhooks)
+	mux.HandleFunc("/api/alert", m.handleAlert)
 
 	addr := fmt.Sprintf(":%d", m.config.HTTPPort)
 	log.Printf("[HTTP] Starting UI server on %s", addr)
-	if err := http.ListenAndServe(addr, basicAuthMiddleware(mux)); err != nil {
+	// ListenAndServe with default mux (which now has mix of auth/no-auth handlers)
+	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Printf("[HTTP] Server failed: %v", err)
 	}
 }
@@ -718,8 +723,10 @@ func basicAuthMiddleware(next http.Handler) http.Handler {
 // AlertPayload represents the JSON payload from syslog webhook
 type AlertPayload struct {
 	Event       string `json:"event"`
+	SrcIP       string `json:"srcIP"`
 	DstIP       string `json:"dstIP"`
 	ThreatScore int    `json:"threatScore"`
+	Threats     string `json:"threats"` // e.g. "Botnet/Spam"
 }
 
 func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
@@ -741,63 +748,71 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate IP
-	if alert.DstIP == "" {
-		http.Error(w, "Missing dstIP", http.StatusBadRequest)
-		return
+	// Decide what to block
+	ipsToBlock := []string{}
+	
+	// Always check DstIP
+	if alert.DstIP != "" {
+		ipsToBlock = append(ipsToBlock, alert.DstIP)
 	}
-	if _, _, err := net.ParseCIDR(alert.DstIP + "/32"); err != nil {
-		// Try parsing as raw IP
-		if ip := net.ParseIP(alert.DstIP); ip == nil {
-			http.Error(w, "Invalid dstIP", http.StatusBadRequest)
-			return
-		}
-	}
-
-	// Prepare CIDR
-	cidr := alert.DstIP
-	if !strings.Contains(cidr, "/") {
-		cidr += "/32"
+	
+	// If threats contain "Botnet/Spam", also block SrcIP
+	if strings.Contains(alert.Threats, "Botnet/Spam") && alert.SrcIP != "" {
+		ipsToBlock = append(ipsToBlock, alert.SrcIP)
 	}
 
-	log.Printf("[Alert] High Threat (Score: %d) from Syslog. Blackholing %s for %d minutes.", alert.ThreatScore, cidr, m.configStore.Global.DynamicDuration)
-
-	// Announce Blackhole
-	if err := m.announceBlackhole(cidr); err != nil {
-		log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
-		http.Error(w, "Failed to announce route", http.StatusInternalServerError)
+	if len(ipsToBlock) == 0 {
+		http.Error(w, "Missing both srcIP and dstIP", http.StatusBadRequest)
 		return
 	}
 
-	// Register Dynamic Route
 	duration := m.configStore.Global.DynamicDuration
 	if duration <= 0 {
 		duration = 5 // Default
 	}
-	
-	m.dynamicMu.Lock()
-	m.dynamicRoutes[cidr] = time.Now().Add(time.Duration(duration) * time.Minute)
-	m.dynamicMu.Unlock()
 
-	// Schedule Withdrawal (Dynamic Timeout)
-	// Note: In production, we should manage timers in a map to handle re-arming.
-	// For simplicity, we just fire a goroutine. If multiple alerts come, 
-	// multiple timers will fire (idempotent withdraw is fine).
-	go func() {
-		time.Sleep(time.Duration(duration) * time.Minute)
-		log.Printf("[Alert] Timeout reached. Removing blackhole for %s", cidr)
-		if err := m.withdrawBlackhole(cidr); err != nil {
-			log.Printf("[Alert] Failed to withdraw %s: %v", cidr, err)
+	for _, rawIP := range ipsToBlock {
+		// Prepare CIDR
+		cidr := rawIP
+		if !strings.Contains(cidr, "/") {
+			cidr += "/32"
 		}
-		
-		// Cleanup map
+
+		// Validate CIDR
+		if _, _, err := net.ParseCIDR(cidr); err != nil {
+			log.Printf("[Alert-Warning] Skipping invalid IP: %s", rawIP)
+			continue
+		}
+
+		log.Printf("[Alert] Threat detected: %s (Score: %d, Type: %s). Blackholing for %d minutes.", cidr, alert.ThreatScore, alert.Threats, duration)
+
+		// Announce Blackhole
+		if err := m.announceBlackhole(cidr); err != nil {
+			log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
+			continue
+		}
+
+		// Register Dynamic Route
 		m.dynamicMu.Lock()
-		delete(m.dynamicRoutes, cidr)
+		m.dynamicRoutes[cidr] = time.Now().Add(time.Duration(duration) * time.Minute)
 		m.dynamicMu.Unlock()
-	}()
+
+		// Schedule Withdrawal
+		go func(c string, d int) {
+			time.Sleep(time.Duration(d) * time.Minute)
+			log.Printf("[Alert] Timeout reached. Removing blackhole for %s", c)
+			if err := m.withdrawBlackhole(c); err != nil {
+				log.Printf("[Alert] Failed to withdraw %s: %v", c, err)
+			}
+			
+			m.dynamicMu.Lock()
+			delete(m.dynamicRoutes, c)
+			m.dynamicMu.Unlock()
+		}(cidr, duration)
+	}
 
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("Blackholed"))
+	w.Write([]byte("Processed"))
 }
 
 func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -887,20 +902,50 @@ func (m *BGPManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 }
 
+// RouteInfo represents a single route entry
+type RouteInfo struct {
+	Prefix    string    `json:"prefix"`
+	Source    string    `json:"source"`     // "dynamic" or "static"
+	ExpiresAt time.Time `json:"expires_at,omitempty"` // For dynamic routes
+}
+
 func (m *BGPManager) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	
-	routes := make([]string, 0, len(m.blacklisted))
+	// Create a copy of blacklisted routes to avoid holding lock too long
+	// though iteration is fast enough usually.
+	currentRoutes := make([]string, 0, len(m.blacklisted))
 	for r := range m.blacklisted {
-		routes = append(routes, r)
+		currentRoutes = append(currentRoutes, r)
+	}
+	m.mu.RUnlock()
+
+	m.dynamicMu.RLock()
+	dynamicMap := make(map[string]time.Time, len(m.dynamicRoutes))
+	for k, v := range m.dynamicRoutes {
+		dynamicMap[k] = v
+	}
+	m.dynamicMu.RUnlock()
+
+	result := make([]RouteInfo, 0, len(currentRoutes))
+	for _, prefix := range currentRoutes {
+		info := RouteInfo{
+			Prefix: prefix,
+			Source: "static", // Default to static/list
+		}
+		
+		if expireTime, ok := dynamicMap[prefix]; ok {
+			info.Source = "dynamic"
+			info.ExpiresAt = expireTime
+		}
+		
+		result = append(result, info)
 	}
 	
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"count":  len(routes),
-		"routes": routes,
+		"count":  len(result),
+		"routes": result,
 	})
 }
 

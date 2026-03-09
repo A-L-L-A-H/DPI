@@ -37,6 +37,8 @@
                 stats: {},
                 config: { local_as: 0, router_id: '', dynamic_duration: 5 },
                 routes: [],
+                filteredRoutes: [],
+                filterDynamic: false,
                 peers: [],
                 selectedPeer: null,
                 showPeerDetailModal: false,
@@ -101,7 +103,35 @@
                         const data = await res.json();
                         this.routes = data.routes || [];
                         this.stats.route_count = this.routes.length;
+                        this.applyFilter();
                     } catch (e) { console.error('Routes fetch error:', e); }
+                },
+
+                applyFilter() {
+                    if (this.filterDynamic) {
+                        this.filteredRoutes = this.routes.filter(r => r.source === 'dynamic');
+                    } else {
+                        this.filteredRoutes = this.routes;
+                    }
+                },
+                
+                toggleDynamicFilter() {
+                    this.filterDynamic = !this.filterDynamic;
+                    this.applyFilter();
+                },
+
+                formatTime(isoString) {
+                    if (!isoString) return '-';
+                    return new Date(isoString).toLocaleTimeString();
+                },
+                
+                getTimeRemaining(isoString) {
+                    if (!isoString) return '';
+                    const end = new Date(isoString).getTime();
+                    const now = new Date().getTime();
+                    const diff = Math.round((end - now) / 60000); // minutes
+                    if (diff <= 0) return 'Expiring...';
+                    return `${diff} min left`;
                 },
 
                 async fetchPeers() {
@@ -433,43 +463,63 @@
                         <h3 class="text-lg font-semibold text-gray-900">Blackhole Routes</h3>
                         <p class="text-sm text-gray-500">Routes injected to peers via BGP</p>
                     </div>
-                    <span class="text-xs font-mono text-gray-400 bg-gray-100 px-2 py-1 rounded">NextHop: 192.0.2.1</span>
+                    <div class="flex items-center space-x-3">
+                        <button @click="toggleDynamicFilter()" :class="filterDynamic ? 'bg-yellow-100 text-yellow-800 border-yellow-200' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'" class="inline-flex items-center px-3 py-1.5 border rounded-md text-xs font-medium transition-colors focus:outline-none">
+                            <svg class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            <span x-text="filterDynamic ? 'Showing Dynamic Only' : 'Show Dynamic Only'"></span>
+                        </button>
+                        <span class="text-xs font-mono text-gray-400 bg-gray-100 px-2 py-1 rounded">NextHop: 192.0.2.1</span>
+                    </div>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
                         <thead class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-semibold">
                             <tr>
                                 <th class="px-6 py-3">Network Prefix</th>
-                                <th class="px-6 py-3">Next Hop</th>
-                                <th class="px-6 py-3">Status</th>
-                                <th class="px-6 py-3 text-right">Origin</th>
+                                <th class="px-6 py-3">Source</th>
+                                <th class="px-6 py-3">Expiration</th>
+                                <th class="px-6 py-3 text-right">Status</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
-                            <template x-if="routes.length === 0">
+                            <template x-if="filteredRoutes.length === 0">
                                 <tr>
                                     <td colspan="4" class="px-6 py-12 text-center text-gray-500 italic">
-                                        No active blackholes found.
+                                        No routes found matching current filter.
                                     </td>
                                 </tr>
                             </template>
-                            <template x-for="route in routes.slice(0, 200)" :key="route">
-                                <tr class="hover:bg-gray-50/50 transition-colors">
-                                    <td class="px-6 py-4 font-mono text-sm font-medium text-blue-600" x-text="route"></td>
-                                    <td class="px-6 py-4 text-sm text-gray-500 font-mono">192.0.2.1</td>
+                            <template x-for="route in filteredRoutes.slice(0, 200)" :key="route.prefix">
+                                <tr class="hover:bg-gray-50/50 transition-colors" :class="route.source === 'dynamic' ? 'bg-yellow-50/30' : ''">
+                                    <td class="px-6 py-4 font-mono text-sm font-medium text-blue-600" x-text="route.prefix"></td>
                                     <td class="px-6 py-4">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium" :class="route.source === 'dynamic' ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-600'">
+                                            <span x-text="route.source === 'dynamic' ? 'Dynamic Alert' : 'DPI List'"></span>
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 text-sm text-gray-500">
+                                        <template x-if="route.source === 'dynamic'">
+                                            <div class="flex flex-col">
+                                                <span class="font-medium text-gray-900" x-text="getTimeRemaining(route.expires_at)"></span>
+                                                <span class="text-xs text-gray-400" x-text="formatTime(route.expires_at)"></span>
+                                            </div>
+                                        </template>
+                                        <template x-if="route.source !== 'dynamic'">
+                                            <span class="text-gray-400">-</span>
+                                        </template>
+                                    </td>
+                                    <td class="px-6 py-4 text-right">
                                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
                                             Advertised
                                         </span>
                                     </td>
-                                    <td class="px-6 py-4 text-right text-xs text-gray-400">DPI server</td>
                                 </tr>
                             </template>
                         </tbody>
                     </table>
                 </div>
                 <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 text-xs text-gray-500 flex justify-between">
-                    <span x-text="`Total: ${routes.length} routes (showing ${Math.min(routes.length, 200)})`">Total: 0 routes</span>
+                    <span x-text="`Showing ${Math.min(filteredRoutes.length, 200)} of ${filteredRoutes.length} routes`">Total: 0 routes</span>
                     <span x-text="`Updated: ${lastUpdated}`">Updated: --</span>
                 </div>
             </div>
