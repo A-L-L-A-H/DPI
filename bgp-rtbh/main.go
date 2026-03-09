@@ -1146,6 +1146,10 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	dynamicCount := len(m.dynamicRoutes)
 	m.dynamicMu.RUnlock()
 
+	m.mu.RLock()
+	routeCount := len(m.blacklisted)
+	m.mu.RUnlock()
+
 	sessionStats := m.getPeerStats()
 	connectedPeers := 0
 	for _, stat := range sessionStats {
@@ -1165,6 +1169,7 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"connected_peers":      connectedPeers,
 		"disconnected_peers":   disconnectedPeers,
 		"dynamic_routes_count": dynamicCount,
+		"route_count":          routeCount,
 		"status":               "running",
 	}
 	json.NewEncoder(w).Encode(status)

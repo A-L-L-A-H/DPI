@@ -1,923 +1,987 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NextBGP RTBH Dashboard</title>
+    <title>NextBGP RTBH Command Center</title>
     
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
     <!-- Tailwind Configuration -->
     <script>
         window.tailwindConfig = {
+            darkMode: 'class',
             theme: {
                 extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
                     colors: {
-                        primary: '#3b82f6',
+                        gray: {
+                            850: '#1f2937',
+                            900: '#111827',
+                            950: '#030712',
+                        },
+                        primary: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            900: '#1e3a8a',
+                        },
+                        danger: {
+                            500: '#ef4444',
+                            900: '#7f1d1d',
+                        }
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite',
                     }
                 }
             }
         }
     </script>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = window.tailwindConfig;
-    </script>
+    <script>tailwind.config = window.tailwindConfig;</script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <style>
-        .animate-pulse-slow {
-            animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-        }
         [x-cloak] { display: none !important; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111827; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #374151; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b5563; 
+        }
+
+        .glass-panel {
+            background: rgba(17, 24, 39, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(75, 85, 99, 0.4);
+        }
     </style>
 
     <!-- Dashboard Logic -->
     <script>
         function dashboard() {
             return {
+                sidebarOpen: false,
                 tab: 'dashboard',
-                stats: {},
+                darkMode: true,
+                stats: { route_count: 0, dynamic_routes_count: 0, peer_count: 0, connected_peers: 0 },
                 config: { local_as: 0, router_id: '', dynamic_duration: 5, min_threat_score: 40 },
                 routes: [],
                 filteredRoutes: [],
                 filterDynamic: false,
                 peers: [],
-                selectedPeer: null,
-                showPeerDetailModal: false,
-                lastUpdated: '--',
-                showAddPeerModal: false,
-                showEditPeerModal: false,
-                showConfigModal: false,
-                generatedConfig: '',
-                newPeer: { address: '', asn: '', route_types: ['all'] },
-                editingPeer: { old_address: '', address: '', asn: '', route_types: [] },
-                
-                // New UI Features
                 logs: [],
+                
+                // Search & Pagination
                 searchQuery: '',
                 currentPage: 1,
                 itemsPerPage: 50,
+                
+                // Modals
                 showManualBlackholeModal: false,
                 manualBlackhole: { prefix: '' },
+                showAddPeerModal: false,
+                showEditPeerModal: false,
+                showConfigModal: false,
+                showPeerDetailModal: false,
+                
+                // Forms
+                newPeer: { address: '', asn: '', route_types: ['all'] },
+                editingPeer: { old_address: '', address: '', asn: '', route_types: [] },
+                selectedPeer: null,
+                generatedConfig: '',
+                
+                // Charts
+                threatChart: null,
+                compositionChart: null,
+                chartHistory: [], // { time: 'HH:MM:SS', total: 0, dynamic: 0 }
                 
                 init() {
-                    console.log('Dashboard initialized');
                     this.fetchData();
-                    this._poller = setInterval(() => this.fetchData(), 5000);
+                    this.initCharts();
+                    
+                    // Poll every 5s
+                    setInterval(() => {
+                        this.fetchData();
+                    }, 5000);
+                },
+
+                toggleTheme() {
+                    this.darkMode = !this.darkMode;
+                    if (this.darkMode) {
+                        document.documentElement.classList.add('dark');
+                    } else {
+                        document.documentElement.classList.remove('dark');
+                    }
+                },
+
+                initCharts() {
+                    // Threat History Chart
+                    const ctxThreat = document.getElementById('threatChart').getContext('2d');
+                    this.threatChart = new Chart(ctxThreat, {
+                        type: 'line',
+                        data: {
+                            labels: [],
+                            datasets: [
+                                {
+                                    label: 'Total Blackholes',
+                                    data: [],
+                                    borderColor: '#ef4444',
+                                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                                    tension: 0.4,
+                                    fill: true,
+                                    borderWidth: 2
+                                },
+                                {
+                                    label: 'Dynamic Threats',
+                                    data: [],
+                                    borderColor: '#f59e0b',
+                                    backgroundColor: 'rgba(245, 158, 11, 0.05)',
+                                    borderDash: [5, 5],
+                                    tension: 0.4,
+                                    fill: true,
+                                    borderWidth: 2
+                                }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { labels: { color: '#9ca3af' } },
+                                tooltip: { mode: 'index', intersect: false }
+                            },
+                            scales: {
+                                y: {
+                                    beginAtZero: true,
+                                    grid: { color: 'rgba(75, 85, 99, 0.2)' },
+                                    ticks: { color: '#9ca3af' }
+                                },
+                                x: {
+                                    grid: { display: false },
+                                    ticks: { color: '#9ca3af', maxTicksLimit: 8 }
+                                }
+                            },
+                            interaction: {
+                                mode: 'nearest',
+                                axis: 'x',
+                                intersect: false
+                            }
+                        }
+                    });
+
+                    // Composition Chart
+                    const ctxComp = document.getElementById('compositionChart').getContext('2d');
+                    this.compositionChart = new Chart(ctxComp, {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['Static List', 'Dynamic Threats'],
+                            datasets: [{
+                                data: [0, 0],
+                                backgroundColor: ['#3b82f6', '#f59e0b'],
+                                borderWidth: 0,
+                                hoverOffset: 4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            plugins: {
+                                legend: { position: 'bottom', labels: { color: '#9ca3af', padding: 20 } }
+                            },
+                            cutout: '75%'
+                        }
+                    });
+                },
+
+                updateCharts() {
+                    const now = new Date().toLocaleTimeString();
+                    const total = this.stats.route_count || 0;
+                    const dynamic = this.stats.dynamic_routes_count || 0;
+                    const staticCount = Math.max(0, total - dynamic);
+
+                    // Update History Line Chart
+                    if (this.threatChart) {
+                        this.threatChart.data.labels.push(now);
+                        this.threatChart.data.datasets[0].data.push(total);
+                        this.threatChart.data.datasets[1].data.push(dynamic);
+                        
+                        // Keep last 20 points
+                        if (this.threatChart.data.labels.length > 20) {
+                            this.threatChart.data.labels.shift();
+                            this.threatChart.data.datasets[0].data.shift();
+                            this.threatChart.data.datasets[1].data.shift();
+                        }
+                        this.threatChart.update('none'); // efficient update
+                    }
+
+                    // Update Doughnut Chart
+                    if (this.compositionChart) {
+                        this.compositionChart.data.datasets[0].data = [staticCount, dynamic];
+                        this.compositionChart.update();
+                    }
                 },
 
                 async fetchData() {
                     if (document.hidden) return;
                     try {
-                        const tasks = [this.fetchStatus(), this.fetchLogs()];
-                        if (this.tab === 'dashboard') {
-                            tasks.push(this.fetchRoutes());
-                        }
-                        if (this.tab === 'peers') {
-                            tasks.push(this.fetchPeers(), this.fetchConfig());
-                        }
-                        if (this.tab === 'settings') {
-                            tasks.push(this.fetchConfig());
-                        }
-                        await Promise.all(tasks);
-                        this.lastUpdated = new Date().toLocaleTimeString();
-                    } catch (e) {
-                        console.error('Fetch error:', e);
-                    }
-                },
-
-                async fetchLogs() {
-                    try {
-                        const res = await fetch('/api/logs');
-                        if (!res.ok) throw new Error(res.statusText);
-                        this.logs = await res.json() || [];
-                    } catch (e) { console.error('Logs fetch error:', e); }
-                },
-
-                get paginatedRoutes() {
-                    let routes = this.filteredRoutes;
-                    if (this.searchQuery) {
-                        const lower = this.searchQuery.toLowerCase();
-                        routes = routes.filter(r => r.prefix.toLowerCase().includes(lower));
-                    }
-                    
-                    const start = (this.currentPage - 1) * this.itemsPerPage;
-                    const end = start + this.itemsPerPage;
-                    return routes.slice(start, end);
-                },
-
-                get totalPages() {
-                    let count = this.filteredRoutes.length;
-                    if (this.searchQuery) {
-                        count = this.filteredRoutes.filter(r => r.prefix.toLowerCase().includes(this.searchQuery.toLowerCase())).length;
-                    }
-                    return Math.ceil(count / this.itemsPerPage);
-                },
-
-                async addManualBlackhole() {
-                    if (!this.manualBlackhole.prefix) return;
-                    
-                    try {
-                        const res = await fetch('/api/routes', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(this.manualBlackhole)
-                        });
+                        // Parallel fetch
+                        await Promise.all([
+                            this.fetchStatus(),
+                            this.fetchLogs(),
+                            (this.tab === 'dashboard' || this.tab === 'peers') ? this.fetchRoutes() : null,
+                            (this.tab === 'peers') ? this.fetchPeers() : null,
+                            (this.tab === 'settings') ? this.fetchConfig() : null
+                        ]);
                         
-                        if (res.ok) {
-                            alert('Manual blackhole added successfully.');
-                            this.showManualBlackholeModal = false;
-                            this.manualBlackhole = { prefix: '' };
-                            await this.fetchRoutes();
-                            await this.fetchLogs();
-                        } else {
-                            alert('Failed to add blackhole: ' + await res.text());
-                        }
+                        this.updateCharts();
+
                     } catch (e) {
-                        alert('Error adding blackhole: ' + e.message);
+                        console.error('Fetch cycle error:', e);
                     }
                 },
 
+                // --- API Calls ---
                 async fetchStatus() {
-                    try {
-                        const res = await fetch('/api/status');
-                        if (!res.ok) throw new Error(res.statusText);
-                        this.stats = await res.json();
-                    } catch (e) { console.error('Status fetch error:', e); }
-                },
-
-                async fetchConfig() {
-                    if (this.tab !== 'settings' && this.tab !== 'peers') return;
-                    try {
-                        const res = await fetch('/api/config');
-                        if (!res.ok) throw new Error(res.statusText);
+                    const res = await fetch('/api/status');
+                    if (res.ok) {
                         const data = await res.json();
-                        if (!this.config.local_as) this.config.local_as = data.local_as;
-                        if (!this.config.router_id) this.config.router_id = data.router_id;
-                        if (data.dynamic_duration) this.config.dynamic_duration = data.dynamic_duration;
-                        if (data.min_threat_score) this.config.min_threat_score = data.min_threat_score;
-                    } catch (e) { console.error('Config fetch error:', e); }
+                        this.stats = { ...this.stats, ...data };
+                    }
+                },
+                
+                async fetchLogs() {
+                    const res = await fetch('/api/logs');
+                    if (res.ok) this.logs = await res.json() || [];
                 },
 
                 async fetchRoutes() {
-                    try {
-                        const res = await fetch('/api/routes');
-                        if (!res.ok) throw new Error(res.statusText);
+                    const res = await fetch('/api/routes');
+                    if (res.ok) {
                         const data = await res.json();
                         this.routes = data.routes || [];
-                        this.stats.route_count = this.routes.length;
+                        // Update stats locally just in case
+                        this.stats.route_count = this.routes.length; 
                         this.applyFilter();
-                    } catch (e) { console.error('Routes fetch error:', e); }
+                    }
                 },
 
-                applyFilter() {
-                    if (this.filterDynamic) {
-                        this.filteredRoutes = this.routes.filter(r => r.source === 'dynamic');
-                    } else {
-                        this.filteredRoutes = this.routes;
+                async fetchPeers() {
+                    const res = await fetch('/api/peers');
+                    if (res.ok) this.peers = await res.json() || [];
+                },
+
+                async fetchConfig() {
+                    const res = await fetch('/api/config');
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.config = { ...this.config, ...data };
                     }
+                },
+
+                // --- Actions ---
+                async addManualBlackhole() {
+                    if (!this.manualBlackhole.prefix) return;
+                    try {
+                        const res = await fetch('/api/routes', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify(this.manualBlackhole)
+                        });
+                        if (res.ok) {
+                            this.showManualBlackholeModal = false;
+                            this.manualBlackhole.prefix = '';
+                            this.fetchData();
+                            this.showNotification('Success', 'IP Blackholed successfully', 'success');
+                        } else {
+                            this.showNotification('Error', await res.text(), 'error');
+                        }
+                    } catch (e) { this.showNotification('Error', e.message, 'error'); }
+                },
+
+                async saveConfig() {
+                    if (!confirm('Saving configuration will RESTART the service. Continue?')) return;
+                    try {
+                        const res = await fetch('/api/config', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify(this.config)
+                        });
+                        if (res.ok) {
+                            alert('Configuration saved. Service is restarting...');
+                            setTimeout(() => window.location.reload(), 3000);
+                        } else {
+                            alert('Failed: ' + await res.text());
+                        }
+                    } catch (e) { alert('Error: ' + e.message); }
+                },
+                
+                // Peer Actions
+                async addPeer() {
+                    try {
+                        const res = await fetch('/api/peers', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify(this.newPeer)
+                        });
+                        if (res.ok) {
+                            this.generateMikrotikConfig(this.newPeer.address, this.newPeer.asn);
+                            this.showAddPeerModal = false;
+                            this.showConfigModal = true;
+                            this.newPeer = { address: '', asn: '', route_types: ['all'] };
+                            this.fetchPeers();
+                        } else {
+                            alert(await res.text());
+                        }
+                    } catch (e) { alert(e.message); }
+                },
+                
+                async deletePeer(address) {
+                    if(!confirm('Remove peer ' + address + '?')) return;
+                    const res = await fetch('/api/peers?address=' + address, { method: 'DELETE' });
+                    if(res.ok) this.fetchPeers();
+                },
+
+                async updatePeer() {
+                     const res = await fetch('/api/peers', {
+                        method: 'PUT',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(this.editingPeer)
+                    });
+                    if(res.ok) {
+                        this.showEditPeerModal = false;
+                        this.fetchPeers();
+                    } else {
+                        alert(await res.text());
+                    }
+                },
+
+                // --- Helpers ---
+                applyFilter() {
+                    this.filteredRoutes = this.filterDynamic 
+                        ? this.routes.filter(r => r.source === 'dynamic') 
+                        : this.routes;
                 },
                 
                 toggleDynamicFilter() {
                     this.filterDynamic = !this.filterDynamic;
                     this.applyFilter();
                 },
-
-                formatTime(isoString) {
-                    if (!isoString) return '-';
-                    return new Date(isoString).toLocaleTimeString();
-                },
                 
-                getTimeRemaining(isoString) {
-                    if (!isoString) return '';
-                    const end = new Date(isoString).getTime();
-                    const now = new Date().getTime();
-                    const diff = Math.round((end - now) / 60000); // minutes
-                    if (diff <= 0) return 'Expiring...';
-                    return `${diff} min left`;
-                },
-
-                async fetchPeers() {
-                    try {
-                        const res = await fetch('/api/peers');
-                        if (!res.ok) throw new Error(res.statusText);
-                        this.peers = await res.json() || [];
-                    } catch (e) { console.error('Peers fetch error:', e); }
-                },
-
-                async saveConfig() {
-                    if (!confirm('Saving configuration will RESTART the service. Brief downtime will occur. Continue?')) return;
-
-                    try {
-                        const res = await fetch('/api/config', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(this.config)
-                        });
-                        
-                        if (res.ok) {
-                            alert('Configuration saved. Service is restarting, please wait a moment and refresh.');
-                            setTimeout(() => window.location.reload(), 3000);
-                        } else {
-                            alert('Failed to save config: ' + await res.text());
-                        }
-                    } catch (e) {
-                        alert('Error saving config: ' + e.message);
+                get paginatedRoutes() {
+                    let routes = this.filteredRoutes;
+                    if (this.searchQuery) {
+                        const lower = this.searchQuery.toLowerCase();
+                        routes = routes.filter(r => r.prefix.toLowerCase().includes(lower));
                     }
+                    const start = (this.currentPage - 1) * this.itemsPerPage;
+                    return routes.slice(start, start + this.itemsPerPage);
                 },
 
-                async addPeer() {
-                    if (!this.newPeer.address || !this.newPeer.asn) return;
-                    
-                    try {
-                        const res = await fetch('/api/peers', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(this.newPeer)
-                        });
-                        
-                        if (res.ok) {
-                            // Show generated config
-                            this.generateMikrotikConfig(this.newPeer.address, this.newPeer.asn);
-                            this.showAddPeerModal = false;
-                            this.showConfigModal = true;
-                            
-                            this.newPeer = { address: '', asn: '', route_types: ['all'] };
-                            await this.fetchPeers();
-                            await this.fetchStatus();
-                        } else {
-                            alert('Failed to add peer: ' + await res.text());
-                        }
-                    } catch (e) {
-                        alert('Error adding peer: ' + e.message);
-                    }
+                get totalPages() {
+                    const count = this.searchQuery 
+                        ? this.filteredRoutes.filter(r => r.prefix.toLowerCase().includes(this.searchQuery.toLowerCase())).length 
+                        : this.filteredRoutes.length;
+                    return Math.ceil(count / this.itemsPerPage);
                 },
 
-                async deletePeer(address) {
-                    if (!confirm(`Are you sure you want to remove peer ${address}?`)) return;
-                    
-                    try {
-                        const res = await fetch(`/api/peers?address=${address}`, {
-                            method: 'DELETE'
-                        });
-                        
-                        if (res.ok) {
-                            await this.fetchPeers();
-                            await this.fetchStatus();
-                        } else {
-                            alert('Failed to remove peer');
-                        }
-                    } catch (e) {
-                        alert('Error removing peer: ' + e.message);
-                    }
-                },
-
-                openEditPeer(peer) {
-                    this.editingPeer = {
-                        old_address: peer.address,
-                        address: peer.address,
-                        asn: peer.asn,
-                        route_types: peer.route_types ? [...peer.route_types] : ['all']
-                    };
-                    // Ensure default if empty
-                    if (this.editingPeer.route_types.length === 0) {
-                        this.editingPeer.route_types = ['all'];
-                    }
-                    this.showEditPeerModal = true;
-                },
-
-                openPeerDetail(peer) {
-                    this.selectedPeer = JSON.parse(JSON.stringify(peer)); // Deep copy to avoid reference issues
-                    this.showPeerDetailModal = true;
-                },
-
-                async updatePeer() {
-                    if (!this.editingPeer.address || !this.editingPeer.asn) return;
-                    try {
-                        const res = await fetch('/api/peers', {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(this.editingPeer)
-                        });
-
-                        if (res.ok) {
-                            this.showEditPeerModal = false;
-                            this.editingPeer = { old_address: '', address: '', asn: '', route_types: [] };
-                            await this.fetchPeers();
-                            await this.fetchStatus();
-                        } else {
-                            alert('Failed to update peer: ' + await res.text());
-                        }
-                    } catch (e) {
-                        alert('Error updating peer: ' + e.message);
-                    }
+                formatTime(iso) { return iso ? new Date(iso).toLocaleTimeString() : '-'; },
+                
+                getTimeRemaining(iso) {
+                    if (!iso) return '';
+                    const min = Math.round((new Date(iso) - new Date()) / 60000);
+                    return min <= 0 ? 'Expiring...' : min + 'm left';
                 },
 
                 peerStateLabel(peer) {
-                    if (peer.connected) return 'Connected';
-                    if (!peer.session_state) return 'Idle';
-                    return peer.session_state.replace('SESSION_STATE_', '');
+                    if (peer.connected) return 'Established';
+                    return peer.session_state ? peer.session_state.replace('SESSION_STATE_', '') : 'Idle';
                 },
 
-                generateMikrotikConfig(peerIp, peerAsn) {
-                    // GoBGP Server Info (Remote for MikroTik)
+                generateMikrotikConfig(ip, asn) {
                     const serverAs = this.config.local_as || this.stats.local_as || 65001;
-                    const serverIp = this.config.router_id || this.stats.router_id || '192.168.1.100';
-                    
-                    // MikroTik Info (Local for MikroTik)
-                    const mtAs = peerAsn;
-                    const mtId = peerIp;
-
-                    this.generatedConfig = `# MikroTik RouterOS v7 RTBH Configuration
-# 1. Create Blackhole Route
-/ip/route/add dst-address=192.0.2.1/32 blackhole comment="RTBH Blackhole Next-Hop"
-
-# 2. Filter Rules
-/routing/filter/rule/add chain=RTBH-IN rule="if (bgp-next-hop == 192.0.2.1) { accept; }"
-/routing/filter/rule/add chain=RTBH-IN rule="reject;"
-
-# 3. BGP Connection
-# Note: No need to create 'Instance'. Setting 'as=${mtAs}' will match existing default instance.
-/routing/bgp/connection/add name="GoBGP-RTBH" \\
-    remote.address=${serverIp} .as=${serverAs} \\
-    local.role=ebgp \\
-    as=${mtAs} router-id=${mtId} \\
-    input.filter=RTBH-IN connect=yes listen=yes
-`;
+                    const serverIp = this.config.router_id || this.stats.router_id || 'SERVER_IP';
+                    this.generatedConfig = `/routing bgp connection add name="GoBGP-RTBH" remote.address=${serverIp} .as=${serverAs} local.role=ebgp as=${asn} router-id=${ip} input.filter=RTBH-IN connect=yes listen=yes`;
                 },
                 
                 copyConfig() {
-                    navigator.clipboard.writeText(this.generatedConfig).then(() => {
-                        alert('Configuration copied to clipboard!');
-                    });
+                    navigator.clipboard.writeText(this.generatedConfig);
+                    this.showNotification('Copied', 'Config copied to clipboard', 'success');
+                },
+                
+                showNotification(title, msg, type) {
+                    // Simple alert for now, could be a toast
+                    console.log(`[${type}] ${title}: ${msg}`);
+                },
+                
+                openPeerDetail(peer) {
+                    this.selectedPeer = JSON.parse(JSON.stringify(peer));
+                    this.showPeerDetailModal = true;
+                },
+                
+                openEditPeer(peer) {
+                    this.editingPeer = { 
+                        old_address: peer.address, 
+                        address: peer.address, 
+                        asn: peer.asn, 
+                        route_types: peer.route_types ? [...peer.route_types] : ['all'] 
+                    };
+                    this.showEditPeerModal = true;
                 }
             }
         }
     </script>
     
-    <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
 </head>
-<body class="bg-gray-50 min-h-screen font-sans text-gray-900" x-data="dashboard()">
-    
-    <!-- Navigation -->
-    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50 shadow-sm">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex">
-                    <div class="flex-shrink-0 flex items-center">
-                        <span class="text-xl font-bold text-gray-800 tracking-tight cursor-default">🛡️ GoBGP <span class="text-primary">RTBH</span></span>
+<body class="bg-gray-100 dark:bg-gray-950 text-gray-900 dark:text-gray-100 font-sans h-screen overflow-hidden" x-data="dashboard()">
+
+    <div class="flex h-full">
+        <!-- Sidebar -->
+        <aside class="w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col transition-all duration-300" :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'">
+            <div class="h-16 flex items-center px-6 border-b border-gray-200 dark:border-gray-800">
+                <div class="flex items-center gap-3">
+                    <div class="bg-primary-600 p-1.5 rounded-lg">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
                     </div>
-                    <!-- Desktop Menu -->
-                    <div class="hidden sm:ml-6 sm:flex sm:space-x-8">
-                        <button type="button" @click="tab = 'dashboard'" :class="{'border-primary text-gray-900': tab === 'dashboard', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'dashboard'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 focus:outline-none">
-                            Dashboard
-                        </button>
-                        <button type="button" @click="tab = 'peers'" :class="{'border-primary text-gray-900': tab === 'peers', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'peers'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 focus:outline-none">
-                            Peers Management
-                        </button>
-                        <button type="button" @click="tab = 'settings'" :class="{'border-primary text-gray-900': tab === 'settings', 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300': tab !== 'settings'}" class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors duration-200 focus:outline-none">
-                            Settings
-                        </button>
-                    </div>
-                </div>
-                <div class="flex items-center">
-                    <div class="flex items-center space-x-2 bg-green-50 px-3 py-1 rounded-full border border-green-100">
-                        <span class="relative flex h-2.5 w-2.5">
-                          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                          <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500"></span>
-                        </span>
-                        <span class="text-xs font-medium text-green-700">System Online</span>
-                    </div>
-                    <!-- Mobile Menu Button (Visible on small screens) -->
-                    <div class="sm:hidden ml-4 flex items-center">
-                         <span class="text-xs text-gray-400 italic">Menu hidden on mobile (expand window)</span>
-                    </div>
+                    <span class="text-lg font-bold tracking-tight">GoBGP <span class="text-primary-500">RTBH</span></span>
                 </div>
             </div>
-        </div>
 
-        <!-- Peer Detail Modal -->
-        <div x-show="showPeerDetailModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true" style="display: none;">
-            <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-                <div x-show="showPeerDetailModal" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showPeerDetailModal = false"></div>
-                <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-                <div x-show="showPeerDetailModal" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
-                    <div class="hidden sm:block absolute top-0 right-0 pt-4 pr-4">
-                        <button type="button" @click="showPeerDetailModal = false" class="bg-white rounded-md text-gray-400 hover:text-gray-500 focus:outline-none">
-                            <span class="sr-only">Close</span>
-                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
+            <nav class="flex-1 px-4 py-6 space-y-1">
+                <a href="#" @click.prevent="tab = 'dashboard'" :class="tab === 'dashboard' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'" class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+                    Dashboard
+                </a>
+                <a href="#" @click.prevent="tab = 'peers'" :class="tab === 'peers' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'" class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                    Peers & Neighbors
+                    <span class="ml-auto bg-gray-100 dark:bg-gray-800 py-0.5 px-2 rounded-full text-xs font-mono" x-text="peers.length">0</span>
+                </a>
+                <a href="#" @click.prevent="tab = 'settings'" :class="tab === 'settings' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'" class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    System Config
+                </a>
+            </nav>
+
+            <div class="p-4 border-t border-gray-200 dark:border-gray-800">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">System Online</span>
                     </div>
-                    <div class="sm:flex sm:items-start">
-                        <div class="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left w-full">
-                            <h3 class="text-lg leading-6 font-medium text-gray-900" id="modal-title">
-                                Peer Statistics
-                            </h3>
-                            <div class="mt-4" x-show="selectedPeer">
-                                <dl class="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
-                                    <div class="sm:col-span-1">
-                                        <dt class="text-sm font-medium text-gray-500">Neighbor Address</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.address || '-'"></dd>
+                    <button @click="toggleTheme()" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                        <svg x-show="!darkMode" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
+                        <svg x-show="darkMode" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col h-full overflow-hidden bg-gray-50 dark:bg-gray-950 relative">
+            
+            <!-- Mobile Header -->
+            <div class="md:hidden h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 z-10">
+                <span class="font-bold text-lg dark:text-white">GoBGP RTBH</span>
+                <button @click="sidebarOpen = !sidebarOpen" class="text-gray-500">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                </button>
+            </div>
+
+            <!-- Scrollable Content -->
+            <div class="flex-1 overflow-y-auto p-4 sm:p-8">
+                
+                <!-- Dashboard View -->
+                <div x-show="tab === 'dashboard'" class="space-y-6 max-w-7xl mx-auto">
+                    
+                    <!-- Top Stats -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <!-- Active Blackholes -->
+                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden group">
+                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-red-500 to-red-600"></div>
+                            <div class="flex justify-between items-start mb-4">
+                                <div>
+                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Active Blackholes</p>
+                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.route_count">0</h3>
+                                </div>
+                                <div class="p-2 bg-red-50 dark:bg-red-900/20 rounded-lg text-red-600 dark:text-red-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+                                </div>
+                            </div>
+                            <div class="flex items-center text-xs text-red-600 dark:text-red-400">
+                                <span class="flex h-2 w-2 relative mr-2">
+                                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                                    <span class="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                                </span>
+                                Live Mitigation
+                            </div>
+                        </div>
+
+                        <!-- Dynamic Threats -->
+                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
+                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-yellow-500 to-yellow-600"></div>
+                            <div class="flex justify-between items-start mb-4">
+                                <div>
+                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Dynamic Threats</p>
+                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.dynamic_routes_count">0</h3>
+                                </div>
+                                <div class="p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg text-yellow-600 dark:text-yellow-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                                </div>
+                            </div>
+                            <p class="text-xs text-gray-500 dark:text-gray-400">Auto-expiring in <span x-text="config.dynamic_duration">5</span>m</p>
+                        </div>
+
+                        <!-- Peers -->
+                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden">
+                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-blue-500 to-blue-600"></div>
+                            <div class="flex justify-between items-start mb-4">
+                                <div>
+                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">BGP Neighbors</p>
+                                    <div class="flex items-baseline space-x-2">
+                                        <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.connected_peers">0</h3>
+                                        <span class="text-sm text-gray-400" x-text="`/ ${stats.peer_count}`">/ 0</span>
                                     </div>
-                                    <div class="sm:col-span-1">
-                                        <dt class="text-sm font-medium text-gray-500">Remote ASN</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.asn ? `AS${selectedPeer.asn}` : '-'"></dd>
-                                    </div>
-                                    <div class="sm:col-span-1">
-                                        <dt class="text-sm font-medium text-gray-500">Session State</dt>
-                                        <dd class="mt-1">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium" :class="selectedPeer?.connected ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'" x-text="selectedPeer?.session_state || 'IDLE'"></span>
-                                        </dd>
-                                    </div>
-                                    <div class="sm:col-span-1">
-                                        <dt class="text-sm font-medium text-gray-500">Router ID</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.stats?.router_id || '-'"></dd>
-                                    </div>
-                                    <div class="sm:col-span-1">
-                                        <dt class="text-sm font-medium text-gray-500">Uptime</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.stats?.uptime || '-'"></dd>
-                                    </div>
-                                    <div class="sm:col-span-1">
-                                        <dt class="text-sm font-medium text-gray-500">Downtime</dt>
-                                        <dd class="mt-1 text-sm text-gray-900" x-text="selectedPeer?.stats?.downtime || '-'"></dd>
-                                    </div>
-                                    <div class="sm:col-span-2 border-t border-gray-100 pt-4">
-                                        <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">IPv4 Unicast Routes</h4>
-                                        <div class="grid grid-cols-2 gap-4">
-                                            <div class="bg-gray-50 p-3 rounded-lg text-center">
-                                                <div class="text-xs text-gray-500">Advertised (Sent)</div>
-                                                <div class="text-xl font-bold text-blue-600" x-text="selectedPeer?.stats?.advertised || 0">0</div>
-                                            </div>
-                                            <div class="bg-gray-50 p-3 rounded-lg text-center">
-                                                <div class="text-xs text-gray-500">Received (Accepted)</div>
-                                                <div class="text-xl font-bold text-green-600" x-text="selectedPeer?.stats?.received || 0">0</div>
-                                            </div>
+                                </div>
+                                <div class="p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg text-blue-600 dark:text-blue-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                                </div>
+                            </div>
+                            <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-1.5 mt-2">
+                                <div class="bg-blue-500 h-1.5 rounded-full transition-all duration-500" :style="`width: ${stats.peer_count > 0 ? (stats.connected_peers / stats.peer_count)*100 : 0}%`"></div>
+                            </div>
+                        </div>
+
+                        <!-- Local Config -->
+                        <div class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900">
+                            <div class="flex justify-between items-start mb-4">
+                                <div>
+                                    <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Local ASN</p>
+                                    <h3 class="text-3xl font-bold text-gray-900 dark:text-white mt-1" x-text="stats.local_as || '---'">---</h3>
+                                </div>
+                                <div class="p-2 bg-gray-50 dark:bg-gray-800 rounded-lg text-gray-600 dark:text-gray-400">
+                                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                                </div>
+                            </div>
+                            <p class="text-xs font-mono text-gray-500 dark:text-gray-400 truncate" x-text="stats.router_id || 'ID: ---'">ID: ---</p>
+                        </div>
+                    </div>
+
+                    <!-- Analytics Section (New) -->
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <!-- Main Chart -->
+                        <div class="lg:col-span-2 glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm">
+                            <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-4">Threat Mitigation History</h4>
+                            <div class="h-64">
+                                <canvas id="threatChart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Side Widgets -->
+                        <div class="space-y-6">
+                            <!-- Composition -->
+                            <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm">
+                                <h4 class="text-sm font-semibold text-gray-900 dark:text-white mb-2">Blackhole Composition</h4>
+                                <div class="h-40">
+                                    <canvas id="compositionChart"></canvas>
+                                </div>
+                            </div>
+                            
+                            <!-- Logs Widget -->
+                            <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex flex-col shadow-sm h-48">
+                                <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 rounded-t-xl">
+                                    <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Live Logs</h4>
+                                </div>
+                                <div class="flex-1 overflow-y-auto p-2 space-y-1 font-mono text-xs">
+                                    <template x-if="logs.length === 0">
+                                        <div class="text-center text-gray-500 mt-4 italic">No activity recorded</div>
+                                    </template>
+                                    <template x-for="log in logs" :key="log.timestamp">
+                                        <div class="flex space-x-2 px-2 py-1 hover:bg-gray-50 dark:hover:bg-gray-800 rounded">
+                                            <span class="text-gray-400 whitespace-nowrap" x-text="formatTime(log.timestamp)"></span>
+                                            <span :class="{
+                                                'text-blue-500': log.type === 'info',
+                                                'text-yellow-500': log.type === 'warning',
+                                                'text-red-500': log.type === 'danger' || log.type === 'error'
+                                            }" x-text="log.message"></span>
                                         </div>
-                                    </div>
-                                </dl>
+                                    </template>
+                                </div>
                             </div>
                         </div>
                     </div>
-                    <div class="mt-5 sm:mt-4 sm:flex sm:flex-row-reverse">
-                        <button type="button" class="w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none sm:ml-3 sm:w-auto sm:text-sm" @click="showPeerDetailModal = false">
-                            Close
+
+                    <!-- Routes Table -->
+                    <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row justify-between items-center gap-4">
+                            <h3 class="text-lg font-bold text-gray-900 dark:text-white">Active Routes</h3>
+                            
+                            <div class="flex items-center space-x-3 w-full sm:w-auto">
+                                <div class="relative flex-1 sm:flex-none">
+                                    <input type="text" x-model="searchQuery" placeholder="Search prefix..." class="w-full pl-9 pr-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-sm focus:ring-2 focus:ring-primary-500 dark:text-white focus:outline-none transition-shadow">
+                                    <svg class="w-4 h-4 text-gray-400 absolute left-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                                </div>
+                                
+                                <button @click="toggleDynamicFilter()" :class="filterDynamic ? 'bg-yellow-100 text-yellow-700 border-yellow-200' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700'" class="px-3 py-2 border rounded-lg text-xs font-medium transition-colors">
+                                    Dynamic Only
+                                </button>
+                                
+                                <button @click="showManualBlackholeModal = true" class="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold transition-colors shadow-lg shadow-red-500/30">
+                                    Block IP +
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="bg-gray-50 dark:bg-gray-800/50 text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
+                                        <th class="px-6 py-3 font-semibold">Network Prefix</th>
+                                        <th class="px-6 py-3 font-semibold">Source</th>
+                                        <th class="px-6 py-3 font-semibold">Expiration</th>
+                                        <th class="px-6 py-3 font-semibold text-right">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200 dark:divide-gray-800">
+                                    <template x-if="paginatedRoutes.length === 0">
+                                        <tr>
+                                            <td colspan="4" class="px-6 py-12 text-center text-gray-500 dark:text-gray-400 italic">
+                                                No routes found.
+                                            </td>
+                                        </tr>
+                                    </template>
+                                    <template x-for="route in paginatedRoutes" :key="route.prefix">
+                                        <tr class="group hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                                            <td class="px-6 py-4 font-mono text-sm font-medium text-primary-600 dark:text-primary-400" x-text="route.prefix"></td>
+                                            <td class="px-6 py-4">
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium" :class="route.source === 'dynamic' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300'">
+                                                    <span x-text="route.source === 'dynamic' ? 'Dynamic Alert' : 'DPI List'"></span>
+                                                </span>
+                                            </td>
+                                            <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
+                                                <template x-if="route.source === 'dynamic'">
+                                                    <div class="flex flex-col">
+                                                        <span class="font-medium text-gray-900 dark:text-white" x-text="getTimeRemaining(route.expires_at)"></span>
+                                                        <span class="text-xs text-gray-400" x-text="formatTime(route.expires_at)"></span>
+                                                    </div>
+                                                </template>
+                                                <template x-if="route.source !== 'dynamic'">
+                                                    <span class="text-gray-400">-</span>
+                                                </template>
+                                            </td>
+                                            <td class="px-6 py-4 text-right">
+                                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
+                                                    <span class="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5"></span>
+                                                    Advertised
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <!-- Pagination -->
+                        <div class="px-6 py-4 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between">
+                            <span class="text-xs text-gray-500 dark:text-gray-400" x-text="`Page ${currentPage} of ${totalPages || 1}`"></span>
+                            <div class="flex space-x-2">
+                                <button @click="currentPage--" :disabled="currentPage === 1" class="px-3 py-1 text-xs border border-gray-300 dark:border-gray-700 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-700">Prev</button>
+                                <button @click="currentPage++" :disabled="currentPage >= totalPages" class="px-3 py-1 text-xs border border-gray-300 dark:border-gray-700 rounded bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-50 dark:hover:bg-gray-700">Next</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Peers View -->
+                <div x-show="tab === 'peers'" class="max-w-7xl mx-auto" x-cloak>
+                    <div class="flex justify-between items-center mb-6">
+                        <div>
+                            <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Peers & Neighbors</h2>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">Manage BGP sessions with your edge routers</p>
+                        </div>
+                        <button @click="showAddPeerModal = true" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg shadow-primary-500/30 font-medium text-sm flex items-center">
+                            <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                            Add Neighbor
                         </button>
                     </div>
-                </div>
-            </div>
-        </div>
-    </nav>
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        
-        <!-- Dashboard Tab -->
-        <div x-show="tab === 'dashboard'" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
-            <!-- Stats Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-                <!-- Active Blackholes -->
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
-                    <div class="p-3 rounded-lg bg-red-50 text-red-600">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-medium text-gray-500">Active Blackholes</div>
-                        <div class="text-2xl font-bold text-gray-900" x-text="stats.route_count || 0">0</div>
-                        <div class="text-xs text-gray-400">Synced from DPI server</div>
-                    </div>
-                </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <template x-for="peer in peers" :key="peer.address">
+                            <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm hover:border-primary-500 transition-colors group relative">
+                                <div class="absolute top-4 right-4 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button @click="openEditPeer(peer)" class="text-gray-400 hover:text-blue-500"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg></button>
+                                    <button @click="deletePeer(peer.address)" class="text-gray-400 hover:text-red-500"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                                </div>
+                                
+                                <div class="flex items-center space-x-3 mb-4">
+                                    <div class="p-3 rounded-lg" :class="peer.connected ? 'bg-green-100 dark:bg-green-900/30 text-green-600' : 'bg-red-100 dark:bg-red-900/30 text-red-600'">
+                                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-lg font-bold text-gray-900 dark:text-white" x-text="peer.address"></h3>
+                                        <p class="text-xs text-gray-500 dark:text-gray-400 font-mono" x-text="`AS${peer.asn}`"></p>
+                                    </div>
+                                </div>
+                                
+                                <div class="space-y-3 border-t border-gray-100 dark:border-gray-800 pt-4">
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-500 dark:text-gray-400">State</span>
+                                        <span class="font-medium" :class="peer.connected ? 'text-green-500' : 'text-red-500'" x-text="peerStateLabel(peer)"></span>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-500 dark:text-gray-400">Sent Routes</span>
+                                        <span class="font-mono text-gray-900 dark:text-white" x-text="peer.stats?.advertised || 0">0</span>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-500 dark:text-gray-400">Uptime</span>
+                                        <span class="font-mono text-gray-900 dark:text-white" x-text="peer.stats?.uptime || '-'">-</span>
+                                    </div>
+                                </div>
 
-                <!-- Dynamic Routes -->
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
-                    <div class="p-3 rounded-lg bg-yellow-50 text-yellow-600">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-medium text-gray-500">Dynamic Threats</div>
-                        <div class="text-2xl font-bold text-gray-900" x-text="stats.dynamic_routes_count || 0">0</div>
-                        <div class="text-xs text-gray-400">Auto-expiring blackholes</div>
-                    </div>
-                </div>
-
-                <!-- Local AS Info -->
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
-                    <div class="p-3 rounded-lg bg-blue-50 text-blue-600">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-medium text-gray-500">Local Configuration</div>
-                        <div class="text-2xl font-bold text-gray-900" x-text="`AS${stats.local_as || '---'}`">AS---</div>
-                        <div class="text-xs text-gray-400" x-text="`Router ID: ${stats.router_id || '---'}`">Router ID: ---</div>
+                                <button @click="openPeerDetail(peer)" class="mt-4 w-full py-2 text-xs font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+                                    View Details
+                                </button>
+                            </div>
+                        </template>
                     </div>
                 </div>
 
-                <!-- Peers Count -->
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center space-x-4">
-                    <div class="p-3 rounded-lg bg-purple-50 text-purple-600">
-                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 005.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
-                    </div>
-                    <div>
-                        <div class="text-sm font-medium text-gray-500">Configured Peers</div>
-                        <div class="text-2xl font-bold text-gray-900" x-text="stats.peer_count || 0">0</div>
-                        <div class="text-xs text-gray-400" x-text="`${stats.connected_peers || 0} connected / ${stats.peer_count || 0}`">0 connected / 0</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Recent Activity Widget -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 mb-8 overflow-hidden">
-                <div class="px-6 py-4 border-b border-gray-100 bg-gray-50/50">
-                    <h3 class="text-lg font-semibold text-gray-900">Recent Activity</h3>
-                </div>
-                <div class="max-h-48 overflow-y-auto p-4 space-y-2">
-                    <template x-if="logs.length === 0">
-                        <div class="text-sm text-gray-500 italic text-center">No recent activity</div>
-                    </template>
-                    <template x-for="log in logs" :key="log.timestamp">
-                        <div class="flex items-start space-x-3 text-sm">
-                            <span class="text-gray-400 whitespace-nowrap font-mono text-xs mt-0.5" x-text="formatTime(log.timestamp)"></span>
-                            <span :class="{
-                                'text-blue-600': log.type === 'info',
-                                'text-yellow-600': log.type === 'warning',
-                                'text-red-600': log.type === 'danger' || log.type === 'error'
-                            }" class="font-medium" x-text="log.message"></span>
+                <!-- Settings View -->
+                <div x-show="tab === 'settings'" class="max-w-2xl mx-auto" x-cloak>
+                    <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
+                        <div class="px-6 py-5 border-b border-gray-200 dark:border-gray-800">
+                            <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Global Configuration</h3>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">Update local BGP server settings. Changes require restart.</p>
                         </div>
-                    </template>
-                </div>
-            </div>
+                        <div class="p-6 space-y-6">
+                            <div class="grid grid-cols-2 gap-6">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Local ASN</label>
+                                    <input type="number" x-model.number="config.local_as" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Router ID</label>
+                                    <input type="text" x-model="config.router_id" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                </div>
+                            </div>
 
-            <!-- Routes Table -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 flex-wrap gap-4">
-                    <div>
-                        <h3 class="text-lg font-semibold text-gray-900">Blackhole Routes</h3>
-                        <p class="text-sm text-gray-500">Routes injected to peers via BGP</p>
-                    </div>
-                    <div class="flex items-center space-x-3 flex-wrap gap-2">
-                        <!-- Search Bar -->
-                        <input type="text" x-model="searchQuery" @input="currentPage = 1" placeholder="Search IP/CIDR..." class="text-sm border-gray-300 rounded-md shadow-sm focus:ring-primary focus:border-primary px-3 py-1.5 w-48">
-                        
-                        <button @click="toggleDynamicFilter()" :class="filterDynamic ? 'bg-yellow-100 text-yellow-800 border-yellow-200' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'" class="inline-flex items-center px-3 py-1.5 border rounded-md text-xs font-medium transition-colors focus:outline-none">
-                            <svg class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                            <span x-text="filterDynamic ? 'Showing Dynamic Only' : 'Show Dynamic Only'"></span>
-                        </button>
-                        
-                        <button @click="showManualBlackholeModal = true" class="inline-flex items-center px-3 py-1.5 border border-transparent rounded-md text-xs font-medium text-white bg-red-600 hover:bg-red-700 focus:outline-none shadow-sm">
-                            <svg class="w-3 h-3 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-                            Block IP
-                        </button>
-                    </div>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left">
-                        <thead class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-semibold">
-                            <tr>
-                                <th class="px-6 py-3">Network Prefix</th>
-                                <th class="px-6 py-3">Source</th>
-                                <th class="px-6 py-3">Expiration</th>
-                                <th class="px-6 py-3 text-right">Status</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-100">
-                            <template x-if="paginatedRoutes.length === 0">
-                                <tr>
-                                    <td colspan="4" class="px-6 py-12 text-center text-gray-500 italic">
-                                        No routes found matching current filter.
-                                    </td>
-                                </tr>
-                            </template>
-                            <template x-for="route in paginatedRoutes" :key="route.prefix">
-                                <tr class="hover:bg-gray-50/50 transition-colors" :class="route.source === 'dynamic' ? 'bg-yellow-50/30' : ''">
-                                    <td class="px-6 py-4 font-mono text-sm font-medium text-blue-600" x-text="route.prefix"></td>
-                                    <td class="px-6 py-4">
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium" :class="route.source === 'dynamic' ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-600'">
-                                            <span x-text="route.source === 'dynamic' ? 'Dynamic Alert' : 'DPI List'"></span>
-                                        </span>
-                                    </td>
-                                    <td class="px-6 py-4 text-sm text-gray-500">
-                                        <template x-if="route.source === 'dynamic'">
-                                            <div class="flex flex-col">
-                                                <span class="font-medium text-gray-900" x-text="getTimeRemaining(route.expires_at)"></span>
-                                                <span class="text-xs text-gray-400" x-text="formatTime(route.expires_at)"></span>
-                                            </div>
-                                        </template>
-                                        <template x-if="route.source !== 'dynamic'">
-                                            <span class="text-gray-400">-</span>
-                                        </template>
-                                    </td>
-                                    <td class="px-6 py-4 text-right">
-                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                                            Advertised
-                                        </span>
-                                    </td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-                
-                <!-- Pagination Controls -->
-                <div class="px-6 py-3 bg-gray-50 border-t border-gray-100 text-xs text-gray-500 flex justify-between items-center">
-                    <div>
-                        <span x-text="`Showing ${(currentPage-1)*itemsPerPage + 1} to ${Math.min(currentPage*itemsPerPage, filteredRoutes.length)} of ${filteredRoutes.length} routes`"></span>
-                    </div>
-                    <div class="flex space-x-2" x-show="totalPages > 1">
-                        <button @click="currentPage--" :disabled="currentPage === 1" class="px-3 py-1 border rounded bg-white hover:bg-gray-50 disabled:opacity-50">Prev</button>
-                        <span class="px-3 py-1" x-text="`Page ${currentPage} of ${totalPages}`"></span>
-                        <button @click="currentPage++" :disabled="currentPage === totalPages" class="px-3 py-1 border rounded bg-white hover:bg-gray-50 disabled:opacity-50">Next</button>
-                    </div>
-                </div>
-            </div>
-        </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Minimum Threat Score (0-100)</label>
+                                <input type="number" x-model.number="config.min_threat_score" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                            </div>
 
-        <!-- Peers Tab -->
-        <div x-show="tab === 'peers'" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden mb-6">
-                <div class="px-6 py-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-                    <div>
-                        <h3 class="text-lg font-semibold text-gray-900">BGP Neighbors</h3>
-                        <p class="text-sm text-gray-500">Manage your BGP peering configurations</p>
-                    </div>
-                    <button @click="showAddPeerModal = true" class="inline-flex items-center px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors">
-                        <svg class="-ml-1 mr-2 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
-                        Add Peer
-                    </button>
-                </div>
-                
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left">
-                        <thead class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider font-semibold">
-                            <tr>
-                                <th class="px-6 py-3">Neighbor Address</th>
-                                <th class="px-6 py-3">ASN</th>
-                                <th class="px-6 py-3">Status</th>
-                                <th class="px-6 py-3 text-right">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-100">
-                            <template x-if="peers.length === 0">
-                                <tr>
-                                    <td colspan="4" class="px-6 py-12 text-center text-gray-500 italic">
-                                        No peers configured. Add one to start peering.
-                                    </td>
-                                </tr>
-                            </template>
-                            <template x-for="peer in peers" :key="peer.address">
-                                <tr class="hover:bg-gray-50/50 transition-colors group">
-                                    <td class="px-6 py-4 font-mono text-sm font-medium text-gray-900" x-text="peer.address"></td>
-                                    <td class="px-6 py-4 font-mono text-sm text-gray-600" x-text="`AS${peer.asn}`"></td>
-                                    <td class="px-6 py-4 whitespace-nowrap">
-                                        <button @click="openPeerDetail(peer)" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium cursor-pointer hover:opacity-80 transition-opacity" :class="peer.connected ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'">
-                                            <span class="w-2 h-2 mr-1.5 rounded-full" :class="peer.connected ? 'bg-green-400' : 'bg-red-400'"></span>
-                                            <span x-text="peerStateLabel(peer)">IDLE</span>
-                                            <svg class="ml-1 w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                        </button>
-                                    </td>
-                                    <td class="px-6 py-4 text-right">
-                                        <button @click="openEditPeer(peer)" class="text-blue-500 hover:text-blue-700 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 font-medium text-sm mr-3">
-                                            Edit
-                                        </button>
-                                        <button @click="deletePeer(peer.address)" class="text-red-400 hover:text-red-600 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 font-medium text-sm">
-                                            Remove
-                                        </button>
-                                    </td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dynamic Duration (Minutes)</label>
+                                <input type="number" x-model.number="config.dynamic_duration" class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Time before auto-withdrawing a detected threat.</p>
+                            </div>
 
-        <!-- Settings Tab -->
-        <div x-show="tab === 'settings'" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0">
-            <div class="max-w-2xl mx-auto">
-                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div class="px-6 py-5 border-b border-gray-100 bg-gray-50/50">
-                        <h3 class="text-lg font-semibold text-gray-900">Global Configuration</h3>
-                        <p class="text-sm text-gray-500">Update local BGP server settings. <span class="text-red-500 font-medium">Changing these requires a restart.</span></p>
-                    </div>
-                    <div class="p-6 space-y-6">
-                        <div>
-                            <label for="local-as" class="block text-sm font-medium text-gray-700">Local ASN</label>
-                            <input type="number" x-model.number="config.local_as" id="local-as" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm">
-                            <p class="mt-1 text-xs text-gray-500">Autonomous System Number for this service.</p>
-                        </div>
-                        <div>
-                            <label for="router-id" class="block text-sm font-medium text-gray-700">Router ID</label>
-                            <input type="text" x-model="config.router_id" id="router-id" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm">
-                            <p class="mt-1 text-xs text-gray-500">Unique IP identifier for this BGP speaker (usually the host IP).</p>
-                        </div>
-
-                        <div>
-                            <label for="min-score" class="block text-sm font-medium text-gray-700">Minimum Threat Score</label>
-                            <input type="number" x-model.number="config.min_threat_score" id="min-score" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm" placeholder="40">
-                            <p class="mt-1 text-xs text-gray-500">Alerts below this score will be ignored (Default: 40).</p>
-                        </div>
-                        
-                        <div>
-                            <label for="dynamic-duration" class="block text-sm font-medium text-gray-700">Dynamic Blackhole Duration (Minutes)</label>
-                            <input type="number" x-model.number="config.dynamic_duration" id="dynamic-duration" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm" placeholder="5">
-                            <p class="mt-1 text-xs text-gray-500">How long to keep dynamically detected threats blackholed before auto-removal.</p>
-                        </div>
-                        
-                        <div class="pt-4 border-t border-gray-100 flex justify-end">
-                            <button @click="saveConfig()" class="inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-primary hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary transition-colors">
-                                Save & Restart Service
-                            </button>
+                            <div class="pt-4 flex justify-end">
+                                <button @click="saveConfig()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg font-medium text-sm transition-colors">
+                                    Save & Restart Service
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
+
             </div>
-        </div>
+        </main>
+    </div>
 
-    </main>
-
+    <!-- Modals -->
     <!-- Manual Blackhole Modal -->
-    <div x-show="showManualBlackholeModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="manual-modal-title" role="dialog" aria-modal="true" x-cloak>
-        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <div x-show="showManualBlackholeModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showManualBlackholeModal = false"></div>
-
-            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-
-            <div x-show="showManualBlackholeModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
-                <div>
-                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
-                        <svg class="h-6 w-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-                    </div>
-                    <div class="mt-3 text-center sm:mt-5">
-                        <h3 class="text-lg leading-6 font-medium text-gray-900" id="manual-modal-title">Manual Blackhole</h3>
-                        <div class="mt-2">
-                            <p class="text-sm text-gray-500">Manually block an IP or CIDR. It will be treated as a Dynamic Threat.</p>
-                        </div>
-                    </div>
-                    <div class="mt-5 sm:mt-6">
-                        <div>
-                            <label for="manual-prefix" class="block text-sm font-medium text-gray-700">IP or CIDR</label>
-                            <input type="text" x-model="manualBlackhole.prefix" id="manual-prefix" class="mt-1 shadow-sm focus:ring-red-500 focus:border-red-500 block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 1.2.3.4 or 1.2.3.0/24">
-                        </div>
-                    </div>
-                </div>
-                <div class="mt-5 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-3 sm:grid-flow-row-dense">
-                    <button type="button" @click="addManualBlackhole()" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-red-600 text-base font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 sm:col-start-2 sm:text-sm">
-                        Blackhole Now
-                    </button>
-                    <button type="button" @click="showManualBlackholeModal = false" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:mt-0 sm:col-start-1 sm:text-sm">
-                        Cancel
-                    </button>
+    <div x-show="showManualBlackholeModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showManualBlackholeModal = false"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+                <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-2">Block IP Address</h3>
+                <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Manually inject a blackhole route. It will be treated as a dynamic threat.</p>
+                
+                <input type="text" x-model="manualBlackhole.prefix" placeholder="e.g. 1.2.3.4 or 1.2.3.0/24" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-3 text-sm dark:text-white focus:ring-2 focus:ring-red-500 focus:outline-none mb-4">
+                
+                <div class="flex justify-end space-x-3">
+                    <button @click="showManualBlackholeModal = false" class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                    <button @click="addManualBlackhole()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium">Blackhole Now</button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Add Peer Modal -->
-    <div x-show="showAddPeerModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true" x-cloak>
-        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <div x-show="showAddPeerModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showAddPeerModal = false"></div>
-
-            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-
-            <div x-show="showAddPeerModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
-                <div>
-                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-blue-100">
-                        <svg class="h-6 w-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+    <div x-show="showAddPeerModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showAddPeerModal = false"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+                <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Add BGP Neighbor</h3>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor IP</label>
+                        <input type="text" x-model="newPeer.address" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
-                    <div class="mt-3 text-center sm:mt-5">
-                        <h3 class="text-lg leading-6 font-medium text-gray-900" id="modal-title">Add BGP Peer</h3>
-                        <div class="mt-2">
-                            <p class="text-sm text-gray-500">Configure a new BGP neighbor connection.</p>
-                        </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote ASN</label>
+                        <input type="number" x-model.number="newPeer.asn" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
-                    <div class="mt-5 sm:mt-6 space-y-4">
-                        <div>
-                            <label for="peer-addr" class="block text-sm font-medium text-gray-700">Neighbor Address (IP)</label>
-                            <input type="text" x-model="newPeer.address" id="peer-addr" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 192.168.1.1">
-                        </div>
-                        <div>
-                            <label for="peer-asn" class="block text-sm font-medium text-gray-700">Remote ASN</label>
-                            <input type="number" x-model.number="newPeer.asn" id="peer-asn" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 65000">
-                        </div>
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-2">Route Types</label>
-                            <div class="space-y-2">
-                                <div class="flex items-center">
-                                    <input id="add-type-all" type="checkbox" value="all" x-model="newPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
-                                    <label for="add-type-all" class="ml-2 block text-sm text-gray-900">All Routes</label>
-                                </div>
-                                <div class="flex items-center">
-                                    <input id="add-type-static" type="checkbox" value="static" x-model="newPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
-                                    <label for="add-type-static" class="ml-2 block text-sm text-gray-900">Blackhole List (Static)</label>
-                                </div>
-                                <div class="flex items-center">
-                                    <input id="add-type-dynamic" type="checkbox" value="dynamic" x-model="newPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
-                                    <label for="add-type-dynamic" class="ml-2 block text-sm text-gray-900">Threat Alerts (Dynamic)</label>
-                                </div>
-                            </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route Filters</label>
+                        <div class="space-y-2">
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" value="all" x-model="newPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <span class="text-sm text-gray-700 dark:text-gray-300">All Routes</span>
+                            </label>
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" value="static" x-model="newPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <span class="text-sm text-gray-700 dark:text-gray-300">Static Lists Only</span>
+                            </label>
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" value="dynamic" x-model="newPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <span class="text-sm text-gray-700 dark:text-gray-300">Dynamic Threats Only</span>
+                            </label>
                         </div>
                     </div>
                 </div>
-                <div class="mt-5 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-3 sm:grid-flow-row-dense">
-                    <button type="button" @click="addPeer()" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-primary text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:col-start-2 sm:text-sm">
-                        Add & Generate Config
-                    </button>
-                    <button type="button" @click="showAddPeerModal = false" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:mt-0 sm:col-start-1 sm:text-sm">
-                        Cancel
-                    </button>
+                <div class="flex justify-end space-x-3 mt-6">
+                    <button @click="showAddPeerModal = false" class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                    <button @click="addPeer()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Add Neighbor</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Edit Peer Modal -->
-    <div x-show="showEditPeerModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="edit-modal-title" role="dialog" aria-modal="true" x-cloak>
-        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <div x-show="showEditPeerModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showEditPeerModal = false"></div>
-
-            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-
-            <div x-show="showEditPeerModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
-                <div>
-                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-blue-100">
-                        <svg class="h-6 w-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5h2M12 7v10m5-5H7"></path></svg>
+    <!-- Edit Peer Modal (Simplified copy of Add) -->
+    <div x-show="showEditPeerModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showEditPeerModal = false"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+                <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Edit Neighbor</h3>
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor IP</label>
+                        <input type="text" x-model="editingPeer.address" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
-                    <div class="mt-3 text-center sm:mt-5">
-                        <h3 class="text-lg leading-6 font-medium text-gray-900" id="edit-modal-title">Edit BGP Peer</h3>
-                        <div class="mt-2">
-                            <p class="text-sm text-gray-500">Update neighbor address or ASN.</p>
-                        </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote ASN</label>
+                        <input type="number" x-model.number="editingPeer.asn" class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
-                    <div class="mt-5 sm:mt-6 space-y-4">
-                        <div>
-                            <label for="edit-peer-addr" class="block text-sm font-medium text-gray-700">Neighbor Address (IP)</label>
-                            <input type="text" x-model="editingPeer.address" id="edit-peer-addr" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 192.168.1.1">
-                        </div>
-                        <div>
-                            <label for="edit-peer-asn" class="block text-sm font-medium text-gray-700">Remote ASN</label>
-                            <input type="number" x-model.number="editingPeer.asn" id="edit-peer-asn" class="mt-1 shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md p-2 border" placeholder="e.g. 65000">
-                        </div>
-                        <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-2">Route Types</label>
-                            <div class="space-y-2">
-                                <div class="flex items-center">
-                                    <input id="edit-type-all" type="checkbox" value="all" x-model="editingPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
-                                    <label for="edit-type-all" class="ml-2 block text-sm text-gray-900">All Routes</label>
-                                </div>
-                                <div class="flex items-center">
-                                    <input id="edit-type-static" type="checkbox" value="static" x-model="editingPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
-                                    <label for="edit-type-static" class="ml-2 block text-sm text-gray-900">Blackhole List (Static)</label>
-                                </div>
-                                <div class="flex items-center">
-                                    <input id="edit-type-dynamic" type="checkbox" value="dynamic" x-model="editingPeer.route_types" class="h-4 w-4 text-primary focus:ring-primary border-gray-300 rounded">
-                                    <label for="edit-type-dynamic" class="ml-2 block text-sm text-gray-900">Threat Alerts (Dynamic)</label>
-                                </div>
-                            </div>
+                    <div>
+                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route Filters</label>
+                        <div class="space-y-2">
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" value="all" x-model="editingPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <span class="text-sm text-gray-700 dark:text-gray-300">All Routes</span>
+                            </label>
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" value="static" x-model="editingPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <span class="text-sm text-gray-700 dark:text-gray-300">Static Lists Only</span>
+                            </label>
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" value="dynamic" x-model="editingPeer.route_types" class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
+                                <span class="text-sm text-gray-700 dark:text-gray-300">Dynamic Threats Only</span>
+                            </label>
                         </div>
                     </div>
                 </div>
-                <div class="mt-5 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-3 sm:grid-flow-row-dense">
-                    <button type="button" @click="updatePeer()" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-primary text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:col-start-2 sm:text-sm">
-                        Save Changes
-                    </button>
-                    <button type="button" @click="showEditPeerModal = false" class="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:mt-0 sm:col-start-1 sm:text-sm">
-                        Cancel
-                    </button>
+                <div class="flex justify-end space-x-3 mt-6">
+                    <button @click="showEditPeerModal = false" class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                    <button @click="updatePeer()" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Save Changes</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Config Modal -->
-    <div x-show="showConfigModal" class="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="config-modal-title" role="dialog" aria-modal="true" x-cloak>
-        <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <div x-show="showConfigModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" @click="showConfigModal = false"></div>
-
-            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-
-            <div x-show="showConfigModal" x-transition:enter="ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100" x-transition:leave="ease-in duration-200" x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100" x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95" class="inline-block align-bottom bg-white rounded-lg px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-2xl sm:w-full sm:p-6">
-                <div>
-                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100">
-                        <svg class="h-6 w-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+    <!-- Config Display Modal -->
+    <div x-show="showConfigModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showConfigModal = false"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-2xl w-full p-6 shadow-2xl transform transition-all">
+                <div class="text-center mb-4">
+                    <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 dark:bg-green-900/30 mb-3">
+                        <svg class="h-6 w-6 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                     </div>
-                    <div class="mt-3 text-center sm:mt-5">
-                        <h3 class="text-lg leading-6 font-medium text-gray-900" id="config-modal-title">Peer Added Successfully</h3>
-                        <div class="mt-2">
-                            <p class="text-sm text-gray-500">Copy and paste this script into your MikroTik (v7) terminal to configure the peering.</p>
-                        </div>
-                    </div>
-                    <div class="mt-4">
-                        <div class="relative">
-                            <textarea x-model="generatedConfig" rows="10" class="shadow-sm focus:ring-primary focus:border-primary block w-full sm:text-sm border-gray-300 rounded-md font-mono text-xs bg-gray-50 p-3" readonly></textarea>
-                            <button @click="copyConfig()" class="absolute top-2 right-2 inline-flex items-center px-2 py-1 border border-transparent text-xs font-medium rounded shadow-sm text-white bg-gray-600 hover:bg-gray-700 focus:outline-none">
-                                Copy
-                            </button>
-                        </div>
-                    </div>
+                    <h3 class="text-lg font-bold text-gray-900 dark:text-white">Peer Added Successfully</h3>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Run this command on your MikroTik router to establish the connection.</p>
                 </div>
-                <div class="mt-5 sm:mt-6">
-                    <button type="button" @click="showConfigModal = false" class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-primary text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:text-sm">
-                        Close
-                    </button>
+                
+                <div class="relative">
+                    <pre class="bg-gray-900 text-gray-300 p-4 rounded-lg text-xs font-mono overflow-x-auto" x-text="generatedConfig"></pre>
+                    <button @click="copyConfig()" class="absolute top-2 right-2 px-2 py-1 bg-gray-700 hover:bg-gray-600 text-white text-xs rounded transition-colors">Copy</button>
+                </div>
+
+                <div class="mt-6">
+                    <button @click="showConfigModal = false" class="w-full px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Done</button>
                 </div>
             </div>
         </div>
     </div>
+
+    <!-- Peer Details Modal -->
+    <div x-show="showPeerDetailModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showPeerDetailModal = false"></div>
+            <div class="relative bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6 shadow-2xl transform transition-all">
+                <div class="flex justify-between items-start mb-4">
+                    <h3 class="text-lg font-bold text-gray-900 dark:text-white">Neighbor Details</h3>
+                    <button @click="showPeerDetailModal = false" class="text-gray-400 hover:text-gray-500"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+                </div>
+                
+                <div class="space-y-4" x-show="selectedPeer">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
+                            <span class="block text-xs text-gray-500 dark:text-gray-400">Address</span>
+                            <span class="font-mono font-medium text-gray-900 dark:text-white" x-text="selectedPeer?.address"></span>
+                        </div>
+                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
+                            <span class="block text-xs text-gray-500 dark:text-gray-400">Remote ASN</span>
+                            <span class="font-mono font-medium text-gray-900 dark:text-white" x-text="`AS${selectedPeer?.asn}`"></span>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-gray-100 dark:border-gray-700 pt-4">
+                        <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-3">Session Statistics</h4>
+                        <dl class="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
+                            <dt class="text-gray-500 dark:text-gray-400">Status</dt>
+                            <dd class="text-right font-medium" :class="selectedPeer?.connected ? 'text-green-500' : 'text-red-500'" x-text="selectedPeer?.session_state"></dd>
+                            
+                            <dt class="text-gray-500 dark:text-gray-400">Router ID</dt>
+                            <dd class="text-right text-gray-900 dark:text-white font-mono" x-text="selectedPeer?.stats?.router_id || '-'"></dd>
+                            
+                            <dt class="text-gray-500 dark:text-gray-400">Uptime</dt>
+                            <dd class="text-right text-gray-900 dark:text-white" x-text="selectedPeer?.stats?.uptime || '-'"></dd>
+                            
+                            <dt class="text-gray-500 dark:text-gray-400">Advertised Routes</dt>
+                            <dd class="text-right text-blue-500 font-bold" x-text="selectedPeer?.stats?.advertised || 0"></dd>
+                            
+                            <dt class="text-gray-500 dark:text-gray-400">Received Routes</dt>
+                            <dd class="text-right text-green-500 font-bold" x-text="selectedPeer?.stats?.received || 0"></dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
 </body>
 </html>
