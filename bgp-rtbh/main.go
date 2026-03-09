@@ -232,10 +232,16 @@ func (m *BGPManager) startRouteWatcher() {
 					}
 					
 					var prefix string
-					var p gobgpapi.IPAddressPrefix
-					if err := anypb.UnmarshalTo(path.Nlri, &p, proto.UnmarshalOptions{}); err == nil {
+					// Correctly unmarshal NLRI
+					m, err := path.Nlri.UnmarshalNew()
+					if err != nil {
+						continue
+					}
+					
+					switch p := m.(type) {
+					case *gobgpapi.IPAddressPrefix:
 						prefix = fmt.Sprintf("%s/%d", p.Prefix, p.PrefixLen)
-					} else {
+					default:
 						continue // Not IPv4
 					}
 
