@@ -214,27 +214,31 @@
                 },
 
                 generateMikrotikConfig(peerIp, peerAsn) {
-                    const localAs = this.config.local_as || this.stats.local_as || 65001;
-                    const routerId = this.config.router_id || this.stats.router_id || '192.168.1.100';
+                    // GoBGP Server Info (Remote for MikroTik)
+                    const serverAs = this.config.local_as || this.stats.local_as || 65001;
+                    const serverIp = this.config.router_id || this.stats.router_id || '192.168.1.100';
                     
-                    this.generatedConfig = `# MikroTik RouterOS v7 RTBH Configuration
-# 1. Create Blackhole Route for Next-Hop (single line)
-/ip/route/add dst-address=192.0.2.1/32 type=blackhole comment="RTBH Blackhole Next-Hop"
+                    // MikroTik Info (Local for MikroTik)
+                    const mtAs = peerAsn;
+                    const mtId = peerIp;
 
-# 2. Create filter chain and rules (v7 DSL uses 'nh', 'accept;' and 'reject;')
-/routing/filter/chain/add name=RTBH-IN
-/routing/filter/rule/add chain=RTBH-IN rule="if (nh == 192.0.2.1) { accept; }"
+                    this.generatedConfig = `# MikroTik RouterOS v7 RTBH Configuration
+# 1. Create Blackhole Route
+/ip/route/add dst-address=192.0.2.1/32 blackhole comment="RTBH Blackhole Next-Hop"
+
+# 2. Filter Rules
+/routing/filter/rule/add chain=RTBH-IN rule="if (bgp-next-hop == 192.0.2.1) { accept; }"
 /routing/filter/rule/add chain=RTBH-IN rule="reject;"
 
-# 3. Configure BGP Template (local settings)
-/routing/bgp/template/add name="GoBGP-RTBH" as=${localAs} router-id=${routerId}
-
-# 4. Configure BGP Connection (remote peer)
+# 3. BGP Connection
+# Note: No need to create 'Instance'. Setting 'as=${mtAs}' will match existing default instance.
 /routing/bgp/connection/add name="GoBGP-RTBH" \\
-    remote.address=${peerIp} remote.as=${peerAsn} \\
-    local.role=ebgp template="GoBGP-RTBH" \\
+    remote.address=${serverIp} .as=${serverAs} \\
+    local.role=ebgp \\
+    as=${mtAs} router-id=${mtId} \\
     input.filter=RTBH-IN connect=yes listen=yes
 `;
+                },
                 },
                 
                 copyConfig() {
