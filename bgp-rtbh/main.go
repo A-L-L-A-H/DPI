@@ -241,9 +241,9 @@ func (m *BGPManager) startRouteWatcher() {
 					switch p := m.(type) {
 					case *gobgpapi.IPAddressPrefix:
 						// Additional Debug for empty prefix
-						if p.Prefix == "" {
-							log.Printf("[Watcher-Debug] Got Empty Prefix. Raw NLRI: %v", path.Nlri)
-						}
+						// if p.Prefix == "" {
+						// 	log.Printf("[Watcher-Debug] Got Empty Prefix. Raw NLRI: %v", path.Nlri)
+						// }
 						prefix = fmt.Sprintf("%s/%d", p.Prefix, p.PrefixLen)
 					default:
 						// log.Printf("[Watcher-Debug] Unknown NLRI type: %T", p)
@@ -596,9 +596,9 @@ func (m *BGPManager) fetchSyslogBlacklist(listType string) ([]string, error) {
 					var result []string
 					
 					// Debug: Log first 5 lines
-					for i := 0; i < len(lines) && i < 5; i++ {
-						log.Printf("[Fetcher-Debug] Line %d: %q", i, lines[i])
-					}
+					// for i := 0; i < len(lines) && i < 5; i++ {
+					// 	log.Printf("[Fetcher-Debug] Line %d: %q", i, lines[i])
+					// }
 					
 					for _, line := range lines {
 						trimmed := strings.TrimSpace(line)
