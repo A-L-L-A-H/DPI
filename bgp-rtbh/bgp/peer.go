@@ -73,9 +73,6 @@ func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
 					},
 				},
 			},
-			RouteServer: &gobgpapi.RouteServer{
-				RouteServerClient: true,
-			},
 		},
 	})
 	if err != nil {
