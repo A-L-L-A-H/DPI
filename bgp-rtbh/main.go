@@ -756,10 +756,15 @@ func (m *BGPManager) handleAlert(w http.ResponseWriter, r *http.Request) {
 		threatsStr = strings.Join(parts, ", ")
 	}
 
-	// Validate Threat Score (Threshold > 40)
-	if alert.ThreatScore <= 40 {
+	// Validate Threat Score (Dynamic Config)
+	minScore := m.configStore.Global.MinThreatScore
+	if minScore <= 0 {
+		minScore = 40 // Default
+	}
+
+	if alert.ThreatScore < minScore {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("Ignored (Low Score)"))
+		fmt.Fprintf(w, "Ignored (Score %d < Threshold %d)", alert.ThreatScore, minScore)
 		return
 	}
 
@@ -874,6 +879,7 @@ func (m *BGPManager) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"local_as":         m.config.LocalAS,
 			"router_id":        m.config.RouterID,
 			"dynamic_duration": m.configStore.Global.DynamicDuration,
+			"min_threat_score": m.configStore.Global.MinThreatScore,
 		})
 		return
 	}

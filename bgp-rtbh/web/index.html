@@ -35,7 +35,7 @@
             return {
                 tab: 'dashboard',
                 stats: {},
-                config: { local_as: 0, router_id: '', dynamic_duration: 5 },
+                config: { local_as: 0, router_id: '', dynamic_duration: 5, min_threat_score: 40 },
                 routes: [],
                 filteredRoutes: [],
                 filterDynamic: false,
@@ -93,6 +93,7 @@
                         if (!this.config.local_as) this.config.local_as = data.local_as;
                         if (!this.config.router_id) this.config.router_id = data.router_id;
                         if (data.dynamic_duration) this.config.dynamic_duration = data.dynamic_duration;
+                        if (data.min_threat_score) this.config.min_threat_score = data.min_threat_score;
                     } catch (e) { console.error('Config fetch error:', e); }
                 },
 
@@ -604,6 +605,12 @@
                             <p class="mt-1 text-xs text-gray-500">Unique IP identifier for this BGP speaker (usually the host IP).</p>
                         </div>
 
+                        <div>
+                            <label for="min-score" class="block text-sm font-medium text-gray-700">Minimum Threat Score</label>
+                            <input type="number" x-model.number="config.min_threat_score" id="min-score" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm" placeholder="40">
+                            <p class="mt-1 text-xs text-gray-500">Alerts below this score will be ignored (Default: 40).</p>
+                        </div>
+                        
                         <div>
                             <label for="dynamic-duration" class="block text-sm font-medium text-gray-700">Dynamic Blackhole Duration (Minutes)</label>
                             <input type="number" x-model.number="config.dynamic_duration" id="dynamic-duration" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-primary focus:border-primary sm:text-sm" placeholder="5">

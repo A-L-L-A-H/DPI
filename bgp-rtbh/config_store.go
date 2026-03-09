@@ -10,6 +10,7 @@ type GlobalConfig struct {
 	LocalAS         uint32 `json:"local_as"`
 	RouterID        string `json:"router_id"`
 	DynamicDuration int    `json:"dynamic_duration"` // Duration in minutes (default 5)
+	MinThreatScore  int    `json:"min_threat_score"` // Minimum score to trigger block (default 40)
 }
 
 type ConfigStore struct {
