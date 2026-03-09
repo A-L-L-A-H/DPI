@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	gobgpapi "github.com/osrg/gobgp/v3/api"
 	gobgp "github.com/osrg/gobgp/v3/pkg/server"
 	"github.com/joho/godotenv"
@@ -199,10 +201,67 @@ func (m *BGPManager) Start() error {
 		go m.startPeriodicFetcher()
 	}
 
+	// Start Monitoring Route Changes (Debugging)
+	go m.startRouteWatcher()
+
 	// Start HTTP Server
 	go m.StartHTTP()
 
 	return nil
+}
+
+func (m *BGPManager) startRouteWatcher() {
+	// Simple polling loop for debugging, as Watch API usage might be complex with types
+	// Actually, let's use Watch correctly.
+	// But first, let's fix imports and types.
+	go func() {
+		// WatchEvent is the correct method for v3 server
+		err := m.server.WatchEvent(context.Background(), &gobgpapi.WatchEventRequest{
+			Table: &gobgpapi.WatchEventRequest_Table{
+				Filters: []*gobgpapi.WatchEventRequest_Table_Filter{
+					{
+						Type: gobgpapi.WatchEventRequest_Table_Filter_BEST,
+					},
+				},
+			},
+		}, func(r *gobgpapi.WatchEventResponse) {
+			if t := r.GetTable(); t != nil {
+				for _, path := range t.Paths {
+					if path == nil || path.Nlri == nil {
+						continue
+					}
+					
+					var prefix string
+					var p gobgpapi.IPAddressPrefix
+					if err := anypb.UnmarshalTo(path.Nlri, &p, proto.UnmarshalOptions{}); err == nil {
+						prefix = fmt.Sprintf("%s/%d", p.Prefix, p.PrefixLen)
+					} else {
+						continue // Not IPv4
+					}
+
+					if path.IsWithdraw {
+						log.Printf("[Watcher] Route Withdrawn: %s", prefix)
+					} else {
+						nh := getNextHop(path)
+						log.Printf("[Watcher] Best Path Updated: %s (NextHop: %s)", prefix, nh)
+					}
+				}
+			}
+		})
+		if err != nil {
+			log.Printf("[Watcher] Error: %v", err)
+		}
+	}()
+}
+
+func getNextHop(path *gobgpapi.Path) string {
+	for _, attr := range path.Pattrs {
+		var nh gobgpapi.NextHopAttribute
+		if err := anypb.UnmarshalTo(attr, &nh, proto.UnmarshalOptions{}); err == nil {
+			return nh.NextHop
+		}
+	}
+	return "unknown"
 }
 
 func (m *BGPManager) addBGPPeer(p PeerConfig) error {
