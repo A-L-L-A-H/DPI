@@ -62,6 +62,17 @@ type BGPManager struct {
 	configStore *ConfigStore
 	mu          sync.RWMutex
 	stopChan    chan struct{}
+	
+	// Syslog Sync Stats
+	syslogMu    sync.RWMutex
+	syslogStats SyslogStats
+}
+
+type SyslogStats struct {
+	Count      int       `json:"count"`
+	LastSync   time.Time `json:"last_sync"`
+	LastStatus string    `json:"last_status"` // "success", "error"
+	ErrorMsg   string    `json:"error_msg"`
 }
 
 type ActivityLog struct {
@@ -835,6 +846,7 @@ func (m *BGPManager) syncBlacklist() {
 	ips, err := m.fetchSyslogBlacklist("ip")
 	if err != nil {
 		log.Printf("[GoBGP] Failed to fetch IP blacklist: %v", err)
+		m.addLog(fmt.Sprintf("Failed to sync IP blacklist: %v", err), "error")
 	} else {
 		gotIP = true
 		for _, ip := range ips {
@@ -859,6 +871,7 @@ func (m *BGPManager) syncBlacklist() {
 	cidrs, err := m.fetchSyslogBlacklist("cidr")
 	if err != nil {
 		log.Printf("[GoBGP] Failed to fetch CIDR blacklist: %v", err)
+		m.addLog(fmt.Sprintf("Failed to sync CIDR blacklist: %v", err), "error")
 	} else {
 		gotCIDR = true
 		for _, cidr := range cidrs {
@@ -881,6 +894,12 @@ func (m *BGPManager) syncBlacklist() {
 	// If both fetches failed, skip cleanup to avoid withdrawing valid routes during outage
 	if !gotIP && !gotCIDR {
 		log.Printf("[GoBGP] Skipping cleanup due to fetch failure")
+		
+		m.syslogMu.Lock()
+		m.syslogStats.LastStatus = "error"
+		m.syslogStats.ErrorMsg = "Fetch failed"
+		m.syslogStats.LastSync = time.Now()
+		m.syslogMu.Unlock()
 		return
 	}
 
@@ -906,6 +925,16 @@ func (m *BGPManager) syncBlacklist() {
 	for _, cidr := range toWithdraw {
 		m.withdrawBlackhole(cidr)
 	}
+
+	m.addLog(fmt.Sprintf("Synced blacklist: %d IPs/CIDRs active", len(fetched)), "info")
+	
+	m.syslogMu.Lock()
+	m.syslogStats = SyslogStats{
+		Count:      len(fetched),
+		LastSync:   time.Now(),
+		LastStatus: "success",
+	}
+	m.syslogMu.Unlock()
 }
 
 // fetchSyslogBlacklist fetches data from /api/v1/blacklist?type={type}&all=1&format=txt
@@ -1150,6 +1179,10 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 	routeCount := len(m.blacklisted)
 	m.mu.RUnlock()
 
+	m.syslogMu.RLock()
+	syslogStats := m.syslogStats
+	m.syslogMu.RUnlock()
+
 	sessionStats := m.getPeerStats()
 	connectedPeers := 0
 	for _, stat := range sessionStats {
@@ -1170,6 +1203,7 @@ func (m *BGPManager) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"disconnected_peers":   disconnectedPeers,
 		"dynamic_routes_count": dynamicCount,
 		"route_count":          routeCount,
+		"syslog_stats":         syslogStats,
 		"status":               "running",
 	}
 	json.NewEncoder(w).Encode(status)
