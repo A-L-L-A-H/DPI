@@ -1,0 +1,126 @@
+import {
+    NAV_ITEM_TYPE_TITLE,
+    NAV_ITEM_TYPE_COLLAPSE,
+    NAV_ITEM_TYPE_ITEM,
+} from '@/constants/navigation.constant'
+import { ADMIN, USER } from '@/constants/roles.constant'
+import type { NavigationTree } from '@/@types/navigation'
+
+const netflowNavigationConfig: NavigationTree[] = [
+    {
+        key: 'netflow',
+        path: '',
+        title: 'Netflow',
+        translateKey: 'nav.netflow.group',
+        icon: 'netflow',
+        type: NAV_ITEM_TYPE_TITLE,
+        authority: [ADMIN, USER],
+        subMenu: [
+            {
+                key: 'netflow.dashboard',
+                path: '/netflow/dashboard',
+                title: 'Dashboard',
+                translateKey: 'nav.netflow.dashboard',
+                icon: 'netflowDashboard',
+                type: NAV_ITEM_TYPE_ITEM,
+                authority: [ADMIN, USER],
+                subMenu: [],
+            },
+            {
+                key: 'netflow.analysis',
+                path: '',
+                title: 'Flow Analysis',
+                translateKey: 'nav.netflow.analysis.group',
+                icon: 'netflowAnalysis',
+                type: NAV_ITEM_TYPE_COLLAPSE,
+                authority: [ADMIN, USER],
+                subMenu: [
+                    {
+                        key: 'netflow.analysis.top-talkers',
+                        path: '/netflow/analysis/top-talkers',
+                        title: 'Top Talkers',
+                        translateKey: 'nav.netflow.analysis.top-talkers',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                    {
+                        key: 'netflow.analysis.flows',
+                        path: '/netflow/analysis/flows',
+                        title: 'Flow Explorer',
+                        translateKey: 'nav.netflow.analysis.flows',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                    {
+                        key: 'netflow.analysis.ip',
+                        path: '/netflow/analysis/ip',
+                        title: 'IP Analyzer',
+                        translateKey: 'nav.netflow.analysis.ip',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                ],
+            },
+            {
+                key: 'netflow.threats',
+                path: '',
+                title: 'Threats',
+                translateKey: 'nav.netflow.threats.group',
+                icon: 'netflowThreats',
+                type: NAV_ITEM_TYPE_COLLAPSE,
+                authority: [ADMIN, USER],
+                subMenu: [
+                    {
+                        key: 'netflow.threats.attacks',
+                        path: '/netflow/threats/attacks',
+                        title: 'Active Attacks',
+                        translateKey: 'nav.netflow.threats.attacks',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                    {
+                        key: 'netflow.threats.mitigation',
+                        path: '/netflow/threats/mitigation',
+                        title: 'Mitigation',
+                        translateKey: 'nav.netflow.threats.mitigation',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                ],
+            },
+            {
+                key: 'netflow.system',
+                path: '',
+                title: 'System',
+                translateKey: 'nav.netflow.system.group',
+                icon: 'netflowSystem',
+                type: NAV_ITEM_TYPE_COLLAPSE,
+                authority: [ADMIN, USER],
+                subMenu: [
+                    {
+                        key: 'netflow.system.diagnostics',
+                        path: '/netflow/system/diagnostics',
+                        title: 'Diagnostics',
+                        translateKey: 'nav.netflow.system.diagnostics',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                ],
+            },
+        ],
+    },
+]
+
+export default netflowNavigationConfig

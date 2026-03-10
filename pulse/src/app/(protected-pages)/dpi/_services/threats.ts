@@ -40,6 +40,30 @@ export type DomainThreatSummary = {
     } | any
 }
 
+export type BlocklistSummary = {
+    [category: string]: {
+        ips: string[]
+        cidrs: string[]
+        sources: string[]
+        lastUpdated: string
+    }
+}
+
+export const getBlocklistSources = async (): Promise<DpiResponse<{ summary: BlocklistSummary }>> => {
+    try {
+        const response = await axios.get<{ summary: BlocklistSummary }>(`${DPI_API_URL}/blocklists`)
+        return {
+            status: 'success',
+            data: response.data,
+        }
+    } catch (error: any) {
+        return {
+            status: 'failed',
+            message: error.response?.data?.message || error.message || 'Failed to fetch blocklist sources',
+        }
+    }
+}
+
 export const getBlacklist = async (params: BlacklistParams = {}): Promise<DpiResponse<BlacklistResponse>> => {
     try {
         const response = await axios.get<BlacklistResponse>(`${DPI_API_URL}/blacklist`, {

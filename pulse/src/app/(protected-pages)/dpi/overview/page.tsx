@@ -8,6 +8,7 @@ import toast from '@/components/ui/toast'
 import Notification from '@/components/ui/Notification'
 import { getDpiStats, type DpiStats } from '../_services'
 import Link from 'next/link'
+import DpiCharts from './_components/DpiCharts'
 
 const StatisticCard = ({ title, value, color }: { title: string, value: number, color: string }) => {
     return (
@@ -69,6 +70,12 @@ const DpiOverviewPage = () => {
                                 color="text-orange-600"
                             />
                         </div>
+
+                        <DpiCharts 
+                            queryData={stats.queryTimeSeries}
+                            threatData={stats.threatTimeSeries}
+                            categoryData={stats.categoryTimeSeries}
+                        />
                         
                         <AdaptiveCard>
                             <h4 className="mb-4">Live Senders</h4>

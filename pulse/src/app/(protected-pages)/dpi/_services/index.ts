@@ -27,6 +27,30 @@ export type DpiStats = {
         threatRate: number
         avgQueriesPerSender: number
     }
+    // Optional per-sender summary map keyed by sender IP
+    summaryMap?: Record<
+        string,
+        {
+            appCounts?: Record<string, number>
+            categoryCounts?: Record<string, number>
+        }
+    >
+    // Time-series data from backend
+    queryTimeSeries?: {
+        queries: number[]
+        timestamps: number[]
+    }
+    threatTimeSeries?: {
+        threats: number[]
+        timestamps: number[]
+    }
+    categoryTimeSeries?: {
+        timestamps: number[]
+        series: Array<{
+            name: string
+            data: number[]
+        }>
+    }
     senders: {
         total: number
         active: number

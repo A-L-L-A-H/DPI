@@ -6,12 +6,14 @@ import authDemoRoute from './authDemoRoute'
 import guideRoute from './guideRoute'
 import bgpRoute from './bgpRoute'
 import dpiRoute from './dpiRoute'
+import netflowRoute from './netflowRoute'
 // import othersRoute from './othersRoute'
 import type { Routes } from '@/@types/routes'
 
 export const protectedRoutes: Routes = {
     ...dashboardsRoute,
     ...bgpRoute,
+    ...netflowRoute,
     ...dpiRoute,
     ...uiComponentsRoute,
     ...authDemoRoute,

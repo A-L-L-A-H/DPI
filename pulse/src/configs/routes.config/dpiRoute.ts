@@ -37,8 +37,22 @@ const dpiRoute: Routes = {
             pageContainerType: 'contained',
         },
     },
+    '/dpi/analysis/uncategorized-domains': {
+        key: 'dpi.analysis.uncategorized-domains',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
     '/dpi/threats/blacklists': {
         key: 'dpi.threats.blacklists',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/threats/blocklist-sources': {
+        key: 'dpi.threats.blocklist-sources',
         authority: [ADMIN, USER],
         meta: {
             pageContainerType: 'contained',

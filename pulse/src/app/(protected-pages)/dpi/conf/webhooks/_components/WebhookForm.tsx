@@ -76,7 +76,7 @@ const WebhookForm = ({ initialData, onSubmit, onCancel, isSubmitting }: WebhookF
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <FormItem
                                 label="Name"
-                                invalid={errors.name && touched.name}
+                                invalid={Boolean(errors.name && touched.name)}
                                 errorMessage={errors.name}
                             >
                                 <Field
@@ -90,7 +90,7 @@ const WebhookForm = ({ initialData, onSubmit, onCancel, isSubmitting }: WebhookF
                             
                             <FormItem
                                 label="Type"
-                                invalid={errors.type && touched.type}
+                                invalid={Boolean(errors.type && touched.type)}
                                 errorMessage={errors.type}
                             >
                                 <Field name="type">
@@ -116,7 +116,7 @@ const WebhookForm = ({ initialData, onSubmit, onCancel, isSubmitting }: WebhookF
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <FormItem
                                 label="Cooldown (ms)"
-                                invalid={errors.cooldownMs && touched.cooldownMs}
+                                invalid={Boolean(errors.cooldownMs && touched.cooldownMs)}
                                 errorMessage={errors.cooldownMs as string}
                             >
                                 <Field

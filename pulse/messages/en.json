@@ -15,11 +15,13 @@
                 "ip": "IP Analysis",
                 "domain": "Domain Check",
                 "unmapped-asns": "Unmapped ASNs",
+                "uncategorized-domains": "Uncategorized Domains",
                 "category": "Category Analysis"
             },
             "threats": {
                 "group": "Threats",
-                "blacklists": "Blacklists",
+                "blacklists": "Blacklists Data",
+                "blocklist-sources": "Blocklist Sources",
                 "feeds": "Threat Feeds"
             },
             "conf": {
@@ -33,6 +35,25 @@
                 "group": "Datasets",
                 "ip": "IP Dataset",
                 "domain": "Domain Dataset"
+            }
+        },
+        "netflow": {
+            "group": "Netflow",
+            "dashboard": "Dashboard",
+            "analysis": {
+                "group": "Flow Analysis",
+                "top-talkers": "Top Talkers",
+                "flows": "Flow Explorer",
+                "ip": "IP Analyzer"
+            },
+            "threats": {
+                "group": "Threats",
+                "attacks": "Active Attacks",
+                "mitigation": "Mitigation"
+            },
+            "system": {
+                "group": "System",
+                "diagnostics": "Diagnostics"
             }
         },
         "dashboard": {

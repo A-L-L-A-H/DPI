@@ -16,3 +16,14 @@ export interface BgpPeer {
     stats: BgpPeerStats
     route_types: string[]
 }
+
+export interface AddPeerPayload {
+    address: string
+    asn: number
+    tenant_name?: string
+    route_types?: string[]
+}
+
+export interface UpdatePeerPayload extends AddPeerPayload {
+    old_address: string
+}
