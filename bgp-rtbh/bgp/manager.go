@@ -97,10 +97,10 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 		activityLogs:  make([]models.ActivityLog, 0),
 	}
 
-	m.loadDynamicRoutes()
-
 	if cfg.PBUrl != "" {
 		m.PBClient = pb.NewPBClient(cfg)
+	} else {
+		m.loadDynamicRoutes()
 	}
 
 	return m
@@ -140,14 +140,16 @@ func (m *BGPManager) Start() error {
 		go m.startRouteWatcher()
 	}
 
-	// Restore/Announce Dynamic Routes
-	m.dynamicMu.RLock()
-	for cidr := range m.dynamicRoutes {
-		if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
-			log.Printf("[GoBGP] Failed to restore dynamic route %s: %v", cidr, err)
+	if m.PBClient == nil {
+		// Restore/Announce Dynamic Routes from local storage (ONLY if not using PocketBase)
+		m.dynamicMu.RLock()
+		for cidr := range m.dynamicRoutes {
+			if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+				log.Printf("[GoBGP] Failed to restore dynamic route %s: %v", cidr, err)
+			}
 		}
+		m.dynamicMu.RUnlock()
 	}
-	m.dynamicMu.RUnlock()
 
 	if m.PBClient != nil {
 		go m.startPocketBaseSync()
@@ -310,6 +312,10 @@ func (m *BGPManager) loadDynamicRoutes() {
 
 // saveDynamicRoutes persists dynamic routes to disk
 func (m *BGPManager) saveDynamicRoutes() {
+	if m.PBClient != nil {
+		return // Skip local saving when using PocketBase
+	}
+
 	m.dynamicMu.RLock()
 	data, err := json.MarshalIndent(m.dynamicRoutes, "", "  ")
 	m.dynamicMu.RUnlock()
