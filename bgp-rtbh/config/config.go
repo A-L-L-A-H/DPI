@@ -27,6 +27,7 @@ type BGPConfig struct {
 	PBPass           string
 	PBCollection     string
 	EnableSyslogSync bool
+	EnableWatcher    bool
 }
 
 // LoadConfig loads configuration from environment variables
@@ -66,6 +67,7 @@ func LoadConfig() BGPConfig {
 	}
 
 	enableSyslogSync, _ := strconv.ParseBool(os.Getenv("BGP_SYSLOG_SYNC"))
+	enableWatcher, _ := strconv.ParseBool(os.Getenv("BGP_ENABLE_WATCHER"))
 
 	return BGPConfig{
 		LocalAS:          uint32(localAS),
@@ -84,5 +86,6 @@ func LoadConfig() BGPConfig {
 		PBPass:           os.Getenv("HUB_AUTH_SUPERUSER_PASSWORD"),
 		PBCollection:     pbCollection,
 		EnableSyslogSync: enableSyslogSync,
+		EnableWatcher:    enableWatcher,
 	}
 }

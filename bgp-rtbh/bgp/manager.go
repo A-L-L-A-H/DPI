@@ -136,8 +136,17 @@ func (m *BGPManager) Start() error {
 		go m.startPeriodicFetcher()
 	}
 
-	go m.startRouteWatcher()
+	if m.Config.EnableWatcher {
+		go m.startRouteWatcher()
+	}
 
+	// Restore/Announce Dynamic Routes
+	m.dynamicMu.RLock()
+	for cidr := range m.dynamicRoutes {
+		if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+			log.Printf("[GoBGP] Failed to restore dynamic route %s: %v", cidr, err)
+		}
+	}
 	m.dynamicMu.RUnlock()
 
 	if m.PBClient != nil {
