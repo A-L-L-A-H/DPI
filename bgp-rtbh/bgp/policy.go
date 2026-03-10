@@ -27,7 +27,7 @@ func (m *BGPManager) addExportPolicy() error {
 		{
 			DefinedType: gobgpapi.DefinedType_COMMUNITY,
 			Name:        "set-all",
-			List:        []string{"65535:666"},
+			List:        []string{"65535:100", "65535:200"},
 		},
 	}
 
