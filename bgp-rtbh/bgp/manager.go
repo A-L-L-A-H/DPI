@@ -107,6 +107,12 @@ func (m *BGPManager) Start() error {
 			Asn:        m.Config.LocalAS,
 			RouterId:   m.Config.RouterID,
 			ListenPort: m.Config.ListenPort,
+			ApplyPolicy: &gobgpapi.ApplyPolicy{
+				ExportPolicy: &gobgpapi.PolicyAssignment{
+					Direction:     gobgpapi.PolicyDirection_EXPORT,
+					DefaultAction: gobgpapi.RouteAction_REJECT,
+				},
+			},
 		},
 	}); err != nil {
 		return fmt.Errorf("failed to start BGP global: %v", err)

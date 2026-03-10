@@ -62,18 +62,18 @@ func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
 						},
 						Enabled: true,
 					},
-				},
-			},
-			ApplyPolicy: &gobgpapi.ApplyPolicy{
-				ExportPolicy: &gobgpapi.PolicyAssignment{
-					Direction:     gobgpapi.PolicyDirection_EXPORT,
-					DefaultAction: gobgpapi.RouteAction_REJECT,
-					Policies:      safePolicies,
-				},
-				ImportPolicy: &gobgpapi.PolicyAssignment{
-					Direction:     gobgpapi.PolicyDirection_IMPORT,
-					DefaultAction: gobgpapi.RouteAction_REJECT,
-					Policies:      importPolicies,
+					ApplyPolicy: &gobgpapi.ApplyPolicy{
+						ExportPolicy: &gobgpapi.PolicyAssignment{
+							Direction:     gobgpapi.PolicyDirection_EXPORT,
+							DefaultAction: gobgpapi.RouteAction_REJECT,
+							Policies:      safePolicies,
+						},
+						ImportPolicy: &gobgpapi.PolicyAssignment{
+							Direction:     gobgpapi.PolicyDirection_IMPORT,
+							DefaultAction: gobgpapi.RouteAction_REJECT,
+							Policies:      importPolicies,
+						},
+					},
 				},
 			},
 		},
