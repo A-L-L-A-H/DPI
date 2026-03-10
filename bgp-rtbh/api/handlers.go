@@ -360,6 +360,15 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 		threatsStr = strings.Join(parts, ", ")
 	}
 
+	// Check Minimum Score
+	minScore := s.manager.ConfigStore.GetGlobal().MinThreatScore
+	if alert.ThreatScore < minScore {
+		log.Printf("[Alert-Ignored] Score too low: %d (Min: %d)", alert.ThreatScore, minScore)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(fmt.Sprintf("Ignored: Score %d < %d", alert.ThreatScore, minScore)))
+		return
+	}
+
 	// Decide what to block
 	ipsToBlock := []string{}
 	if alert.DstIP != "" {

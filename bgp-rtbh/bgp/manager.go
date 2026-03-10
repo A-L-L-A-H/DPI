@@ -69,8 +69,22 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 		log.Printf("[Init] Failed to load global config: %v", err)
 	}
 
-	// Override Config from Store if exists
+	// Set defaults if zero
 	global := configStore.GetGlobal()
+	updated := false
+	if global.MinThreatScore == 0 {
+		global.MinThreatScore = models.DefaultMinThreatScore
+		updated = true
+	}
+	if global.DynamicDuration == 0 {
+		global.DynamicDuration = models.DefaultDynamicDuration
+		updated = true
+	}
+	if updated {
+		configStore.Save(global)
+	}
+
+	// Override Config from Store if exists
 	if global.LocalAS != 0 {
 		log.Printf("[Init] Using LocalAS from store: %d", global.LocalAS)
 		cfg.LocalAS = global.LocalAS
