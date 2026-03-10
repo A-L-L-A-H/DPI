@@ -21,12 +21,13 @@ services:
     container_name: pulse
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "3000"
     environment:
       - PORT=3000
       - HOSTNAME=0.0.0.0
       - HUB_AUTH_URL=http://auth-beta.avatar.net.id
       - HUB_AUTH_SUPERUSER_USERNAME=bjo163@gmail.com
+      - HUB_AUTH_SUPERUSER_PASSWORD=Youknowm@2025
 
   netflow-engine:
     build: ./netflow-engine
