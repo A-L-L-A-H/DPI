@@ -54,17 +54,17 @@ const DpiOverviewPage = () => {
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                             <StatisticCard 
                                 title="Total Queries" 
-                                value={stats.totalQueriesAllTime}
+                                value={stats.globalCounters?.totalQueriesAllTime || 0}
                                 color="text-indigo-600"
                             />
                             <StatisticCard 
                                 title="Total Threats" 
-                                value={stats.totalThreatsAllTime}
+                                value={stats.globalCounters?.totalThreatsAllTime || 0}
                                 color="text-red-600"
                             />
                             <StatisticCard 
                                 title="Threatened Queries" 
-                                value={stats.totalThreatenedQueriesAllTime}
+                                value={stats.globalCounters?.totalThreatenedQueriesAllTime || 0}
                                 color="text-orange-600"
                             />
                         </div>

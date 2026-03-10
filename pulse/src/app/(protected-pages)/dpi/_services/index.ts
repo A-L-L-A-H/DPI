@@ -5,10 +5,17 @@ import { DPI_API_URL } from '../config'
 
 // Types based on server.js analysis
 export type DpiStats = {
-    totalQueriesAllTime: number
-    totalThreatsAllTime: number
-    totalThreatenedQueriesAllTime: number
+    globalCounters: {
+        totalQueriesAllTime: number
+        totalThreatsAllTime: number
+        totalThreatenedQueriesAllTime: number
+    }
     summaryMap: Record<string, any>
+    overview: {
+        totalSenders: number
+        activeSenders: number
+        totalQueries: number
+    }
     // Add more specific types as needed
 }
 

@@ -46,6 +46,8 @@ type BGPManager struct {
 	PBClient   *pb.PBClient
 	pbLastSync time.Time
 	pbMu       sync.RWMutex
+
+	withdrawalCancels map[string]context.CancelFunc
 }
 
 // NewBGPManager creates a new BGP manager instance
@@ -88,15 +90,16 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 	}
 
 	m := &BGPManager{
-		Config:        cfg,
-		server:        gobgp.NewBgpServer(),
-		blacklisted:   make(map[string]bool),
-		dynamicRoutes: make(map[string]time.Time),
-		dynamicFile:   fmt.Sprintf("%s/dynamic_routes.json", cfg.DataDir),
-		PeerStore:     peerStore,
-		ConfigStore:   configStore,
-		stopChan:      make(chan struct{}),
-		activityLogs:  make([]models.ActivityLog, 0),
+		Config:            cfg,
+		server:            gobgp.NewBgpServer(),
+		blacklisted:       make(map[string]bool),
+		dynamicRoutes:     make(map[string]time.Time),
+		dynamicFile:       fmt.Sprintf("%s/dynamic_routes.json", cfg.DataDir),
+		PeerStore:         peerStore,
+		ConfigStore:       configStore,
+		stopChan:          make(chan struct{}),
+		activityLogs:      make([]models.ActivityLog, 0),
+		withdrawalCancels: make(map[string]context.CancelFunc),
 	}
 
 	if cfg.PBUrl != "" {
@@ -258,15 +261,35 @@ func (m *BGPManager) RegisterDynamicRoute(cidr string, duration time.Duration) {
 // RemoveDynamicRoute removes a dynamic route from tracking
 func (m *BGPManager) RemoveDynamicRoute(cidr string) {
 	m.dynamicMu.Lock()
+	if cancel, ok := m.withdrawalCancels[cidr]; ok {
+		cancel()
+		delete(m.withdrawalCancels, cidr)
+	}
 	delete(m.dynamicRoutes, cidr)
 	m.dynamicMu.Unlock()
 	m.saveDynamicRoutes()
 }
 
 // scheduleWithdrawal schedules a goroutine to withdraw a route after duration
-// FIX: Uses stopChan to allow cancellation on shutdown
 func (m *BGPManager) scheduleWithdrawal(cidr string, duration time.Duration) {
+	m.dynamicMu.Lock()
+	if oldCancel, ok := m.withdrawalCancels[cidr]; ok {
+		oldCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.withdrawalCancels[cidr] = cancel
+	m.dynamicMu.Unlock()
+
 	go func() {
+		defer func() {
+			m.dynamicMu.Lock()
+			if _, ok := m.withdrawalCancels[cidr]; ok {
+				// We can't safely check if it's the SAME func easily without more complex tracking,
+				// but ctx.Done() handles the logic correctly anyway.
+			}
+			m.dynamicMu.Unlock()
+		}()
+
 		select {
 		case <-time.After(duration):
 			log.Printf("[Dynamic] Expired: Removing blackhole %s", cidr)
@@ -275,7 +298,11 @@ func (m *BGPManager) scheduleWithdrawal(cidr string, duration time.Duration) {
 			}
 			m.RemoveDynamicRoute(cidr)
 			m.AddLog(fmt.Sprintf("Blackhole expired for %s", cidr), "info")
+		case <-ctx.Done():
+			// Cancelled by a newer update or manual remove
+			return
 		case <-m.stopChan:
+			// Service shutting down
 			return
 		}
 	}()
