@@ -166,7 +166,6 @@ func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {
 					Downtime:     "-",
 				}
 			}
-			stat.Advertised = s.manager.CountAdvertisedByRouteTypes(p.RouteTypes)
 			result = append(result, models.PeerResponse{
 				ASN:          p.ASN,
 				Address:      p.Address,

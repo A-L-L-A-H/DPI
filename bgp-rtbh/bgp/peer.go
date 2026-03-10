@@ -151,54 +151,7 @@ func (m *BGPManager) countPeerPrefixes(address string, tableType gobgpapi.TableT
 		}
 	})
 	if err != nil {
-		// Ignore (table may not be ready)
+		log.Printf("[GoBGP] ListPath error for ADJ metrics: %v", err)
 	}
 	return count
-}
-
-// CountAdvertisedByRouteTypes calculates advertised count based on route type filters
-func (m *BGPManager) CountAdvertisedByRouteTypes(routeTypes []string) uint32 {
-	m.mu.RLock()
-	total := len(m.blacklisted)
-	m.mu.RUnlock()
-
-	m.dynamicMu.RLock()
-	dynamic := len(m.dynamicRoutes)
-	m.dynamicMu.RUnlock()
-
-	staticCount := total - dynamic
-	if staticCount < 0 {
-		staticCount = 0
-	}
-
-	if len(routeTypes) == 0 {
-		return uint32(total)
-	}
-
-	includeAll := false
-	includeStatic := false
-	includeDynamic := false
-	for _, rt := range routeTypes {
-		switch strings.ToLower(strings.TrimSpace(rt)) {
-		case "all":
-			includeAll = true
-		case "static":
-			includeStatic = true
-		case "dynamic":
-			includeDynamic = true
-		}
-	}
-
-	if includeAll {
-		return uint32(total)
-	}
-
-	count := 0
-	if includeStatic {
-		count += staticCount
-	}
-	if includeDynamic {
-		count += dynamic
-	}
-	return uint32(count)
 }

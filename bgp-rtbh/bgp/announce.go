@@ -83,11 +83,28 @@ func (m *BGPManager) AnnounceBlackhole(cidr string, routeType string) error {
 		return fmt.Errorf("failed to create Communities attr: %v", err)
 	}
 
+	// FIX ROUTE LEAK: GoBGP v3 bypasses per-peer export policies for locally
+	// originated routes that have no AS_PATH. We inject our own LocalAS into the path
+	// to force the BGP engine to evaluate it through the standard export policy pipeline.
+	asPathParam := &gobgpapi.AsSegment{
+		Type:    2, // AS_SEQUENCE
+		Numbers: []uint32{m.Config.LocalAS},
+	}
+	asPath, err := anypb.New(&gobgpapi.AsPathAttribute{
+		Segments: []*gobgpapi.AsSegment{asPathParam},
+	})
+	if err != nil {
+		m.mu.Lock()
+		delete(m.blacklisted, cidr)
+		m.mu.Unlock()
+		return fmt.Errorf("failed to create ASPath attr: %v", err)
+	}
+
 	if routeType == "dynamic" {
 		log.Printf("[GoBGP] Announcing dynamic blackhole: %s (Comm: %v)", cidr, communities)
 	}
 
-	attrs := []*anypb.Any{nh, origin, commAttr}
+	attrs := []*anypb.Any{nh, origin, commAttr, asPath}
 	_, err = m.server.AddPath(context.Background(), &gobgpapi.AddPathRequest{
 		Path: &gobgpapi.Path{
 			Family: &gobgpapi.Family{Afi: gobgpapi.Family_AFI_IP, Safi: gobgpapi.Family_SAFI_UNICAST},
