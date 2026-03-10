@@ -189,13 +189,13 @@ const DOMAIN_THREAT_WEIGHTS = Object.freeze(
     nrd_7d: 15,
     nrd_14d: 10,
     badware_hoster: 20,
-    proxy_bypass: 18,
+    proxy_bypass: 5,
     url_shortener: 8,
-    popup_ads: 6,
+    popup_ads: 12,
     "1hosts_xtra": 8,
-    adult_content: 6,
-    gambling: 6,
-    piracy: 6,
+    adult_content: 12,
+    gambling: 12,
+    piracy: 12,
   }),
 );
 
@@ -209,7 +209,7 @@ const CATEGORY_RISK_WEIGHTS = Object.freeze(
       "Security & VPN": 5,
       "Software & Dev Tools": 5,
       "Advertising & Analytics": -4,
-      "Social Media & Media": -8,
+      "Social Media & Media": -16,
     },
   ),
 );
