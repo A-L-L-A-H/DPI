@@ -182,6 +182,7 @@ const DOMAIN_THREAT_WEIGHTS = Object.freeze(
     malware_abuse_ch: 35,
     threat_intel: 30,
     botnet_spam: 30,
+    "Botnet/Spam": 30,
     c2_botnet: 40,
     botnet: 35,
     spam_domain: 18,
