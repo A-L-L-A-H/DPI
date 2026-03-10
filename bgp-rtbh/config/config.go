@@ -11,17 +11,22 @@ import (
 
 // BGPConfig holds configuration for the BGP server
 type BGPConfig struct {
-	LocalAS        uint32
-	RouterID       string
-	ListenPort     int32
-	PeerAS         uint32 // Deprecated: Use Peers list
-	PeerAddress    string // Deprecated: Use Peers list
-	SyslogEndpoint string
-	HTTPPort       int
-	DataDir        string
-	AuthUser       string
-	AuthPassword   string
-	AlertAPIKey    string
+	LocalAS          uint32
+	RouterID         string
+	ListenPort       int32
+	PeerAS           uint32 // Deprecated: Use Peers list
+	PeerAddress      string // Deprecated: Use Peers list
+	SyslogEndpoint   string
+	HTTPPort         int
+	DataDir          string
+	AuthUser         string
+	AuthPassword     string
+	AlertAPIKey      string
+	PBUrl            string
+	PBUser           string
+	PBPass           string
+	PBCollection     string
+	EnableSyslogSync bool
 }
 
 // LoadConfig loads configuration from environment variables
@@ -55,17 +60,29 @@ func LoadConfig() BGPConfig {
 
 	alertAPIKey := os.Getenv("ALERT_API_KEY")
 
+	pbCollection := os.Getenv("HUB_AUTH_COLLECTION")
+	if pbCollection == "" {
+		pbCollection = "ip_blacklist"
+	}
+
+	enableSyslogSync, _ := strconv.ParseBool(os.Getenv("BGP_SYSLOG_SYNC"))
+
 	return BGPConfig{
-		LocalAS:        uint32(localAS),
-		RouterID:       os.Getenv("BGP_ROUTER_ID"),
-		ListenPort:     int32(listenPort),
-		PeerAS:         uint32(peerAS),
-		PeerAddress:    os.Getenv("BGP_PEER_ADDR"),
-		SyslogEndpoint: os.Getenv("SYSLOG_ENDPOINT"),
-		HTTPPort:       int(httpPort),
-		DataDir:        dataDir,
-		AuthUser:       authUser,
-		AuthPassword:   authPass,
-		AlertAPIKey:    alertAPIKey,
+		LocalAS:          uint32(localAS),
+		RouterID:         os.Getenv("BGP_ROUTER_ID"),
+		ListenPort:       int32(listenPort),
+		PeerAS:           uint32(peerAS),
+		PeerAddress:      os.Getenv("BGP_PEER_ADDR"),
+		SyslogEndpoint:   os.Getenv("SYSLOG_ENDPOINT"),
+		HTTPPort:         int(httpPort),
+		DataDir:          dataDir,
+		AuthUser:         authUser,
+		AuthPassword:     authPass,
+		AlertAPIKey:      alertAPIKey,
+		PBUrl:            os.Getenv("HUB_AUTH_URL"),
+		PBUser:           os.Getenv("HUB_AUTH_SUPERUSER_USERNAME"),
+		PBPass:           os.Getenv("HUB_AUTH_SUPERUSER_PASSWORD"),
+		PBCollection:     pbCollection,
+		EnableSyslogSync: enableSyslogSync,
 	}
 }

@@ -31,8 +31,12 @@ services:
     environment:
       - BGP_PORT=179
       - HTTP_PORT=8082
-      # Uncomment baris dibawah untuk ENABLE download blacklist, comment untuk DISABLE
-      #- SYSLOG_ENDPOINT=https://dpi.apps.avatar.net.id/api/v1/blacklist
+      - SYSLOG_ENDPOINT=https://dpi.apps.avatar.net.id/api/v1/blacklist
+      - BGP_SYSLOG_SYNC=false
+      - HUB_AUTH_URL=http://auth-beta.avatar.net.id
+      - HUB_AUTH_SUPERUSER_USERNAME=bjo163@gmail.com
+      - HUB_AUTH_SUPERUSER_PASSWORD=Youknowm@2025
+      - HUB_AUTH_COLLECTION=ip_blacklist
       - DATA_DIR=/app/data
       # Initial Config (Will be overridden by config.json if exists)
       - BGP_LOCAL_AS=65001

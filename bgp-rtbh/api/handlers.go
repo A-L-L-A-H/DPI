@@ -12,6 +12,7 @@ import (
 
 	"bgp-rtbh/config"
 	"bgp-rtbh/models"
+	"bgp-rtbh/pb"
 	"bgp-rtbh/peers"
 )
 
@@ -343,17 +344,37 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		log.Printf("[Alert] Threat: %s (Score: %d, Type: %s). Blackholing for %d hours.", cidr, alert.ThreatScore, threatsStr, durationHours)
+		log.Printf("[Alert] Threat: %s (Score: %d). Blackholing for %d hours.", cidr, alert.ThreatScore, durationHours)
 
-		if err := s.manager.AnnounceBlackhole(cidr, "dynamic"); err != nil {
-			log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
-			continue
+		// Save to PocketBase if available
+		if s.manager.PBClient != nil {
+			record := pb.IPBlacklistRecord{
+				Prefix:      cidr,
+				Type:        "dynamic",
+				Score:       alert.ThreatScore,
+				ThreatTypes: threatsStr,
+				ExpiresAt:   time.Now().Add(duration),
+				Active:      true,
+			}
+			if err := s.manager.PBClient.CreateRecord(s.manager.Config.PBCollection, record); err != nil {
+				log.Printf("[PocketBase] Failed to save alert: %v. Falling back to local announcement.", err)
+				// Fallback to local if PB fails
+				if err := s.manager.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+					log.Printf("[Alert] Local announcement failed: %v", err)
+				}
+				s.manager.RegisterDynamicRoute(cidr, duration)
+			} else {
+				s.manager.AddLog(fmt.Sprintf("Threat saved to PocketBase: %s (Score: %d).", cidr, alert.ThreatScore), "success")
+			}
+		} else {
+			// Pure local mode if no PocketBase
+			if err := s.manager.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+				log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
+				continue
+			}
+			s.manager.AddLog(fmt.Sprintf("Threat detected: %s (Score: %d). Blackholed local.", cidr, alert.ThreatScore), "danger")
+			s.manager.RegisterDynamicRoute(cidr, duration)
 		}
-
-		s.manager.AddLog(fmt.Sprintf("Threat detected: %s (Score: %d). Blackholed for %d hours.", cidr, alert.ThreatScore, durationHours), "danger")
-
-		// Register with dynamic duration (1 score = 1 hour)
-		s.manager.RegisterDynamicRoute(cidr, duration)
 	}
 
 	w.WriteHeader(http.StatusOK)

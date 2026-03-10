@@ -17,6 +17,7 @@ import (
 
 	"bgp-rtbh/config"
 	"bgp-rtbh/models"
+	"bgp-rtbh/pb"
 	"bgp-rtbh/peers"
 )
 
@@ -41,6 +42,8 @@ type BGPManager struct {
 
 	syslogMu    sync.RWMutex
 	syslogStats models.SyslogStats
+
+	PBClient *pb.PBClient
 }
 
 // NewBGPManager creates a new BGP manager instance
@@ -95,6 +98,11 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 	}
 
 	m.loadDynamicRoutes()
+
+	if cfg.PBUrl != "" {
+		m.PBClient = pb.NewPBClient(cfg)
+	}
+
 	return m
 }
 
@@ -124,20 +132,17 @@ func (m *BGPManager) Start() error {
 		log.Printf("[GoBGP] Peer added: %s (AS%d)", p.Address, p.ASN)
 	}
 
-	if m.Config.SyslogEndpoint != "" {
+	if m.Config.SyslogEndpoint != "" && m.Config.EnableSyslogSync {
 		go m.startPeriodicFetcher()
 	}
 
 	go m.startRouteWatcher()
 
-	// Restore/Announce Dynamic Routes
-	m.dynamicMu.RLock()
-	for cidr := range m.dynamicRoutes {
-		if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
-			log.Printf("[GoBGP] Failed to restore dynamic route %s: %v", cidr, err)
-		}
-	}
 	m.dynamicMu.RUnlock()
+
+	if m.PBClient != nil {
+		go m.startPocketBaseSync()
+	}
 
 	return nil
 }
