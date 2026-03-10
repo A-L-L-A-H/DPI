@@ -8,20 +8,66 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"bgp-rtbh/config"
 )
 
+// PBTime is a custom wrapper for time.Time to handle PocketBase's specific format
+type PBTime time.Time
+
+func (t *PBTime) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), "\"")
+	if s == "" || s == "null" {
+		return nil
+	}
+
+	// PocketBase format: "2024-03-10 18:33:32.400Z"
+	// RFC3339 format:    "2024-03-10T18:33:32.400Z"
+	// Try RFC3339 first
+	if tt, err := time.Parse(time.RFC3339, s); err == nil {
+		*t = PBTime(tt)
+		return nil
+	}
+
+	// Try PocketBase format (with space)
+	if tt, err := time.Parse("2006-01-02 15:04:05.000Z", s); err == nil {
+		*t = PBTime(tt)
+		return nil
+	}
+	// Try PocketBase format without milliseconds
+	if tt, err := time.Parse("2006-01-02 15:04:05Z", s); err == nil {
+		*t = PBTime(tt)
+		return nil
+	}
+
+	return fmt.Errorf("could not parse time: %s", s)
+}
+
+func (t PBTime) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Time(t))
+}
+
+func (t PBTime) Time() time.Time {
+	return time.Time(t)
+}
+
+func (t PBTime) IsZero() bool {
+	return time.Time(t).IsZero()
+}
+
 // IPBlacklistRecord matches the PocketBase collection schema
 type IPBlacklistRecord struct {
-	ID          string    `json:"id,omitempty"`
-	Prefix      string    `json:"prefix"`
-	Type        string    `json:"type"` // static, dynamic
-	Score       int       `json:"score"`
-	ThreatTypes string    `json:"threat_types"`
-	ExpiresAt   time.Time `json:"expires_at,omitempty"`
-	Active      bool      `json:"active"`
+	ID          string `json:"id,omitempty"`
+	Prefix      string `json:"prefix"`
+	Type        string `json:"type"` // static, dynamic
+	Score       int    `json:"score"`
+	ThreatTypes string `json:"threat_types"`
+	ExpiresAt   PBTime `json:"expires_at,omitempty"`
+	Active      bool   `json:"active"`
+	Created     PBTime `json:"created,omitempty"`
+	Updated     PBTime `json:"updated,omitempty"`
 }
 
 type PBClient struct {
@@ -33,7 +79,7 @@ type PBClient struct {
 func NewPBClient(cfg config.BGPConfig) *PBClient {
 	return &PBClient{
 		Config: cfg,
-		Client: &http.Client{Timeout: 30 * time.Second},
+		Client: &http.Client{}, // No global timeout for SSE support
 	}
 }
 
@@ -52,7 +98,13 @@ func (c *PBClient) Authenticate() error {
 	// Try new superuser endpoint (PB v0.22+)
 	url := fmt.Sprintf("%s/api/collections/_superusers/auth-with-password", c.Config.PBUrl)
 	log.Printf("[PocketBase] Attempting Superuser auth: %s", url)
-	resp, err := c.Client.Post(url, "application/json", bytes.NewBuffer(body))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.Client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -62,7 +114,10 @@ func (c *PBClient) Authenticate() error {
 	if resp.StatusCode == http.StatusNotFound {
 		log.Printf("[PocketBase] Superuser endpoint 404, trying legacy Admin endpoint...")
 		url = fmt.Sprintf("%s/api/admins/auth-with-password", c.Config.PBUrl)
-		resp, err = c.Client.Post(url, "application/json", bytes.NewBuffer(body))
+
+		req2, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(body))
+		req2.Header.Set("Content-Type", "application/json")
+		resp, err = c.Client.Do(req2)
 		if err != nil {
 			return err
 		}
@@ -94,7 +149,10 @@ func (c *PBClient) CreateRecord(collection string, record interface{}) error {
 	}
 
 	body, _ := json.Marshal(record)
-	req, _ := http.NewRequest("POST", fmt.Sprintf("%s/api/collections/%s/records", c.Config.PBUrl, collection), bytes.NewBuffer(body))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	req, _ := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/api/collections/%s/records", c.Config.PBUrl, collection), bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", c.Token)
 
@@ -159,7 +217,11 @@ func (c *PBClient) UpsertIPBlacklistRecord(collection string, record IPBlacklist
 		// Update existing record
 		record.ID = "" // Ensure we don't send the ID in the body if it's there
 		body, _ := json.Marshal(record)
-		req, _ := http.NewRequest("PATCH", fmt.Sprintf("%s/api/collections/%s/records/%s", c.Config.PBUrl, collection, existing.ID), bytes.NewBuffer(body))
+		url := fmt.Sprintf("%s/api/collections/%s/records/%s", c.Config.PBUrl, collection, existing.ID)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+
+		req, _ := http.NewRequestWithContext(ctx, "PATCH", url, bytes.NewBuffer(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", c.Token)
 
@@ -189,7 +251,10 @@ func (c *PBClient) ListRecords(collection string) ([]IPBlacklistRecord, error) {
 	}
 
 	url := fmt.Sprintf("%s/api/collections/%s/records?perPage=500&filter=(active=true)", c.Config.PBUrl, collection)
-	req, _ := http.NewRequest("GET", url, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	req.Header.Set("Authorization", c.Token)
 
 	resp, err := c.Client.Do(req)

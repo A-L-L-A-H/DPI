@@ -63,7 +63,7 @@ func (m *BGPManager) syncFromPocketBase() {
 func (m *BGPManager) handlePocketBaseUpdate(record pb.IPBlacklistRecord) {
 	// If it's dynamic and has an expiry, register it
 	if record.Type == "dynamic" && !record.ExpiresAt.IsZero() {
-		duration := time.Until(record.ExpiresAt)
+		duration := time.Until(record.ExpiresAt.Time())
 		if duration > 0 {
 			m.RegisterDynamicRoute(record.Prefix, duration)
 		}

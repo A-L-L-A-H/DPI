@@ -353,7 +353,7 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 				Type:        "dynamic",
 				Score:       alert.ThreatScore,
 				ThreatTypes: threatsStr,
-				ExpiresAt:   time.Now().Add(duration),
+				ExpiresAt:   pb.PBTime(time.Now().Add(duration)),
 				Active:      true,
 			}
 			if err := s.manager.PBClient.UpsertIPBlacklistRecord(s.manager.Config.PBCollection, record); err != nil {
