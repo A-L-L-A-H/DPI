@@ -51,6 +51,7 @@ func (c *PBClient) Authenticate() error {
 
 	// Try new superuser endpoint (PB v0.22+)
 	url := fmt.Sprintf("%s/api/collections/_superusers/auth-with-password", c.Config.PBUrl)
+	log.Printf("[PocketBase] Attempting Superuser auth: %s", url)
 	resp, err := c.Client.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
 		return err
@@ -59,6 +60,7 @@ func (c *PBClient) Authenticate() error {
 
 	// If 404, try old admin endpoint (PB < v0.22)
 	if resp.StatusCode == http.StatusNotFound {
+		log.Printf("[PocketBase] Superuser endpoint 404, trying legacy Admin endpoint...")
 		url = fmt.Sprintf("%s/api/admins/auth-with-password", c.Config.PBUrl)
 		resp, err = c.Client.Post(url, "application/json", bytes.NewBuffer(body))
 		if err != nil {
@@ -108,6 +110,74 @@ func (c *PBClient) CreateRecord(collection string, record interface{}) error {
 	}
 
 	return nil
+}
+
+// FindRecordByPrefix searches for a record with the given prefix
+func (c *PBClient) FindRecordByPrefix(collection string, prefix string) (*IPBlacklistRecord, error) {
+	if c.Token == "" {
+		if err := c.Authenticate(); err != nil {
+			return nil, err
+		}
+	}
+
+	url := fmt.Sprintf("%s/api/collections/%s/records?filter=(prefix='%s')", c.Config.PBUrl, collection, prefix)
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Authorization", c.Token)
+
+	resp, err := c.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("search failed: %s", resp.Status)
+	}
+
+	var res struct {
+		Items []IPBlacklistRecord `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+
+	if len(res.Items) == 0 {
+		return nil, nil // Not found
+	}
+
+	return &res.Items[0], nil
+}
+
+// UpsertIPBlacklistRecord updates an existing record or creates a new one
+func (c *PBClient) UpsertIPBlacklistRecord(collection string, record IPBlacklistRecord) error {
+	existing, err := c.FindRecordByPrefix(collection, record.Prefix)
+	if err != nil {
+		return err
+	}
+
+	if existing != nil {
+		// Update existing record
+		record.ID = "" // Ensure we don't send the ID in the body if it's there
+		body, _ := json.Marshal(record)
+		req, _ := http.NewRequest("PATCH", fmt.Sprintf("%s/api/collections/%s/records/%s", c.Config.PBUrl, collection, existing.ID), bytes.NewBuffer(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", c.Token)
+
+		resp, err := c.Client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			b, _ := io.ReadAll(resp.Body)
+			return fmt.Errorf("failed to update record: %s", string(b))
+		}
+		return nil
+	}
+
+	// Create new record
+	return c.CreateRecord(collection, record)
 }
 
 // ListRecords fetches all active records from the collection
