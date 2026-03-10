@@ -12,7 +12,7 @@ import (
 	"bgp-rtbh/models"
 )
 
-// AnnounceBlackhole injects a blackhole route with appropriate communities
+// AnnounceBlackhole injects a blackhole route with communities
 func (m *BGPManager) AnnounceBlackhole(cidr string, routeType string) error {
 	m.mu.Lock()
 	if m.blacklisted[cidr] {
@@ -52,7 +52,6 @@ func (m *BGPManager) AnnounceBlackhole(cidr string, routeType string) error {
 		return fmt.Errorf("failed to create NLRI: %v", err)
 	}
 
-	// FIX: Properly handle errors from anypb.New instead of ignoring
 	nh, err := anypb.New(&gobgpapi.NextHopAttribute{
 		NextHop: models.LocalNextHop,
 	})
@@ -83,28 +82,11 @@ func (m *BGPManager) AnnounceBlackhole(cidr string, routeType string) error {
 		return fmt.Errorf("failed to create Communities attr: %v", err)
 	}
 
-	// FIX ROUTE LEAK: GoBGP v3 bypasses per-peer export policies for locally
-	// originated routes that have no AS_PATH. We inject our own LocalAS into the path
-	// to force the BGP engine to evaluate it through the standard export policy pipeline.
-	asPathParam := &gobgpapi.AsSegment{
-		Type:    2, // AS_SEQUENCE
-		Numbers: []uint32{m.Config.LocalAS},
-	}
-	asPath, err := anypb.New(&gobgpapi.AsPathAttribute{
-		Segments: []*gobgpapi.AsSegment{asPathParam},
-	})
-	if err != nil {
-		m.mu.Lock()
-		delete(m.blacklisted, cidr)
-		m.mu.Unlock()
-		return fmt.Errorf("failed to create ASPath attr: %v", err)
-	}
-
 	if routeType == "dynamic" {
 		log.Printf("[GoBGP] Announcing dynamic blackhole: %s (Comm: %v)", cidr, communities)
 	}
 
-	attrs := []*anypb.Any{nh, origin, commAttr, asPath}
+	attrs := []*anypb.Any{nh, origin, commAttr}
 	_, err = m.server.AddPath(context.Background(), &gobgpapi.AddPathRequest{
 		Path: &gobgpapi.Path{
 			Family: &gobgpapi.Family{Afi: gobgpapi.Family_AFI_IP, Safi: gobgpapi.Family_SAFI_UNICAST},
@@ -123,7 +105,6 @@ func (m *BGPManager) AnnounceBlackhole(cidr string, routeType string) error {
 }
 
 // WithdrawBlackhole removes a blackhole route
-// FIX: Now properly parses CIDR to extract IP-only prefix for NLRI matching
 func (m *BGPManager) WithdrawBlackhole(cidr string) error {
 	m.mu.Lock()
 	if !m.blacklisted[cidr] {
@@ -135,9 +116,6 @@ func (m *BGPManager) WithdrawBlackhole(cidr string) error {
 
 	log.Printf("[GoBGP] Withdrawing blackhole: %s", cidr)
 
-	// FIX: Parse CIDR to extract clean IP (without mask) for NLRI prefix
-	// Previously used raw CIDR string ("10.0.0.0/24") as Prefix which caused
-	// withdrawal to fail silently because NLRI didn't match announcement
 	ip, ipNet, err := net.ParseCIDR(cidr)
 	if err != nil {
 		return fmt.Errorf("invalid cidr %s: %v", cidr, err)

@@ -3,7 +3,6 @@ package bgp
 import (
 	"context"
 	"log"
-	"strings"
 	"time"
 
 	gobgpapi "github.com/osrg/gobgp/v3/api"
@@ -12,40 +11,9 @@ import (
 	"bgp-rtbh/peers"
 )
 
-// AddBGPPeer adds a peer to the BGP server with appropriate policies
+// AddBGPPeer adds a peer to the BGP server — advertises ALL routes
 func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
-	assignedPolicies := []*gobgpapi.Policy{}
-
-	if len(p.RouteTypes) > 0 {
-		for _, t := range p.RouteTypes {
-			t = strings.TrimSpace(strings.ToLower(t))
-			if t == "static" {
-				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-STATIC"})
-			}
-			if t == "dynamic" {
-				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-DYNAMIC"})
-			}
-			if t == "all" {
-				assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-ALL"})
-			}
-		}
-	} else {
-		log.Printf("[GoBGP] Warning: Peer %s has no route_types. Defaulting to RTBH-DYNAMIC.", p.Address)
-		assignedPolicies = append(assignedPolicies, &gobgpapi.Policy{Name: "RTBH-DYNAMIC"})
-	}
-
-	// Safety Net: Ensure DROP-ALL is always last
-	safePolicies := make([]*gobgpapi.Policy, len(assignedPolicies))
-	copy(safePolicies, assignedPolicies)
-	safePolicies = append(safePolicies, &gobgpapi.Policy{Name: "DROP-ALL"})
-
-	importPolicies := []*gobgpapi.Policy{{Name: "DROP-ALL"}}
-
-	policyNames := make([]string, len(safePolicies))
-	for i, pol := range safePolicies {
-		policyNames[i] = pol.Name
-	}
-	log.Printf("[GoBGP] Assigning policies to %s: Export=%v, Import=[DROP-ALL]", p.Address, policyNames)
+	log.Printf("[GoBGP] Adding peer %s (AS%d)", p.Address, p.ASN)
 
 	return m.server.AddPeer(context.Background(), &gobgpapi.AddPeerRequest{
 		Peer: &gobgpapi.Peer{
@@ -61,18 +29,6 @@ func (m *BGPManager) AddBGPPeer(p peers.PeerConfig) error {
 							Safi: gobgpapi.Family_SAFI_UNICAST,
 						},
 						Enabled: true,
-					},
-					ApplyPolicy: &gobgpapi.ApplyPolicy{
-						ExportPolicy: &gobgpapi.PolicyAssignment{
-							Direction:     gobgpapi.PolicyDirection_EXPORT,
-							DefaultAction: gobgpapi.RouteAction_REJECT,
-							Policies:      safePolicies,
-						},
-						ImportPolicy: &gobgpapi.PolicyAssignment{
-							Direction:     gobgpapi.PolicyDirection_IMPORT,
-							DefaultAction: gobgpapi.RouteAction_REJECT,
-							Policies:      importPolicies,
-						},
 					},
 				},
 			},

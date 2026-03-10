@@ -316,18 +316,6 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 		threatsStr = strings.Join(parts, ", ")
 	}
 
-	// Validate Threat Score
-	global := s.manager.ConfigStore.GetGlobal()
-	minScore := global.MinThreatScore
-	if minScore <= 0 {
-		minScore = models.DefaultMinThreatScore
-	}
-	if alert.ThreatScore < minScore {
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, "Ignored (Score %d < Threshold %d)", alert.ThreatScore, minScore)
-		return
-	}
-
 	// Decide what to block
 	ipsToBlock := []string{}
 	if alert.DstIP != "" {
@@ -341,10 +329,12 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	duration := global.DynamicDuration
-	if duration <= 0 {
-		duration = models.DefaultDynamicDuration
+	// Dynamic Duration: 1 score point = 1 hour
+	durationHours := alert.ThreatScore
+	if durationHours <= 0 {
+		durationHours = 1 // Minimum 1 hour if score is 0 or missing
 	}
+	duration := time.Duration(durationHours) * time.Hour
 
 	for _, rawIP := range ipsToBlock {
 		cidr, err := models.NormalizeCIDR(rawIP)
@@ -353,17 +343,17 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		log.Printf("[Alert] Threat: %s (Score: %d, Type: %s). Blackholing for %d min.", cidr, alert.ThreatScore, threatsStr, duration)
+		log.Printf("[Alert] Threat: %s (Score: %d, Type: %s). Blackholing for %d hours.", cidr, alert.ThreatScore, threatsStr, durationHours)
 
 		if err := s.manager.AnnounceBlackhole(cidr, "dynamic"); err != nil {
 			log.Printf("[Alert] Failed to announce %s: %v", cidr, err)
 			continue
 		}
 
-		s.manager.AddLog(fmt.Sprintf("Threat detected: %s (Score: %d). Blackholed.", cidr, alert.ThreatScore), "danger")
+		s.manager.AddLog(fmt.Sprintf("Threat detected: %s (Score: %d). Blackholed for %d hours.", cidr, alert.ThreatScore, durationHours), "danger")
 
-		// FIX: Uses RegisterDynamicRoute which includes withdrawal scheduler
-		s.manager.RegisterDynamicRoute(cidr, time.Duration(duration)*time.Minute)
+		// Register with dynamic duration (1 score = 1 hour)
+		s.manager.RegisterDynamicRoute(cidr, duration)
 	}
 
 	w.WriteHeader(http.StatusOK)

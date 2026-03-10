@@ -13,7 +13,12 @@ export type BgpPeerResponse = {
 
 export const getBgpPeersServerAction = async (): Promise<BgpPeerResponse> => {
     try {
-        const response = await axios.get<BgpPeer[]>(API_URL)
+        const response = await axios.get<BgpPeer[]>(API_URL, {
+            auth: {
+                username: 'admin',
+                password: 'admin',
+            },
+        })
         return {
             status: 'success',
             data: response.data,

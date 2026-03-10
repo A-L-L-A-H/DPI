@@ -85,7 +85,7 @@ export const DOMAIN_THREAT_FEEDS = {
   nrd_14d: "https://cebeerre.github.io/dnsblocklists/NRD/nrd14-8_asterisk.txt",
 
   // ── High Volume Ads & Tracking ─────────────────────────────────────────────
-  "1hosts_xtra": "https://badmojr.github.io/1Hosts/Xtra/domains.txt",
+  "1hosts_xtra": "https://badmojr.github.io/1Hosts/Lite/domains.txt",
 
   // ── Legacy/Additional Malware Sources ──────────────────────────────────────
   malware_abuse_ch: "https://urlhaus.abuse.ch/downloads/text/",

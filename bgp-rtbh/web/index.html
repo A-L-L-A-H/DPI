@@ -968,19 +968,22 @@
                             </div>
 
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Minimum
-                                    Threat Score (0-100)</label>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Alert
+                                    Minimum Score (0-100)</label>
                                 <input type="number" x-model.number="config.min_threat_score"
-                                    class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                    class="w-full bg-gray-100 dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm text-gray-500 dark:text-gray-500 cursor-not-allowed"
+                                    disabled>
+                                <p class="mt-1 text-xs text-orange-500">Note: All alerts are currently accepted.
+                                    Duration: 1 Score = 1 Hour.</p>
                             </div>
 
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dynamic
-                                    Duration (Minutes)</label>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Manual
+                                    Block Duration (Minutes)</label>
                                 <input type="number" x-model.number="config.dynamic_duration"
                                     class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
-                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Time before auto-withdrawing a
-                                    detected threat.</p>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Default time for routes added
+                                    manually via Dashboard.</p>
                             </div>
 
                             <div class="pt-4 flex justify-end">
@@ -1049,37 +1052,17 @@
                         <input type="text" x-model="newPeer.tenant_name" placeholder="e.g. ISP-A"
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route
-                            Filters</label>
-                        <div class="space-y-2">
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="all" x-model="newPeer.route_types"
-                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
-                                <span class="text-sm text-gray-700 dark:text-gray-300">All Routes</span>
-                            </label>
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="static" x-model="newPeer.route_types"
-                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
-                                <span class="text-sm text-gray-700 dark:text-gray-300">Static Lists Only</span>
-                            </label>
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="dynamic" x-model="newPeer.route_types"
-                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
-                                <span class="text-sm text-gray-700 dark:text-gray-300">Dynamic Threats Only</span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-                <div class="flex justify-end space-x-3 mt-6">
-                    <button @click="showAddPeerModal = false"
-                        class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
-                    <button @click="addPeer()"
-                        class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Add
-                        Neighbor</button>
                 </div>
             </div>
+            <div class="flex justify-end space-x-3 mt-6">
+                <button @click="showAddPeerModal = false"
+                    class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                <button @click="addPeer()"
+                    class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Add
+                    Neighbor</button>
+            </div>
         </div>
+    </div>
     </div>
 
     <!-- Edit Peer Modal (Simplified copy of Add) -->
@@ -1108,37 +1091,17 @@
                         <input type="text" x-model="editingPeer.tenant_name" placeholder="e.g. ISP-A"
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                     </div>
-                    <div>
-                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Route
-                            Filters</label>
-                        <div class="space-y-2">
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="all" x-model="editingPeer.route_types"
-                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
-                                <span class="text-sm text-gray-700 dark:text-gray-300">All Routes</span>
-                            </label>
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="static" x-model="editingPeer.route_types"
-                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
-                                <span class="text-sm text-gray-700 dark:text-gray-300">Static Lists Only</span>
-                            </label>
-                            <label class="flex items-center space-x-2 cursor-pointer">
-                                <input type="checkbox" value="dynamic" x-model="editingPeer.route_types"
-                                    class="rounded text-primary-600 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600">
-                                <span class="text-sm text-gray-700 dark:text-gray-300">Dynamic Threats Only</span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-                <div class="flex justify-end space-x-3 mt-6">
-                    <button @click="showEditPeerModal = false"
-                        class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
-                    <button @click="updatePeer()"
-                        class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Save
-                        Changes</button>
                 </div>
             </div>
+            <div class="flex justify-end space-x-3 mt-6">
+                <button @click="showEditPeerModal = false"
+                    class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
+                <button @click="updatePeer()"
+                    class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Save
+                    Changes</button>
+            </div>
         </div>
+    </div>
     </div>
 
     <!-- Config Display Modal -->
