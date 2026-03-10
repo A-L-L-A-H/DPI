@@ -4,8 +4,10 @@ import { useMemo, useEffect, useState } from 'react'
 import DataTable from '@/components/shared/DataTable'
 import Tag from '@/components/ui/Tag'
 import type { ColumnDef } from '@/components/shared/DataTable'
-import { getBgpPeers } from '../_services'
+import { getBgpPeersServerAction } from '../_services/serverAction'
 import type { BgpPeer } from '../_types'
+import toast from '@/components/ui/toast'
+import Notification from '@/components/ui/Notification'
 
 const statusColor: Record<string, string> = {
     ESTABLISHED: 'bg-emerald-200 dark:bg-emerald-200 text-gray-900 dark:text-gray-900',
@@ -21,9 +23,26 @@ const BgpPeerTable = () => {
     useEffect(() => {
         const fetchData = async () => {
             setLoading(true)
-            const peers = await getBgpPeers()
-            setData(peers)
-            setLoading(false)
+            try {
+                const response = await getBgpPeersServerAction()
+                if (response.status === 'success' && response.data) {
+                    setData(response.data)
+                } else {
+                    toast.push(
+                        <Notification title="Error" type="danger">
+                            {response.message || 'Failed to fetch BGP peers'}
+                        </Notification>
+                    )
+                }
+            } catch (error) {
+                toast.push(
+                    <Notification title="Error" type="danger">
+                        Failed to fetch BGP peers
+                    </Notification>
+                )
+            } finally {
+                setLoading(false)
+            }
         }
 
         fetchData()
