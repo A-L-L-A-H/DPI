@@ -101,11 +101,21 @@ func (m *BGPManager) handlePocketBaseUpdate(record pb.IPBlacklistRecord) {
 		duration := time.Until(record.ExpiresAt.Time())
 		if duration > 0 {
 			m.RegisterDynamicRoute(record.Prefix, duration)
+		} else if record.Active {
+			// Record is already expired but still marked active in PB
+			log.Printf("[PocketBase] Record %s is already expired. Deactivating...", record.Prefix)
+			record.Active = false
+			go m.PBClient.UpsertIPBlacklistRecord(m.Config.PBCollection, record)
+			return // Don't announce
 		}
 	}
 
 	// Announce to GoBGP
-	if err := m.AnnounceBlackhole(record.Prefix, record.Type); err != nil {
-		log.Printf("[PocketBase] Failed to announce %s: %v", record.Prefix, err)
+	if record.Active {
+		if err := m.AnnounceBlackhole(record.Prefix, record.Type); err != nil {
+			log.Printf("[PocketBase] Failed to announce %s: %v", record.Prefix, err)
+		}
+	} else {
+		m.WithdrawBlackhole(record.Prefix)
 	}
 }

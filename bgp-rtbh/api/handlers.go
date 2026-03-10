@@ -144,11 +144,54 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// GET - list all routes
-	routes := s.manager.GetRoutes()
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"count":  len(routes),
-		"routes": routes,
-	})
+	if r.Method == http.MethodGet {
+		routes := s.manager.GetRoutes()
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"count":  len(routes),
+			"routes": routes,
+		})
+		return
+	}
+
+	// DELETE - remove a route
+	if r.Method == http.MethodDelete {
+		prefix := r.URL.Query().Get("prefix")
+		if prefix == "" {
+			http.Error(w, "prefix required", http.StatusBadRequest)
+			return
+		}
+
+		// Use shared NormalizeCIDR helper
+		cidr, err := models.NormalizeCIDR(prefix)
+		if err != nil {
+			http.Error(w, "invalid prefix", http.StatusBadRequest)
+			return
+		}
+
+		// 1. Local Withdrawal
+		if err := s.manager.WithdrawBlackhole(cidr); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.manager.RemoveDynamicRoute(cidr)
+
+		// 2. PocketBase update (mark inactive)
+		if s.manager.PBClient != nil {
+			record := pb.IPBlacklistRecord{
+				Prefix: cidr,
+				Active: false,
+			}
+			if err := s.manager.PBClient.UpsertIPBlacklistRecord(s.manager.Config.PBCollection, record); err != nil {
+				log.Printf("[PocketBase] Failed to deactivate route: %v", err)
+			}
+		}
+
+		s.manager.AddLog(fmt.Sprintf("Manually removed blackhole for %s", cidr), "warning")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 }
 
 func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {

@@ -297,6 +297,18 @@ func (m *BGPManager) scheduleWithdrawal(cidr string, duration time.Duration) {
 				log.Printf("[Dynamic] Failed to withdraw %s: %v", cidr, err)
 			}
 			m.RemoveDynamicRoute(cidr)
+
+			// 3. Deactivate in PocketBase
+			if m.PBClient != nil {
+				record := pb.IPBlacklistRecord{
+					Prefix: cidr,
+					Active: false,
+				}
+				if err := m.PBClient.UpsertIPBlacklistRecord(m.Config.PBCollection, record); err != nil {
+					log.Printf("[PocketBase] Failed to deactivate expired route %s: %v", cidr, err)
+				}
+			}
+
 			m.AddLog(fmt.Sprintf("Blackhole expired for %s", cidr), "info")
 		case <-ctx.Done():
 			// Cancelled by a newer update or manual remove
