@@ -373,10 +373,10 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Dynamic Duration: 1 score point = 1 hour
-	durationHours := alert.ThreatScore
+	// Dynamic Duration: 1 score point = 3 hours
+	durationHours := alert.ThreatScore * 3
 	if durationHours <= 0 {
-		durationHours = 1 // Minimum 1 hour if score is 0 or missing
+		durationHours = 3 // Minimum 3 hours if score is 0 or missing
 	}
 	duration := time.Duration(durationHours) * time.Hour
 

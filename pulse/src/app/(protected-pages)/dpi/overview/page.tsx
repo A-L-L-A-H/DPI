@@ -7,6 +7,7 @@ import Loading from '@/components/shared/Loading'
 import toast from '@/components/ui/toast'
 import Notification from '@/components/ui/Notification'
 import { getDpiStats, type DpiStats } from '../_services'
+import Link from 'next/link'
 
 const StatisticCard = ({ title, value, color }: { title: string, value: number, color: string }) => {
     return (
@@ -73,31 +74,33 @@ const DpiOverviewPage = () => {
                             <h4 className="mb-4">Live Senders</h4>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 {stats.senders?.list?.map((sender) => (
-                                    <div key={sender.senderIP} className="p-4 border rounded-lg hover:shadow-md transition-shadow">
-                                        <div className="flex justify-between items-start mb-2">
-                                            <div className="font-bold text-lg text-indigo-600">{sender.hostname || sender.senderIP}</div>
-                                            {sender.isActive && (
-                                                <span className="px-2 py-0.5 text-xs bg-green-100 text-green-800 rounded-full">
-                                                    Live
-                                                </span>
-                                            )}
+                                    <Link key={sender.senderIP} href={`/dpi/logs/${sender.senderIP}`}>
+                                        <div className="p-4 border rounded-lg hover:shadow-md transition-shadow cursor-pointer h-full">
+                                            <div className="flex justify-between items-start mb-2">
+                                                <div className="font-bold text-lg text-indigo-600 truncate pr-2">{sender.hostname || sender.senderIP}</div>
+                                                {sender.isActive && (
+                                                    <span className="px-2 py-0.5 text-xs bg-green-100 text-green-800 rounded-full whitespace-nowrap">
+                                                        Live
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-sm text-gray-500 mb-2">{sender.senderIP}</div>
+                                            <div className="text-sm text-gray-600 dark:text-gray-400 space-y-1">
+                                                <div className="flex justify-between">
+                                                    <span>Queries:</span>
+                                                    <span className="font-medium">{sender.totalQueries.toLocaleString()}</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span>Threats:</span>
+                                                    <span className="font-medium text-red-500">{sender.threatCount.toLocaleString()}</span>
+                                                </div>
+                                                <div className="flex justify-between">
+                                                    <span>Last Seen:</span>
+                                                    <span className="font-medium">{new Date(sender.lastSeen).toLocaleTimeString()}</span>
+                                                </div>
+                                            </div>
                                         </div>
-                                        <div className="text-sm text-gray-500 mb-2">{sender.senderIP}</div>
-                                        <div className="text-sm text-gray-600 dark:text-gray-400 space-y-1">
-                                            <div className="flex justify-between">
-                                                <span>Queries:</span>
-                                                <span className="font-medium">{sender.totalQueries.toLocaleString()}</span>
-                                            </div>
-                                            <div className="flex justify-between">
-                                                <span>Threats:</span>
-                                                <span className="font-medium text-red-500">{sender.threatCount.toLocaleString()}</span>
-                                            </div>
-                                            <div className="flex justify-between">
-                                                <span>Last Seen:</span>
-                                                <span className="font-medium">{new Date(sender.lastSeen).toLocaleTimeString()}</span>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    </Link>
                                 ))}
                                 {(!stats.senders?.list || stats.senders.list.length === 0) && (
                                     <div className="col-span-full text-center text-gray-500 py-4">

@@ -65,6 +65,48 @@ const dpiRoute: Routes = {
             pageContainerType: 'contained',
         },
     },
+    '/dpi/conf/webhooks': {
+        key: 'dpi.conf.webhooks',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/conf/system': {
+        key: 'dpi.conf.system',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/datasets/ip': {
+        key: 'dpi.datasets.ip',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/datasets/domain': {
+        key: 'dpi.datasets.domain',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/analysis/category/:category': {
+        key: 'dpi.analysis.category',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/logs/:senderIP': {
+        key: 'dpi.logs.details',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
 }
 
 export default dpiRoute

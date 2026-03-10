@@ -2,7 +2,7 @@
 
 import axios from 'axios'
 import { DPI_API_URL } from '../config'
-import type { DpiResponse } from './index'
+import { DpiResponse } from './index'
 
 export type CheckIpResponse = {
     ok: boolean
@@ -172,6 +172,34 @@ export const getUnmappedAsns = async (): Promise<DpiResponse<UnmappedAsnsRespons
         return {
             status: 'failed',
             message: error.response?.data?.message || error.message || 'Failed to fetch unmapped ASNs',
+        }
+    }
+}
+
+export type CategoryDomainsResponse = {
+    category: string
+    senderIP: string
+    totalDomains: number
+    domains: {
+        domain: string
+        count: number
+        app: string | null
+    }[]
+}
+
+export const getCategoryDomains = async (category: string, senderIP?: string): Promise<DpiResponse<CategoryDomainsResponse>> => {
+    try {
+        const response = await axios.get<CategoryDomainsResponse>(`${DPI_API_URL}/category/${encodeURIComponent(category)}/domains`, {
+            params: { senderIP }
+        })
+        return {
+            status: 'success',
+            data: response.data,
+        }
+    } catch (error: any) {
+        return {
+            status: 'failed',
+            message: error.response?.data?.error || error.message || 'Failed to fetch category domains',
         }
     }
 }

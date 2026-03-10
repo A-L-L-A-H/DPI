@@ -3,6 +3,9 @@
 import axios from 'axios'
 import { DPI_API_URL } from '../config'
 
+// Remove the direct export of the string constant from a 'use server' file
+// export { DPI_API_URL }
+
 // Types based on server.js analysis
 export type DpiStats = {
     overview: {
@@ -57,18 +60,21 @@ export type DpiResponse<T> = {
     message?: string
 }
 
-export const getDpiStats = async (): Promise<DpiResponse<DpiStats>> => {
+export const getDpiStats = async (senderIP?: string): Promise<DpiResponse<DpiStats>> => {
     try {
-        const response = await axios.get<DpiStats>(`${DPI_API_URL}/stats`)
+        const url = senderIP 
+            ? `${DPI_API_URL}/stats/${senderIP}`
+            : `${DPI_API_URL}/stats`
+            
+        const response = await axios.get<DpiStats>(url)
         return {
             status: 'success',
             data: response.data,
         }
     } catch (error: any) {
-        console.error('Error fetching DPI stats:', error)
         return {
             status: 'failed',
-            message: error.response?.data?.message || error.message || 'Failed to fetch DPI stats',
+            message: error.response?.data?.error || error.message || 'Failed to fetch stats',
         }
     }
 }

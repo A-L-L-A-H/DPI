@@ -13,16 +13,26 @@
             "analysis": {
                 "group": "Analysis",
                 "ip": "IP Analysis",
-                "domain": "Domain Check"
+                "domain": "Domain Check",
+                "unmapped-asns": "Unmapped ASNs",
+                "category": "Category Analysis"
             },
             "threats": {
                 "group": "Threats",
-                "blacklists": "Blacklists"
+                "blacklists": "Blacklists",
+                "feeds": "Threat Feeds"
             },
             "conf": {
                 "group": "Configuration",
                 "senders": "Senders",
-                "ignored-domains": "Ignored Domains"
+                "ignored-domains": "Ignored Domains",
+                "webhooks": "Webhooks & Alerts",
+                "system": "System Maintenance"
+            },
+            "datasets": {
+                "group": "Datasets",
+                "ip": "IP Dataset",
+                "domain": "Domain Dataset"
             }
         },
         "dashboard": {

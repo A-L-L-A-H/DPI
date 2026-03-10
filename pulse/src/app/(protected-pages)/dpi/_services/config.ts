@@ -2,7 +2,7 @@
 
 import axios from 'axios'
 import { DPI_API_URL } from '../config'
-import type { DpiResponse } from './index'
+import { DpiResponse } from './index'
 
 export type SenderHost = {
     senderIP: string
