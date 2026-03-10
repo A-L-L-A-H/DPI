@@ -1,0 +1,126 @@
+import {
+    NAV_ITEM_TYPE_TITLE,
+    NAV_ITEM_TYPE_COLLAPSE,
+    NAV_ITEM_TYPE_ITEM,
+} from '@/constants/navigation.constant'
+import { ADMIN, USER } from '@/constants/roles.constant'
+import type { NavigationTree } from '@/@types/navigation'
+
+const dpiNavigationConfig: NavigationTree[] = [
+    {
+        key: 'dpi',
+        path: '',
+        title: 'DPI',
+        translateKey: 'nav.dpi.group',
+        icon: 'dpi',
+        type: NAV_ITEM_TYPE_TITLE,
+        authority: [ADMIN, USER],
+        subMenu: [
+            {
+                key: 'dpi.overview',
+                path: '/dpi/overview',
+                title: 'Overview',
+                translateKey: 'nav.dpi.overview',
+                icon: 'dpiOverview',
+                type: NAV_ITEM_TYPE_ITEM,
+                authority: [ADMIN, USER],
+                subMenu: [],
+            },
+            {
+                key: 'dpi.logs',
+                path: '/dpi/logs',
+                title: 'Traffic Logs',
+                translateKey: 'nav.dpi.logs',
+                icon: 'dpiLogs',
+                type: NAV_ITEM_TYPE_ITEM,
+                authority: [ADMIN, USER],
+                subMenu: [],
+            },
+            {
+                key: 'dpi.analysis',
+                path: '',
+                title: 'Analysis',
+                translateKey: 'nav.dpi.analysis.group',
+                icon: 'dpiAnalysis',
+                type: NAV_ITEM_TYPE_COLLAPSE,
+                authority: [ADMIN, USER],
+                subMenu: [
+                    {
+                        key: 'dpi.analysis.ip',
+                        path: '/dpi/analysis/ip',
+                        title: 'IP Analysis',
+                        translateKey: 'nav.dpi.analysis.ip',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                    {
+                        key: 'dpi.analysis.domain',
+                        path: '/dpi/analysis/domain',
+                        title: 'Domain Check',
+                        translateKey: 'nav.dpi.analysis.domain',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                ],
+            },
+            {
+                key: 'dpi.threats',
+                path: '',
+                title: 'Threats',
+                translateKey: 'nav.dpi.threats.group',
+                icon: 'dpiThreats',
+                type: NAV_ITEM_TYPE_COLLAPSE,
+                authority: [ADMIN, USER],
+                subMenu: [
+                    {
+                        key: 'dpi.threats.blacklists',
+                        path: '/dpi/threats/blacklists',
+                        title: 'Blacklists',
+                        translateKey: 'nav.dpi.threats.blacklists',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                ],
+            },
+            {
+                key: 'dpi.conf',
+                path: '',
+                title: 'Configuration',
+                translateKey: 'nav.dpi.conf.group',
+                icon: 'dpiConf',
+                type: NAV_ITEM_TYPE_COLLAPSE,
+                authority: [ADMIN, USER],
+                subMenu: [
+                    {
+                        key: 'dpi.conf.senders',
+                        path: '/dpi/conf/senders',
+                        title: 'Senders',
+                        translateKey: 'nav.dpi.conf.senders',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                    {
+                        key: 'dpi.conf.ignored-domains',
+                        path: '/dpi/conf/ignored-domains',
+                        title: 'Ignored Domains',
+                        translateKey: 'nav.dpi.conf.ignored-domains',
+                        icon: '',
+                        type: NAV_ITEM_TYPE_ITEM,
+                        authority: [ADMIN, USER],
+                        subMenu: [],
+                    },
+                ],
+            },
+        ],
+    },
+]
+
+export default dpiNavigationConfig

@@ -5,11 +5,13 @@ import authNavigationConfig from './auth.navigation.config'
 import othersNavigationConfig from './others.navigation.config'
 import guideNavigationConfig from './guide.navigation.config'
 import bgpNavigationConfig from './bgp.navigation.config'
+import dpiNavigationConfig from './dpi.navigation.config'
 import type { NavigationTree } from '@/@types/navigation'
 
 const navigationConfig: NavigationTree[] = [
     ...dashboardsNavigationConfig,
     ...bgpNavigationConfig,
+    ...dpiNavigationConfig,
     ...conceptsNavigationConfig,
     ...uiComponentNavigationConfig,
     ...authNavigationConfig,

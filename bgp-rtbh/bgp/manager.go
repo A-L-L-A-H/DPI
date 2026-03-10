@@ -43,7 +43,9 @@ type BGPManager struct {
 	syslogMu    sync.RWMutex
 	syslogStats models.SyslogStats
 
-	PBClient *pb.PBClient
+	PBClient   *pb.PBClient
+	pbLastSync time.Time
+	pbMu       sync.RWMutex
 }
 
 // NewBGPManager creates a new BGP manager instance

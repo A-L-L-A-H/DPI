@@ -1,6 +1,7 @@
 package pb
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -277,14 +278,50 @@ func (c *PBClient) ListRecords(collection string) ([]IPBlacklistRecord, error) {
 	return res.Items, nil
 }
 
+// ListRecordsWithFilter fetches records with a custom filter
+func (c *PBClient) ListRecordsWithFilter(collection, filter string) ([]IPBlacklistRecord, error) {
+	if c.Token == "" {
+		if err := c.Authenticate(); err != nil {
+			return nil, err
+		}
+	}
+
+	url := fmt.Sprintf("%s/api/collections/%s/records?perPage=500&filter=%s", c.Config.PBUrl, collection, strings.ReplaceAll(filter, " ", "%20"))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req.Header.Set("Authorization", c.Token)
+
+	resp, err := c.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to list records: %s (%s)", resp.Status, string(b))
+	}
+
+	var res struct {
+		Items []IPBlacklistRecord `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+
+	return res.Items, nil
+}
+
 // WatchRecords connects to the SSE endpoint for real-time updates
-func (c *PBClient) WatchRecords(ctx context.Context, collection string, callback func(action string, record IPBlacklistRecord)) error {
+func (c *PBClient) WatchRecords(ctx context.Context, collection string, callback func(action string, record IPBlacklistRecord), onConnect func()) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
-			err := c.subscribe(ctx, collection, callback)
+			err := c.subscribe(ctx, collection, callback, onConnect)
 			if err != nil {
 				log.Printf("[PocketBase] SSE Connection lost: %v. Retrying in 5s...", err)
 
@@ -299,7 +336,7 @@ func (c *PBClient) WatchRecords(ctx context.Context, collection string, callback
 	}
 }
 
-func (c *PBClient) subscribe(ctx context.Context, collection string, callback func(action string, record IPBlacklistRecord)) error {
+func (c *PBClient) subscribe(ctx context.Context, collection string, callback func(action string, record IPBlacklistRecord), onConnect func()) error {
 	if c.Token == "" {
 		if err := c.Authenticate(); err != nil {
 			return err
@@ -321,40 +358,37 @@ func (c *PBClient) subscribe(ctx context.Context, collection string, callback fu
 		return fmt.Errorf("SSE status error: %s", resp.Status)
 	}
 
-	// First we need to send a subscribe command via POST once we have a clientId
-	// But PocketBase SSE sends a 'PB_CONNECT' event first with the clientId
-
-	reader := io.Reader(resp.Body)
-	buf := make([]byte, 4096)
+	scanner := bufio.NewScanner(resp.Body)
 	var clientId string
 
-	for {
-		n, err := reader.Read(buf)
-		if err != nil {
-			return err
-		}
-
-		lines := bytes.Split(buf[:n], []byte("\n"))
-		for _, line := range lines {
-			if bytes.HasPrefix(line, []byte("data: ")) {
-				data := bytes.TrimPrefix(line, []byte("data: "))
-				var msg struct {
-					ClientId string            `json:"clientId"`
-					Action   string            `json:"action"`
-					Record   IPBlacklistRecord `json:"record"`
-				}
-				if err := json.Unmarshal(data, &msg); err == nil {
-					if msg.ClientId != "" {
-						clientId = msg.ClientId
-						// Send subscription command
-						c.sendSubscription(clientId, collection)
-					} else if msg.Action != "" {
-						callback(msg.Action, msg.Record)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "data: ") {
+			data := strings.TrimPrefix(line, "data: ")
+			var msg struct {
+				ClientId string            `json:"clientId"`
+				Action   string            `json:"action"`
+				Record   IPBlacklistRecord `json:"record"`
+			}
+			if err := json.Unmarshal([]byte(data), &msg); err == nil {
+				if msg.ClientId != "" {
+					clientId = msg.ClientId
+					// Send subscription command
+					c.sendSubscription(clientId, collection)
+					if onConnect != nil {
+						onConnect()
 					}
+				} else if msg.Action != "" {
+					callback(msg.Action, msg.Record)
 				}
 			}
 		}
 	}
+
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	return io.EOF
 }
 
 func (c *PBClient) sendSubscription(clientId, collection string) {

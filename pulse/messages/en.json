@@ -6,6 +6,25 @@
             "peer": "Peer",
             "rtbh": "RTBH"
         },
+        "dpi": {
+            "group": "DPI",
+            "overview": "Overview",
+            "logs": "Traffic Logs",
+            "analysis": {
+                "group": "Analysis",
+                "ip": "IP Analysis",
+                "domain": "Domain Check"
+            },
+            "threats": {
+                "group": "Threats",
+                "blacklists": "Blacklists"
+            },
+            "conf": {
+                "group": "Configuration",
+                "senders": "Senders",
+                "ignored-domains": "Ignored Domains"
+            }
+        },
         "dashboard": {
             "dashboard": "Dashboard",
             "ecommerce": "Ecommerce",

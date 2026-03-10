@@ -1,0 +1,56 @@
+import { ADMIN, USER } from '@/constants/roles.constant'
+import type { Routes } from '@/@types/routes'
+
+const dpiRoute: Routes = {
+    '/dpi/overview': {
+        key: 'dpi.overview',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/logs': {
+        key: 'dpi.logs',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/analysis/ip': {
+        key: 'dpi.analysis.ip',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/analysis/domain': {
+        key: 'dpi.analysis.domain',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/threats/blacklists': {
+        key: 'dpi.threats.blacklists',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/conf/senders': {
+        key: 'dpi.conf.senders',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/conf/ignored-domains': {
+        key: 'dpi.conf.ignored-domains',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+}
+
+export default dpiRoute

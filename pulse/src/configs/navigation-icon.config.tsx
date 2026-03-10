@@ -94,6 +94,10 @@ import {
     PiGlobeDuotone,
     PiPlugsConnectedDuotone,
     PiProhibitDuotone,
+    PiPulseDuotone,
+    PiListDashesDuotone,
+    PiMagnifyingGlassDuotone,
+    PiShieldWarningDuotone,
 } from 'react-icons/pi'
 import type { JSX } from 'react'
 
@@ -103,6 +107,12 @@ const navigationIcon: NavigationIcons = {
     bgp: <PiGlobeDuotone />,
     bgpPeer: <PiPlugsConnectedDuotone />,
     bgpRtbh: <PiProhibitDuotone />,
+    dpi: <PiPulseDuotone />,
+    dpiOverview: <PiChartLineUpDuotone />,
+    dpiLogs: <PiListDashesDuotone />,
+    dpiAnalysis: <PiMagnifyingGlassDuotone />,
+    dpiThreats: <PiShieldWarningDuotone />,
+    dpiConf: <PiGearDuotone />,
     uiComponents: <PiPuzzlePieceDuotone />,
     common: <PiSwatchesDuotone />,
     uiCommonButton: <PiCursorClickDuotone />,
