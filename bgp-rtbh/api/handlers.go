@@ -356,13 +356,15 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 				ExpiresAt:   pb.PBTime(time.Now().Add(duration)),
 				Active:      true,
 			}
+			// 1. Always announce and register locally first for immediate protection
+			if err := s.manager.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+				log.Printf("[Alert] Local announcement failed: %v", err)
+			}
+			s.manager.RegisterDynamicRoute(cidr, duration)
+
+			// 2. Sync to PocketBase in the background/secondary
 			if err := s.manager.PBClient.UpsertIPBlacklistRecord(s.manager.Config.PBCollection, record); err != nil {
-				log.Printf("[PocketBase] Failed to upsert alert: %v. Falling back to local announcement.", err)
-				// Fallback to local if PB fails
-				if err := s.manager.AnnounceBlackhole(cidr, "dynamic"); err != nil {
-					log.Printf("[Alert] Local announcement failed: %v", err)
-				}
-				s.manager.RegisterDynamicRoute(cidr, duration)
+				log.Printf("[PocketBase] Failed to upsert alert: %v", err)
 			} else {
 				s.manager.AddLog(fmt.Sprintf("Threat upserted to PocketBase: %s (Score: %d).", cidr, alert.ThreatScore), "success")
 			}
