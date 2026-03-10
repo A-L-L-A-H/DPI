@@ -35,11 +35,11 @@ const IpIntelCard = ({ data }: IpIntelCardProps) => {
                         </div>
                         <div className="flex justify-between border-b py-1">
                             <span className="text-gray-600">ASN</span>
-                            <span className="font-medium">{data.geo.asn ? `AS${data.geo.asn}` : '-'}</span>
+                            <span className="font-medium">{data.asn?.asn ? `AS${data.asn.asn}` : '-'}</span>
                         </div>
                         <div className="flex justify-between border-b py-1">
                             <span className="text-gray-600">ISP/Org</span>
-                            <span className="font-medium">{data.geo.asnOrg || '-'}</span>
+                            <span className="font-medium">{data.asn?.asnOrg || '-'}</span>
                         </div>
                     </div>
                 </div>

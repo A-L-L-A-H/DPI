@@ -5,18 +5,50 @@ import { DPI_API_URL } from '../config'
 
 // Types based on server.js analysis
 export type DpiStats = {
-    globalCounters: {
-        totalQueriesAllTime: number
-        totalThreatsAllTime: number
-        totalThreatenedQueriesAllTime: number
-    }
-    summaryMap: Record<string, any>
     overview: {
+        startedAt: string
+        serverTime: string
+        uptime: {
+            seconds: number
+            formatted: string
+        }
         totalSenders: number
         activeSenders: number
+        inactiveSenders: number
+        totalQuerySources: number
         totalQueries: number
+        totalThreats: number
+        totalThreatenedQueries: number
+        totalThreatsAllTime?: number
+        totalThreatenedQueriesAllTime?: number
+        threatRate: number
+        avgQueriesPerSender: number
     }
-    // Add more specific types as needed
+    senders: {
+        total: number
+        active: number
+        inactive: number
+        list: Array<{
+            senderIP: string
+            hostname: string
+            description: string | null
+            location: string | null
+            permit: boolean
+            isAutoCreated: boolean
+            totalQueries: number
+            firstSeen: string
+            lastSeen: string
+            rateQpm: number
+            uniqueDomains: number
+            uniqueDstIPs: number
+            uniqueSrcIPs: number
+            uniqueCountries: number
+            threatCount: number
+            topApp: string | null
+            topCategory: string | null
+            isActive: boolean
+        }>
+    }
 }
 
 export type DpiResponse<T> = {

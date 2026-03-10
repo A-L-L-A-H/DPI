@@ -30,8 +30,22 @@ const dpiRoute: Routes = {
             pageContainerType: 'contained',
         },
     },
+    '/dpi/analysis/unmapped-asns': {
+        key: 'dpi.analysis.unmapped-asns',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
     '/dpi/threats/blacklists': {
         key: 'dpi.threats.blacklists',
+        authority: [ADMIN, USER],
+        meta: {
+            pageContainerType: 'contained',
+        },
+    },
+    '/dpi/threats/feeds': {
+        key: 'dpi.threats.feeds',
         authority: [ADMIN, USER],
         meta: {
             pageContainerType: 'contained',

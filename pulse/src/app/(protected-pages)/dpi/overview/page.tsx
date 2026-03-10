@@ -54,17 +54,17 @@ const DpiOverviewPage = () => {
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                             <StatisticCard 
                                 title="Total Queries" 
-                                value={stats.globalCounters?.totalQueriesAllTime || 0}
+                                value={stats.overview.totalQueries || 0}
                                 color="text-indigo-600"
                             />
                             <StatisticCard 
                                 title="Total Threats" 
-                                value={stats.globalCounters?.totalThreatsAllTime || 0}
+                                value={stats.overview.totalThreatsAllTime || stats.overview.totalThreats || 0}
                                 color="text-red-600"
                             />
                             <StatisticCard 
                                 title="Threatened Queries" 
-                                value={stats.globalCounters?.totalThreatenedQueriesAllTime || 0}
+                                value={stats.overview.totalThreatenedQueriesAllTime || stats.overview.totalThreatenedQueries || 0}
                                 color="text-orange-600"
                             />
                         </div>
@@ -72,16 +72,34 @@ const DpiOverviewPage = () => {
                         <AdaptiveCard>
                             <h4 className="mb-4">Live Senders</h4>
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                {Object.entries(stats.summaryMap || {}).map(([ip, data]: [string, any]) => (
-                                    <div key={ip} className="p-4 border rounded-lg hover:shadow-md transition-shadow">
-                                        <div className="font-bold text-lg mb-2 text-indigo-600">{ip}</div>
-                                        <div className="text-sm text-gray-600 dark:text-gray-400">
-                                            <div>Total Queries: <span className="font-medium">{data.total?.toLocaleString() || 0}</span></div>
-                                            <div>Last Seen: <span className="font-medium">{new Date(data.lastSeen).toLocaleString()}</span></div>
+                                {stats.senders?.list?.map((sender) => (
+                                    <div key={sender.senderIP} className="p-4 border rounded-lg hover:shadow-md transition-shadow">
+                                        <div className="flex justify-between items-start mb-2">
+                                            <div className="font-bold text-lg text-indigo-600">{sender.hostname || sender.senderIP}</div>
+                                            {sender.isActive && (
+                                                <span className="px-2 py-0.5 text-xs bg-green-100 text-green-800 rounded-full">
+                                                    Live
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="text-sm text-gray-500 mb-2">{sender.senderIP}</div>
+                                        <div className="text-sm text-gray-600 dark:text-gray-400 space-y-1">
+                                            <div className="flex justify-between">
+                                                <span>Queries:</span>
+                                                <span className="font-medium">{sender.totalQueries.toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between">
+                                                <span>Threats:</span>
+                                                <span className="font-medium text-red-500">{sender.threatCount.toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between">
+                                                <span>Last Seen:</span>
+                                                <span className="font-medium">{new Date(sender.lastSeen).toLocaleTimeString()}</span>
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
-                                {Object.keys(stats.summaryMap || {}).length === 0 && (
+                                {(!stats.senders?.list || stats.senders.list.length === 0) && (
                                     <div className="col-span-full text-center text-gray-500 py-4">
                                         No active senders found.
                                     </div>

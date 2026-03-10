@@ -157,6 +157,8 @@ func (m *BGPManager) Start() error {
 	}
 
 	if m.PBClient != nil {
+		log.Printf("[PocketBase] Performing blocking initial sync...")
+		m.syncFromPocketBase()
 		go m.startPocketBaseSync()
 	}
 
