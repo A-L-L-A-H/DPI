@@ -60,9 +60,17 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodGet {
 		global := s.manager.ConfigStore.GetGlobal()
+		localAS := global.LocalAS
+		routerID := global.RouterID
+		if localAS == 0 {
+			localAS = s.manager.Config.LocalAS
+		}
+		if routerID == "" {
+			routerID = s.manager.Config.RouterID
+		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"local_as":         s.manager.Config.LocalAS,
-			"router_id":        s.manager.Config.RouterID,
+			"local_as":         localAS,
+			"router_id":        routerID,
 			"dynamic_duration": global.DynamicDuration,
 			"min_threat_score": global.MinThreatScore,
 		})
@@ -79,6 +87,21 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "local_as and router_id required", http.StatusBadRequest)
 			return
 		}
+
+		base := s.manager.ConfigStore.GetGlobal()
+		if cfg.DynamicDuration <= 0 {
+			cfg.DynamicDuration = base.DynamicDuration
+			if cfg.DynamicDuration <= 0 {
+				cfg.DynamicDuration = models.DefaultDynamicDuration
+			}
+		}
+		if cfg.MinThreatScore < 0 || cfg.MinThreatScore > 100 {
+			cfg.MinThreatScore = base.MinThreatScore
+			if cfg.MinThreatScore <= 0 {
+				cfg.MinThreatScore = models.DefaultMinThreatScore
+			}
+		}
+
 		if err := s.manager.ConfigStore.Save(cfg); err != nil {
 			http.Error(w, "Failed to save config: "+err.Error(), http.StatusInternalServerError)
 			return
