@@ -49,11 +49,23 @@ func (c *PBClient) Authenticate() error {
 	}
 	body, _ := json.Marshal(authData)
 
-	resp, err := c.Client.Post(fmt.Sprintf("%s/api/admins/auth-with-password", c.Config.PBUrl), "application/json", bytes.NewBuffer(body))
+	// Try new superuser endpoint (PB v0.22+)
+	url := fmt.Sprintf("%s/api/collections/_superusers/auth-with-password", c.Config.PBUrl)
+	resp, err := c.Client.Post(url, "application/json", bytes.NewBuffer(body))
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+
+	// If 404, try old admin endpoint (PB < v0.22)
+	if resp.StatusCode == http.StatusNotFound {
+		url = fmt.Sprintf("%s/api/admins/auth-with-password", c.Config.PBUrl)
+		resp, err = c.Client.Post(url, "application/json", bytes.NewBuffer(body))
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(resp.Body)
