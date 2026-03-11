@@ -141,6 +141,16 @@
                     <span class="ml-auto bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-0.5 px-2.5 rounded-full text-xs font-mono shadow-sm"
                         x-text="feeds.length">0</span>
                 </a>
+
+                <a href="#" @click.prevent="tab = 'whitelist'"
+                    :class="tab === 'whitelist' ? 'bg-primary-50/80 dark:bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-100 dark:border-primary-500/20 shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50/80 dark:hover:bg-gray-800/50 border border-transparent'"
+                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-xl transition-all duration-200"
+                    role="tab" :aria-selected="tab === 'whitelist'">
+                    <div :class="tab === 'whitelist' ? 'bg-primary-500 shadow-sm shadow-primary-500/40 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-300 group-hover:bg-gray-200 dark:group-hover:bg-gray-700'" class="p-1.5 rounded-lg mr-3 transition-colors flex items-center justify-center">
+                        <i class="ph ph-shield-check text-lg"></i>
+                    </div>
+                    IP Whitelist
+                </a>
             </nav>
 
             <div class="p-4 border-t border-gray-200/50 dark:border-gray-800/50">
@@ -591,13 +601,6 @@
                                     manually via Dashboard.</p>
                             </div>
 
-                            <div>
-                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Whitelist (IPs or CIDR)</label>
-                                <textarea x-model="whitelistText" rows="4" placeholder="10.0.0.1&#10;192.168.1.0/24"
-                                    class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm font-mono dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none"></textarea>
-                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">One IP or Prefix per line. These networks will never be blackholed.</p>
-                            </div>
-
                             <div class="pt-4 flex justify-end">
                                 <button @click="saveConfig()"
                                     class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg shadow-lg font-medium text-sm transition-colors">
@@ -694,6 +697,32 @@
                                 </div>
                             </div>
                         </template>
+                    </div>
+                </div>
+
+                <!-- Whitelist View -->
+                <div x-show="tab === 'whitelist'" class="max-w-4xl mx-auto" x-cloak>
+                    <div class="flex justify-between items-center mb-6">
+                        <div>
+                            <h2 class="text-2xl font-bold text-gray-900 dark:text-white">IP Whitelist</h2>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">Manage IPs and CIDR networks that should bypass automated and manual blackholing.</p>
+                        </div>
+                    </div>
+                    <div class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm overflow-hidden">
+                        <div class="p-6">
+                            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Allowed Networks (IPs or CIDR)</label>
+                            <textarea x-model="whitelistText" rows="12" placeholder="10.0.0.1&#10;192.168.1.0/24"
+                                class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-4 text-sm font-mono dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none shadow-inner transition-shadow"></textarea>
+                            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">Enter one IP address or Prefix per line. Any routing updates concerning these networks will be logged and ignored.</p>
+                            
+                            <div class="pt-6 flex justify-end border-t border-gray-100 dark:border-gray-800 mt-6">
+                                <button @click="saveConfig()"
+                                    class="px-4 py-2 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg shadow-lg shadow-primary-500/30 font-medium text-sm transition-all hover:scale-105 flex items-center gap-2">
+                                    <i class="ph-bold ph-floppy-disk text-base"></i>
+                                    Save Whitelist & Restart
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
