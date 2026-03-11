@@ -42,12 +42,15 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		return
 	}
 
-	ipStr := utils.IntToIP(event.IP)
+	// Extract details
 	flowVersion := "unknown"
 	severity := "unknown"
 	confidence := "unknown"
 	exporterVendor := "unknown"
-	exporterDomainID := "unknown"
+	score := 0
+	profileName := "default"
+	var matchedPatterns []string
+
 	if event.Details != nil {
 		if v, ok := event.Details["flow_version"]; ok {
 			flowVersion = fmt.Sprintf("%v", v)
@@ -61,39 +64,94 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		if v, ok := event.Details["exporter_vendor"]; ok {
 			exporterVendor = fmt.Sprintf("%v", v)
 		}
-		if v, ok := event.Details["exporter_domain_id"]; ok {
-			exporterDomainID = fmt.Sprintf("%v", v)
+		if v, ok := event.Details["score"]; ok {
+			score = int(fmt.Sprintf("%v", v)[0] - '0') // rough parse
+			score, _ = v.(int)
+		}
+		if v, ok := event.Details["profile_name"]; ok {
+			profileName = fmt.Sprintf("%v", v)
+		}
+		if v, ok := event.Details["matched_patterns"]; ok {
+			if patterns, ok2 := v.([]string); ok2 {
+				matchedPatterns = patterns
+			}
 		}
 	}
-	
-	// Format the message
-	msg := fmt.Sprintf(
-		"⚠️ *DDoS DETECTED!* ⚠️\n\n"+
-			"🛑 *Target IP:* `%s`\n"+
-			"🔢 *Flow Version:* v%s\n"+
-			"🏷 *Exporter Vendor:* %s\n"+
-			"🆔 *Exporter Domain:* %s\n"+
-			"🔥 *Attack Type:* %s\n"+
-			"📊 *Severity:* %s\n"+
-			"🎯 *Confidence:* %s%%\n"+
-			"🚀 *Speed:* %d PPS / %d Mbps\n"+
-			"⏱ *Time:* %s\n"+
-			"🖥 *Source Server:* `%s`\n"+
-			"📦 *App:* `%s`\n\n"+
-			"🛡 *Action:* Mitigation Triggered ✅",
-		ipStr,
-		flowVersion,
-		exporterVendor,
-		exporterDomainID,
-		event.AttackType,
-		severity,
-		confidence,
-		event.PPS,
-		event.BPS/1024/1024*8, // Convert Bytes/s to Mbps roughly
-		time.Unix(event.Timestamp, 0).Format("15:04:05"),
-		t.SourceServer,
-		t.AppName,
-	)
+
+	// Format BPS nicely
+	bpsMbps := event.BPS * 8 / 1024 / 1024
+	bpsStr := fmt.Sprintf("%d Mbps", bpsMbps)
+	if bpsMbps >= 1000 {
+		bpsStr = fmt.Sprintf("%.2f Gbps", float64(bpsMbps)/1024)
+	}
+
+	// Format patterns
+	patternsStr := "-"
+	if len(matchedPatterns) > 0 {
+		patternsStr = ""
+		for _, p := range matchedPatterns {
+			patternsStr += "`" + p + "` "
+		}
+	}
+
+	var msg string
+	if event.TargetIP != "" && event.SourceIP == "" {
+		// --- Destination-based detection (volumetric flood toward victim) ---
+		msg = fmt.Sprintf(
+			"🔵 *VOLUMETRIC FLOOD DETECTED* 🔵\n\n"+
+				"🎯 *Victim IP:* `%s`\n"+
+				"🔥 *Attack Type:* %s\n"+
+				"📊 *Severity:* %s  |  *Conf:* %s%%\n"+
+				"⚡️ *Score:* %d\n"+
+				"🚀 *Traffic:* %d PPS / %s\n"+
+				"📡 *Profile:* %s  |  *Flow:* v%s\n"+
+				"🏷 *Vendor:* %s\n"+
+				"🧩 *Patterns:* %s\n"+
+				"⏱ *Time:* %s\n"+
+				"🖥 *Server:* `%s` | 📦 `%s`\n\n"+
+				"🚨 *Action:* Destination RTBH — Victim IP Evicted!",
+			event.TargetIP,
+			event.AttackType,
+			severity, confidence,
+			score,
+			event.PPS, bpsStr,
+			profileName, flowVersion,
+			exporterVendor,
+			patternsStr,
+			time.Unix(event.Timestamp, 0).Format("15:04:05"),
+			t.SourceServer, t.AppName,
+		)
+	} else {
+		// --- Source-based detection (attacker IP) ---
+		sourceIP := event.SourceIP
+		if sourceIP == "" {
+			sourceIP = utils.IntToIP(event.IP)
+		}
+		msg = fmt.Sprintf(
+			"⚠️ *DDoS ATTACK DETECTED* ⚠️\n\n"+
+				"🔴 *Attacker IP:* `%s`\n"+
+				"🔥 *Attack Type:* %s\n"+
+				"📊 *Severity:* %s  |  *Conf:* %s%%\n"+
+				"⚡️ *Score:* %d\n"+
+				"🚀 *Traffic:* %d PPS / %s\n"+
+				"📡 *Profile:* %s  |  *Flow:* v%s\n"+
+				"🏷 *Vendor:* %s\n"+
+				"🧩 *Patterns:* %s\n"+
+				"⏱ *Time:* %s\n"+
+				"🖥 *Server:* `%s` | 📦 `%s`\n\n"+
+				"🛡 *Action:* Source RTBH Triggered ✅",
+			sourceIP,
+			event.AttackType,
+			severity, confidence,
+			score,
+			event.PPS, bpsStr,
+			profileName, flowVersion,
+			exporterVendor,
+			patternsStr,
+			time.Unix(event.Timestamp, 0).Format("15:04:05"),
+			t.SourceServer, t.AppName,
+		)
+	}
 
 	// Send to Telegram API
 	go func() {
@@ -113,10 +171,11 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		if resp.StatusCode != http.StatusOK {
 			log.Printf("[Notification] Telegram API returned status: %s", resp.Status)
 		} else {
-			log.Printf("[Notification] Alert sent for IP %s", ipStr)
+			log.Printf("[Notification] Alert sent for IP %s/%s", event.SourceIP, event.TargetIP)
 		}
 	}()
 }
+
 func (t *TelegramNotifier) SendSystemAlert(subject, body string) {
 	if t.BotToken == "" || t.ChatID == "" {
 		return
