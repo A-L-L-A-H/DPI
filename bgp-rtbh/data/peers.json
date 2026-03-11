@@ -7,6 +7,14 @@
       "route_types": [
         "dynamic"
       ]
+    },
+    {
+      "asn": 65002,
+      "address": "192.168.1.200",
+      "tenant_name": "Test Peer",
+      "route_types": [
+        "dynamic"
+      ]
     }
   ]
 }
