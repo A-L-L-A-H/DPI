@@ -13,9 +13,22 @@
         href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
         rel="stylesheet">
 
-    <!-- Tailwind Configuration -->
+    <!-- Tailwind CSS (pinned version; CDN is acceptable for embedded admin dashboards) -->
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script>
-        window.tailwindConfig = {
+        // Suppress Tailwind CDN production warning for embedded dashboard
+        (function() {
+            const _origWarn = console.warn;
+            const _origLog = console.log;
+            const filter = function(orig, args) {
+                if (typeof args[0] === 'string' && args[0].includes('cdn.tailwindcss.com')) return;
+                orig.apply(console, args);
+            };
+            console.warn = function(...args) { filter(_origWarn, args); };
+            console.log = function(...args) { filter(_origLog, args); };
+        })();
+
+        tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
@@ -26,7 +39,6 @@
                     colors: {
                         gray: {
                             850: '#1f2937',
-                            900: '#111827',
                             950: '#030712',
                         },
                         primary: {
@@ -49,8 +61,6 @@
             }
         }
     </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>tailwind.config = window.tailwindConfig;</script>
 
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -272,6 +282,13 @@
 
     <!-- Dashboard Logic -->
     <script>
+        // Store Chart.js instances outside Alpine's reactive proxy to prevent
+        // "Maximum call stack size exceeded" from deep proxy traversal
+        const _chartInstances = {
+            threatChart: null,
+            compositionChart: null
+        };
+
         function dashboard() {
             return {
                 sidebarOpen: false,
@@ -324,9 +341,7 @@
                     deletePeer: false
                 },
 
-                // Charts
-                threatChart: null,
-                compositionChart: null,
+                // Charts (instances stored in _chartInstances to avoid Alpine proxy)
                 chartHistory: [], // { time: 'HH:MM:SS', total: 0, dynamic: 0 }
                 
                 // Fetch State Management
@@ -357,6 +372,15 @@
                         clearInterval(this.refreshInterval);
                         this.refreshInterval = null;
                     }
+                    if (_chartInstances.threatChart) {
+                        _chartInstances.threatChart.destroy();
+                        _chartInstances.threatChart = null;
+                    }
+                    if (_chartInstances.compositionChart) {
+                        _chartInstances.compositionChart.destroy();
+                        _chartInstances.compositionChart = null;
+                    }
+                    this.chartsInitialized = false;
                 },
 
                 toggleTheme() {
@@ -382,7 +406,7 @@
                     try {
                     // Threat History Chart
                     const ctxThreat = threatEl.getContext('2d');
-                    this.threatChart = new Chart(ctxThreat, {
+                    _chartInstances.threatChart = new Chart(ctxThreat, {
                         type: 'line',
                         data: {
                             labels: [],
@@ -437,7 +461,7 @@
 
                     // Composition Chart
                     const ctxComp = compEl.getContext('2d');
-                    this.compositionChart = new Chart(ctxComp, {
+                    _chartInstances.compositionChart = new Chart(ctxComp, {
                         type: 'doughnut',
                         data: {
                             labels: ['Static List', 'Dynamic Threats'],
@@ -482,24 +506,24 @@
                         const staticCount = Math.max(0, total - dynamic);
 
                         // Update History Line Chart
-                        if (this.threatChart) {
-                            this.threatChart.data.labels.push(timeStr);
-                            this.threatChart.data.datasets[0].data.push(total);
-                            this.threatChart.data.datasets[1].data.push(dynamic);
+                        if (_chartInstances.threatChart) {
+                            _chartInstances.threatChart.data.labels.push(timeStr);
+                            _chartInstances.threatChart.data.datasets[0].data.push(total);
+                            _chartInstances.threatChart.data.datasets[1].data.push(dynamic);
 
                             // Keep last 20 points
-                            if (this.threatChart.data.labels.length > 20) {
-                                this.threatChart.data.labels.shift();
-                                this.threatChart.data.datasets[0].data.shift();
-                                this.threatChart.data.datasets[1].data.shift();
+                            if (_chartInstances.threatChart.data.labels.length > 20) {
+                                _chartInstances.threatChart.data.labels.shift();
+                                _chartInstances.threatChart.data.datasets[0].data.shift();
+                                _chartInstances.threatChart.data.datasets[1].data.shift();
                             }
-                            this.threatChart.update('none');
+                            _chartInstances.threatChart.update('none');
                         }
 
                         // Update Doughnut Chart
-                        if (this.compositionChart) {
-                            this.compositionChart.data.datasets[0].data = [staticCount, dynamic];
-                            this.compositionChart.update('none');
+                        if (_chartInstances.compositionChart) {
+                            _chartInstances.compositionChart.data.datasets[0].data = [staticCount, dynamic];
+                            _chartInstances.compositionChart.update('none');
                         }
                     } catch (e) {
                         console.warn('Chart update error:', e.message);
