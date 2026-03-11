@@ -335,9 +335,10 @@
                 refreshInterval: null,
                 lastChartUpdate: 0,
 
+                chartsInitialized: false,
+
                 init() {
                     this.fetchData();
-                    this.initCharts();
 
                     // Clear any existing intervals to prevent duplicates
                     if (this.refreshInterval) {
@@ -368,8 +369,19 @@
                 },
 
                 initCharts() {
+                    // Guard: only init once, and only when canvas is visible
+                    if (this.chartsInitialized) return;
+                    
+                    const threatEl = document.getElementById('threatChart');
+                    const compEl = document.getElementById('compositionChart');
+                    if (!threatEl || !compEl) return;
+                    
+                    // Check canvas is visible (not inside display:none)
+                    if (threatEl.offsetParent === null) return;
+                    
+                    try {
                     // Threat History Chart
-                    const ctxThreat = document.getElementById('threatChart').getContext('2d');
+                    const ctxThreat = threatEl.getContext('2d');
                     this.threatChart = new Chart(ctxThreat, {
                         type: 'line',
                         data: {
@@ -399,6 +411,7 @@
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
+                            animation: false,
                             plugins: {
                                 legend: { labels: { color: '#9ca3af' } },
                                 tooltip: { mode: 'index', intersect: false }
@@ -423,7 +436,7 @@
                     });
 
                     // Composition Chart
-                    const ctxComp = document.getElementById('compositionChart').getContext('2d');
+                    const ctxComp = compEl.getContext('2d');
                     this.compositionChart = new Chart(ctxComp, {
                         type: 'doughnut',
                         data: {
@@ -438,46 +451,58 @@
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
+                            animation: false,
                             plugins: {
                                 legend: { position: 'bottom', labels: { color: '#9ca3af', padding: 20 } }
                             },
                             cutout: '75%'
                         }
                     });
+                    
+                    this.chartsInitialized = true;
+                    } catch (e) {
+                        console.warn('Chart init deferred:', e.message);
+                    }
                 },
 
                 updateCharts() {
-                    // Rate limit chart updates to prevent excessive rendering
-                    const now = Date.now();
-                    if (this.lastChartUpdate && now - this.lastChartUpdate < 100) {
-                        return; // Skip if updated within last 100ms
-                    }
-                    this.lastChartUpdate = now;
+                    // Only update charts when dashboard tab is active
+                    if (this.tab !== 'dashboard') return;
                     
-                    const timeStr = new Date().toLocaleTimeString();
-                    const total = this.stats.route_count || 0;
-                    const dynamic = this.stats.dynamic_routes_count || 0;
-                    const staticCount = Math.max(0, total - dynamic);
-
-                    // Update History Line Chart
-                    if (this.threatChart) {
-                        this.threatChart.data.labels.push(timeStr);
-                        this.threatChart.data.datasets[0].data.push(total);
-                        this.threatChart.data.datasets[1].data.push(dynamic);
-
-                        // Keep last 20 points
-                        if (this.threatChart.data.labels.length > 20) {
-                            this.threatChart.data.labels.shift();
-                            this.threatChart.data.datasets[0].data.shift();
-                            this.threatChart.data.datasets[1].data.shift();
-                        }
-                        this.threatChart.update('none'); // efficient update
+                    // Lazy init: create charts on first update when canvas is visible
+                    if (!this.chartsInitialized) {
+                        this.initCharts();
+                        if (!this.chartsInitialized) return;
                     }
+                    
+                    try {
+                        const timeStr = new Date().toLocaleTimeString();
+                        const total = this.stats.route_count || 0;
+                        const dynamic = this.stats.dynamic_routes_count || 0;
+                        const staticCount = Math.max(0, total - dynamic);
 
-                    // Update Doughnut Chart
-                    if (this.compositionChart) {
-                        this.compositionChart.data.datasets[0].data = [staticCount, dynamic];
-                        this.compositionChart.update();
+                        // Update History Line Chart
+                        if (this.threatChart) {
+                            this.threatChart.data.labels.push(timeStr);
+                            this.threatChart.data.datasets[0].data.push(total);
+                            this.threatChart.data.datasets[1].data.push(dynamic);
+
+                            // Keep last 20 points
+                            if (this.threatChart.data.labels.length > 20) {
+                                this.threatChart.data.labels.shift();
+                                this.threatChart.data.datasets[0].data.shift();
+                                this.threatChart.data.datasets[1].data.shift();
+                            }
+                            this.threatChart.update('none');
+                        }
+
+                        // Update Doughnut Chart
+                        if (this.compositionChart) {
+                            this.compositionChart.data.datasets[0].data = [staticCount, dynamic];
+                            this.compositionChart.update('none');
+                        }
+                    } catch (e) {
+                        console.warn('Chart update error:', e.message);
                     }
                 },
 
@@ -952,8 +977,8 @@
     <div class="flex h-full">
         <!-- Sidebar -->
         <aside
-            class="w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col transition-all duration-300 bg-gray-900 text-white shadow-2xl"
-            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'"
+            class="w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col transition-all duration-300 text-white shadow-2xl"
+            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'">
             <div class="h-16 flex items-center px-6 border-b border-gray-200 dark:border-gray-800">
                 <div class="flex items-center gap-3">
                     <div class="bg-primary-600 p-1.5 rounded-lg">
@@ -1402,7 +1427,6 @@
                                         </span>
                                     </button>
                                 </div>
-                                </div>
 
                                 <div class="flex items-center space-x-3 mb-4">
                                     <div class="p-3 rounded-lg"
@@ -1581,8 +1605,6 @@
                 
                 <!-- Modal Body -->
                 <div class="p-6 space-y-4">
-                <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Add BGP Neighbor</h3>
-                <div class="space-y-4">
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor
                             IP *</label>
@@ -1619,6 +1641,7 @@
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all duration-200 hover:border-gray-400 focus:border-primary-500">
                         <p class="mt-1 text-xs text-gray-500">Optional descriptive name for this peer</p>
                     </div>
+                </div>
                 <!-- Modal Footer -->
                 <div class="flex justify-end space-x-3 p-6 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
                     <button @click="showAddPeerModal = false"
@@ -1636,7 +1659,6 @@
                 </div>
             </div>
         </div>
-    </div>
     </div>
 
     <!-- Edit Peer Modal (Simplified copy of Add) -->
@@ -1675,7 +1697,6 @@
                 </div>
             </div>
         </div>
-    </div>
     </div>
 
     <!-- Config Display Modal -->
