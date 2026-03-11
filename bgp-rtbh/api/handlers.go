@@ -431,12 +431,12 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Dynamic Duration: 1 score point = 3 hours
-	durationHours := alert.ThreatScore * 3
-	if durationHours <= 0 {
-		durationHours = 3 // Minimum 3 hours if score is 0 or missing
+	// Dynamic Duration: 1 score point = 5 minutes
+	durationMins := alert.ThreatScore * 5
+	if durationMins <= 0 {
+		durationMins = 5 // Minimum 5 minutes
 	}
-	duration := time.Duration(durationHours) * time.Hour
+	duration := time.Duration(durationMins) * time.Minute
 
 	for _, rawIP := range ipsToBlock {
 		cidr, err := models.NormalizeCIDR(rawIP)
@@ -445,7 +445,7 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		log.Printf("[Alert] Threat: %s (Score: %d). Blackholing for %d hours.", cidr, alert.ThreatScore, durationHours)
+		log.Printf("[Alert] Threat: %s (Score: %d). Blackholing for %d min.", cidr, alert.ThreatScore, durationMins)
 
 		if s.manager.IsWhitelisted(cidr) {
 			s.manager.AddLog(fmt.Sprintf("Ignored Threat %s: IP is whitelisted", cidr), "info")

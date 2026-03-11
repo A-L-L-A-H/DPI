@@ -25,9 +25,9 @@ const (
 const (
 	DefaultHTTPPort          = 8082
 	DefaultBGPPort           = 179
-	DefaultDynamicDuration   = 5  // minutes
+	DefaultDynamicDuration   = 5 // minutes
 	DefaultMinThreatScore    = 40
-	DefaultManualMinDuration = 60 // minutes
+	DefaultManualMinDuration = 3600 // minutes
 	DefaultDataDir           = "./data"
 )
 
@@ -69,20 +69,20 @@ type PeerStats struct {
 
 // PeerResponse is the API response for peer information
 type PeerResponse struct {
-	ASN          uint32    `json:"asn"`
-	Address      string    `json:"address"`
-	TenantName   string    `json:"tenant_name"`
-	SessionState string    `json:"session_state"`
-	Connected      bool      `json:"connected"`
-	Stats          PeerStats `json:"stats"`
-	RouteTypes     []string  `json:"route_types"`
-	Subscriptions  []string  `json:"subscriptions"`
+	ASN           uint32    `json:"asn"`
+	Address       string    `json:"address"`
+	TenantName    string    `json:"tenant_name"`
+	SessionState  string    `json:"session_state"`
+	Connected     bool      `json:"connected"`
+	Stats         PeerStats `json:"stats"`
+	RouteTypes    []string  `json:"route_types"`
+	Subscriptions []string  `json:"subscriptions"`
 }
 
 // PeerUpdateRequest is the API request for updating a peer
 type PeerUpdateRequest struct {
-	OldAddress string   `json:"old_address"`
-	ASN        uint32   `json:"asn"`
+	OldAddress    string   `json:"old_address"`
+	ASN           uint32   `json:"asn"`
 	Address       string   `json:"address"`
 	TenantName    string   `json:"tenant_name"`
 	RouteTypes    []string `json:"route_types"`
