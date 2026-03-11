@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  syslog:
+    build: ./syslog
+    ports:
+      - "3000"
+      - "514:514/udp"
+    volumes:
+      - syslog_data:/app/data
+    command: pnpm start
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  pulse:
+    build: ./pulse
+    container_name: pulse
+    restart: unless-stopped
+    ports:
+      - "3000"
+    environment:
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - HUB_AUTH_URL=http://auth-beta.avatar.net.id
+      - HUB_AUTH_SUPERUSER_USERNAME=bjo163@gmail.com
+      - HUB_AUTH_SUPERUSER_PASSWORD=Youknowm@2025
+
+  netflow-engine:
+    build: ./netflow-engine
+    ports:
+      - "5055:2055/udp"
+      - "8080"
+    restart: unless-stopped
+
+  bgp-rtbh:
+    build: ./bgp-rtbh
+    container_name: bgp-rtbh
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - BGP_PORT=179
+      - HTTP_PORT=8082
+      - SYSLOG_ENDPOINT=https://dpi.apps.mycocolink.com/api/v1/blacklist
+      - BGP_SYSLOG_SYNC=false
+      - BGP_ENABLE_WATCHER=false
+      - HUB_AUTH_URL=http://auth-beta.avatar.net.id
+      - HUB_AUTH_SUPERUSER_USERNAME=bjo163@gmail.com
+      - HUB_AUTH_SUPERUSER_PASSWORD=Youknowm@2025
+      - HUB_AUTH_COLLECTION=ip_blacklist
+      - DATA_DIR=/app/data
+      # Initial Config (Will be overridden by config.json if exists)
+      - BGP_LOCAL_AS=65001
+      - BGP_ROUTER_ID=10.10.11.1
+    volumes:
+      - las_bgp_data:/app/data
+    depends_on:
+      syslog:
+        condition: service_healthy
+
+volumes:
+  syslog_data:
+  las_bgp_data:

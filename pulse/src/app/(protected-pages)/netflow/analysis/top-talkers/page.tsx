@@ -40,12 +40,12 @@ const TopTalkersPage = () => {
         {
             header: 'Item',
             accessorKey: 'Item',
-            cell: (props) => <span className="font-mono font-medium">{props.row.original.Item}</span>
+            cell: (props) => <span className="font-mono font-medium">{props.row.original.Item || 'Unknown'}</span>
         },
         {
             header: 'Count',
             accessorKey: 'Count',
-            cell: (props) => <span className="font-semibold">{props.row.original.Count.toLocaleString()}</span>
+            cell: (props) => <span className="font-semibold">{(props.row.original.Count || 0).toLocaleString()}</span>
         }
     ]
 

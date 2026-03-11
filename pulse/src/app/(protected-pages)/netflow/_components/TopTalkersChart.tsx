@@ -15,7 +15,7 @@ const TopTalkersChart = ({ data, title, color = '#3b82f6' }: TopTalkersChartProp
     const series = [
         {
             name: 'Count',
-            data: data.map(item => item.Count)
+            data: data.map(item => item.Count || 0)
         }
     ]
 
@@ -33,7 +33,7 @@ const TopTalkersChart = ({ data, title, color = '#3b82f6' }: TopTalkersChartProp
         },
         dataLabels: { enabled: false },
         xaxis: {
-            categories: data.map(item => item.Item)
+            categories: data.map(item => item.Item || 'Unknown')
         },
         colors: [color],
         grid: {

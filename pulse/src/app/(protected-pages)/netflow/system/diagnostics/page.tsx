@@ -13,6 +13,10 @@ const DiagnosticsPage = () => {
     const [data, setData] = useState<PipelineDiagnostics | null>(null)
     const [loading, setLoading] = useState(true)
 
+    const toNum = (v: any) => (typeof v === 'number' && isFinite(v) ? v : 0)
+    const toLocale = (v: any) => toNum(v).toLocaleString()
+    const toFixed = (v: any, d = 0) => toNum(v).toFixed(d)
+
     const fetchData = useCallback(async () => {
         setLoading(true)
         const res = await getPipelineDiagnostics()
@@ -50,28 +54,30 @@ const DiagnosticsPage = () => {
                     {/* Collector Stats */}
                     <Card>
                         <div className="flex items-center gap-4 mb-4">
-                            <div className={`p-3 rounded-full ${getBgColor(data.collector.active)}`}>
-                                <HiServer className={`text-2xl ${getStatusColor(data.collector.active)}`} />
+                            <div className={`p-3 rounded-full ${getBgColor(!!data.collector?.active)}`}>
+                                <HiServer className={`text-2xl ${getStatusColor(!!data.collector?.active)}`} />
                             </div>
                             <div>
                                 <h6 className="font-bold">Flow Collector</h6>
-                                <span className={`text-xs font-bold uppercase ${getStatusColor(data.collector.active)}`}>
-                                    {data.collector.active ? 'Running' : 'Stopped'}
+                                <span className={`text-xs font-bold uppercase ${getStatusColor(!!data.collector?.active)}`}>
+                                    {data.collector?.active ? 'Running' : 'Stopped'}
                                 </span>
                             </div>
                         </div>
                         <div className="space-y-2">
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Uptime</span>
-                                <span className="font-mono">{Math.floor(data.collector.uptime / 3600)}h {Math.floor((data.collector.uptime % 3600) / 60)}m</span>
+                                <span className="font-mono">
+                                    {Math.floor(toNum(data.collector?.uptime) / 3600)}h {Math.floor((toNum(data.collector?.uptime) % 3600) / 60)}m
+                                </span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Packets Processed</span>
-                                <span className="font-mono">{data.collector.packets_processed.toLocaleString()}</span>
+                                <span className="font-mono">{toLocale(data.collector?.packets_processed)}</span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Packets Dropped</span>
-                                <span className="font-mono text-red-500">{data.collector.packets_dropped.toLocaleString()}</span>
+                                <span className="font-mono text-red-500">{toLocale(data.collector?.packets_dropped)}</span>
                             </div>
                         </div>
                     </Card>
@@ -79,25 +85,25 @@ const DiagnosticsPage = () => {
                     {/* Parser Stats */}
                     <Card>
                         <div className="flex items-center gap-4 mb-4">
-                            <div className={`p-3 rounded-full ${getBgColor(data.parser.active)}`}>
-                                <HiChip className={`text-2xl ${getStatusColor(data.parser.active)}`} />
+                            <div className={`p-3 rounded-full ${getBgColor(!!data.parser?.active)}`}>
+                                <HiChip className={`text-2xl ${getStatusColor(!!data.parser?.active)}`} />
                             </div>
                             <div>
                                 <h6 className="font-bold">Flow Parser</h6>
-                                <span className={`text-xs font-bold uppercase ${getStatusColor(data.parser.active)}`}>
-                                    {data.parser.active ? 'Running' : 'Stopped'}
+                                <span className={`text-xs font-bold uppercase ${getStatusColor(!!data.parser?.active)}`}>
+                                    {data.parser?.active ? 'Running' : 'Stopped'}
                                 </span>
                             </div>
                         </div>
                         <div className="space-y-2">
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Parsing Rate</span>
-                                <span className="font-mono">{data.parser.parse_rate.toFixed(0)} flows/sec</span>
+                                <span className="font-mono">{toFixed(data.parser?.parse_rate, 0)} flows/sec</span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Buffer Usage</span>
                                 <div className="w-24 bg-gray-200 rounded-full h-2.5 dark:bg-gray-700 mt-1.5">
-                                    <div className="bg-blue-600 h-2.5 rounded-full" style={{ width: `${data.parser.buffer_usage}%` }}></div>
+                                    <div className="bg-blue-600 h-2.5 rounded-full" style={{ width: `${toNum(data.parser?.buffer_usage)}%` }}></div>
                                 </div>
                             </div>
                         </div>
@@ -106,24 +112,24 @@ const DiagnosticsPage = () => {
                      {/* Analyzer Stats */}
                      <Card>
                         <div className="flex items-center gap-4 mb-4">
-                            <div className={`p-3 rounded-full ${getBgColor(data.analyzer.active)}`}>
-                                <HiDatabase className={`text-2xl ${getStatusColor(data.analyzer.active)}`} />
+                            <div className={`p-3 rounded-full ${getBgColor(!!data.analyzer?.active)}`}>
+                                <HiDatabase className={`text-2xl ${getStatusColor(!!data.analyzer?.active)}`} />
                             </div>
                             <div>
                                 <h6 className="font-bold">Traffic Analyzer</h6>
-                                <span className={`text-xs font-bold uppercase ${getStatusColor(data.analyzer.active)}`}>
-                                    {data.analyzer.active ? 'Running' : 'Stopped'}
+                                <span className={`text-xs font-bold uppercase ${getStatusColor(!!data.analyzer?.active)}`}>
+                                    {data.analyzer?.active ? 'Running' : 'Stopped'}
                                 </span>
                             </div>
                         </div>
                         <div className="space-y-2">
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Active Flows</span>
-                                <span className="font-mono">{data.analyzer.active_flows.toLocaleString()}</span>
+                                <span className="font-mono">{toLocale(data.analyzer?.active_flows)}</span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Cache Hit Rate</span>
-                                <span className="font-mono">{(data.analyzer.cache_hit_rate * 100).toFixed(1)}%</span>
+                                <span className="font-mono">{toFixed(toNum(data.analyzer?.cache_hit_rate) * 100, 1)}%</span>
                             </div>
                         </div>
                     </Card>
@@ -131,24 +137,24 @@ const DiagnosticsPage = () => {
                     {/* Detector Stats */}
                     <Card>
                         <div className="flex items-center gap-4 mb-4">
-                            <div className={`p-3 rounded-full ${getBgColor(data.detector.active)}`}>
-                                <HiShieldCheck className={`text-2xl ${getStatusColor(data.detector.active)}`} />
+                            <div className={`p-3 rounded-full ${getBgColor(!!data.detector?.active)}`}>
+                                <HiShieldCheck className={`text-2xl ${getStatusColor(!!data.detector?.active)}`} />
                             </div>
                             <div>
                                 <h6 className="font-bold">Threat Detector</h6>
-                                <span className={`text-xs font-bold uppercase ${getStatusColor(data.detector.active)}`}>
-                                    {data.detector.active ? 'Running' : 'Stopped'}
+                                <span className={`text-xs font-bold uppercase ${getStatusColor(!!data.detector?.active)}`}>
+                                    {data.detector?.active ? 'Running' : 'Stopped'}
                                 </span>
                             </div>
                         </div>
                         <div className="space-y-2">
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Rules Loaded</span>
-                                <span className="font-mono">{data.detector.rules_loaded}</span>
+                                <span className="font-mono">{toLocale(data.detector?.rules_loaded)}</span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span className="text-gray-500">Threats Detected</span>
-                                <span className="font-mono text-red-500 font-bold">{data.detector.threats_detected.toLocaleString()}</span>
+                                <span className="font-mono text-red-500 font-bold">{toLocale(data.detector?.threats_detected)}</span>
                             </div>
                         </div>
                     </Card>
