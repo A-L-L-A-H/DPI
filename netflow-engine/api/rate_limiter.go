@@ -29,6 +29,26 @@ func newEndpointRateLimiter(limit int, window time.Duration) *endpointRateLimite
 	}
 }
 
+func (r *endpointRateLimiter) cleanup() {
+	now := time.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, entry := range r.clients {
+		if now.After(entry.resetAt) {
+			delete(r.clients, key)
+		}
+	}
+}
+
+func (r *endpointRateLimiter) StartCleanup(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	go func() {
+		for range ticker.C {
+			r.cleanup()
+		}
+	}()
+}
+
 func (r *endpointRateLimiter) middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		now := time.Now()

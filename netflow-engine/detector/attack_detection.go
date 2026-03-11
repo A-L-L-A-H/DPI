@@ -5,6 +5,7 @@ import (
 	"math"
 	"netflow-engine/analyzer"
 	"netflow-engine/internal/types"
+	"netflow-engine/internal/utils"
 	"netflow-engine/mitigation"
 	"netflow-engine/notification"
 	"netflow-engine/storage"
@@ -158,19 +159,13 @@ func (d *DetectionEngine) detect() {
 	atomic.StoreInt64(&d.lastDetectUnix, start.Unix())
 	defer atomic.StoreInt64(&d.lastDetectDurNs, time.Since(start).Nanoseconds())
 	now := time.Now().Unix()
-	newLastStats := make(map[uint32]types.TrafficStats)
-	newBaselinePPS := make(map[uint32]float64)
-	newBaselineBPS := make(map[uint32]float64)
-	newSampleCounts := make(map[uint32]int)
-	cycleProfileHits := make(map[string]uint64)
+
+	// Optimization: We work on the maps in-place.
+	// To avoid memory growth, we will periodically clear entries that haven't been seen in WalkStats.
+	// We don't clear them every tick because we need the history (baseline/last stats).
+
 	detectedAttacks := make([]types.AttackEvent, 0)
 	detectedIPs := make(map[uint32]struct{})
-	d.mu.RLock()
-	lastStatsSnapshot := d.lastStats
-	baselinePPSSnapshot := d.baselinePPS
-	baselineBPSSnapshot := d.baselineBPS
-	sampleCountsSnapshot := d.sampleCounts
-	d.mu.RUnlock()
 
 	d.analyzer.WalkStats(func(stat *types.TrafficStats) {
 		firstOctet := byte(stat.SrcIP >> 24)
@@ -178,9 +173,12 @@ func (d *DetectionEngine) detect() {
 			return
 		}
 
-		last, ok := lastStatsSnapshot[stat.SrcIP]
-		basePPS := baselinePPSSnapshot[stat.SrcIP]
-		baseBPS := baselineBPSSnapshot[stat.SrcIP]
+		d.mu.RLock()
+		last, ok := d.lastStats[stat.SrcIP]
+		basePPS := d.baselinePPS[stat.SrcIP]
+		baseBPS := d.baselineBPS[stat.SrcIP]
+		samples := d.sampleCounts[stat.SrcIP]
+		d.mu.RUnlock()
 
 		var pps, bps, udpPPS, tcpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
 		if ok {
@@ -200,16 +198,17 @@ func (d *DetectionEngine) detect() {
 		if baseBPS == 0 {
 			baseBPS = float64(bps)
 		}
-		samples := sampleCountsSnapshot[stat.SrcIP]
+		
 		if ok {
 			samples++
 		} else {
 			samples = 1
 		}
-		newSampleCounts[stat.SrcIP] = samples
 
 		effThresholds, effScoreToTrigger, profileName := d.selectProfile(stat, basePPS)
-		cycleProfileHits[profileName]++
+		d.mu.Lock()
+		d.profileHits[profileName]++
+		d.mu.Unlock()
 
 		score := 0
 		attackType := ""
@@ -313,6 +312,7 @@ func (d *DetectionEngine) detect() {
 			confidence := computeConfidence(score, len(matchedPatterns), protocolSignals, ppsRatio, bpsRatio)
 			detectedAttacks = append(detectedAttacks, types.AttackEvent{
 				IP:         stat.SrcIP,
+				SourceIP:   utils.IntToIP(stat.SrcIP),
 				AttackType: attackType,
 				PPS:        pps,
 				BPS:        bps,
@@ -349,9 +349,13 @@ func (d *DetectionEngine) detect() {
 		alpha := d.tuning.BaselineAlpha
 		newBasePPS := (1-alpha)*basePPS + alpha*float64(pps)
 		newBaseBPS := (1-alpha)*baseBPS + alpha*float64(bps)
-		newBaselinePPS[stat.SrcIP] = newBasePPS
-		newBaselineBPS[stat.SrcIP] = newBaseBPS
-		newLastStats[stat.SrcIP] = *stat
+		
+		d.mu.Lock()
+		d.baselinePPS[stat.SrcIP] = newBasePPS
+		d.baselineBPS[stat.SrcIP] = newBaseBPS
+		d.lastStats[stat.SrcIP] = *stat
+		d.sampleCounts[stat.SrcIP] = samples
+		d.mu.Unlock()
 	})
 
 	publishEvents := make([]types.AttackEvent, 0, len(detectedAttacks))
@@ -405,14 +409,13 @@ func (d *DetectionEngine) detect() {
 			d.attacks = d.attacks[len(d.attacks)-1000:]
 		}
 	}
-	d.baselinePPS = newBaselinePPS
-	d.baselineBPS = newBaselineBPS
-	d.lastStats = newLastStats
-	d.sampleCounts = newSampleCounts
-	for profileName, count := range cycleProfileHits {
-		d.profileHits[profileName] += count
-	}
+	// We no longer need to update the maps here as they were updated in WalkStats loop
 	d.mu.Unlock()
+
+	// Periodically cleanup detector maps (e.g., every 60 cycles)
+	if atomic.LoadUint64(&d.detectCycles)%60 == 0 {
+		d.cleanupDetectorMaps()
+	}
 
 	for _, event := range publishEvents {
 		log.Printf("[DETECTOR] Detected %s from IP %d (PPS: %d)", event.AttackType, event.IP, event.PPS)
@@ -577,5 +580,22 @@ func (d *DetectionEngine) GetDiagnostics() map[string]interface{} {
 			"alert_cooldown_seconds": d.tuning.AlertCooldown.Seconds(),
 		},
 		"profile_hits": profileHits,
+	}
+}
+
+func (d *DetectionEngine) cleanupDetectorMaps() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	now := time.Now().Unix()
+	threshold := now - 300 // 5 minutes inactivity
+
+	for ip, stat := range d.lastStats {
+		if stat.LastSeen < threshold {
+			delete(d.lastStats, ip)
+			delete(d.baselinePPS, ip)
+			delete(d.baselineBPS, ip)
+			delete(d.sampleCounts, ip)
+		}
 	}
 }

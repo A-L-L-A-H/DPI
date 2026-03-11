@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -169,6 +170,11 @@ func main() {
 	// Start automatic unblock loop
 	mitigationManager.StartUnblockLoop()
 
+	// Start template cleanup loops (Tasks 2 & 3)
+	// Cleanup every 5 minutes, templates expire if not seen for 1 hour
+	parser.StartV9Cleanup(5*time.Minute, 1*time.Hour)
+	parser.StartIPFIXCleanup(5*time.Minute, 1*time.Hour)
+
 	// WaitGroups for graceful shutdown
 	var parserWg sync.WaitGroup
 	var analyzerWg sync.WaitGroup
@@ -249,6 +255,14 @@ func main() {
 	// 6. Wait for all analyzers to finish processing pending flows
 	log.Println("Waiting for analyzers to finish...")
 	analyzerWg.Wait()
+
+	// 7. Shutdown API Server (Task 4)
+	log.Println("Shutting down API server...")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := apiServer.Shutdown(ctx); err != nil {
+		log.Printf("API server Shutdown Error: %v", err)
+	}
 
 	log.Println("Shutdown complete")
 }

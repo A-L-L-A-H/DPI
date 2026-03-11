@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type ipfixTemplateField struct {
@@ -19,6 +20,7 @@ type ipfixTemplateField struct {
 type ipfixTemplate struct {
 	Fields    []ipfixTemplateField
 	RecordLen int
+	LastSeen  int64
 }
 
 var (
@@ -199,6 +201,7 @@ func parseIPFIXTemplateSet(observationDomainID uint32, data []byte) {
 		ipfixTemplates[ipfixTemplateKey(observationDomainID, templateID)] = ipfixTemplate{
 			Fields:    fields,
 			RecordLen: recordLen,
+			LastSeen:  time.Now().Unix(),
 		}
 		if detectedVendor != "" {
 			ipfixExporterVendors[observationDomainID] = detectedVendor
@@ -223,9 +226,15 @@ func parseUnsignedBE(b []byte) uint64 {
 func parseIPFIXDataSet(observationDomainID uint32, setID uint16, exportTime uint32, data []byte) []types.FlowRecord {
 	atomic.AddUint64(&ipfixDataSetsTotal, 1)
 	key := ipfixTemplateKey(observationDomainID, setID)
-	ipfixTemplatesMu.RLock()
+	
+	ipfixTemplatesMu.Lock()
 	tmpl, ok := ipfixTemplates[key]
-	ipfixTemplatesMu.RUnlock()
+	if ok && tmpl.RecordLen > 0 {
+		tmpl.LastSeen = time.Now().Unix()
+		ipfixTemplates[key] = tmpl
+	}
+	ipfixTemplatesMu.Unlock()
+
 	if !ok || tmpl.RecordLen <= 0 {
 		atomic.AddUint64(&ipfixTemplateMisses, 1)
 		return nil
@@ -403,4 +412,24 @@ func GetIPFIXDiagnostics() map[string]interface{} {
 		"vendor_hint_global":  globalHint,
 		"vendor_hint_map":     hints,
 	}
+}
+
+func CleanupIPFIXTemplates(ttl time.Duration) {
+	threshold := time.Now().Add(-ttl).Unix()
+	ipfixTemplatesMu.Lock()
+	defer ipfixTemplatesMu.Unlock()
+	for key, tmpl := range ipfixTemplates {
+		if tmpl.LastSeen < threshold {
+			delete(ipfixTemplates, key)
+		}
+	}
+}
+
+func StartIPFIXCleanup(interval time.Duration, ttl time.Duration) {
+	ticker := time.NewTicker(interval)
+	go func() {
+		for range ticker.C {
+			CleanupIPFIXTemplates(ttl)
+		}
+	}()
 }

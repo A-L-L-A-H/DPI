@@ -38,10 +38,11 @@ type TrafficStats struct {
 
 // AttackEvent represents a detected attack
 type AttackEvent struct {
-	IP         uint32
-	AttackType string
-	PPS        uint64 // Current PPS when attack detected
-	BPS        uint64 // Current BPS when attack detected
-	Timestamp  int64
-	Details    map[string]interface{} // Extra details about the attack
+	IP         uint32                 `json:"-"` // Internal use
+	SourceIP   string                 `json:"source_ip"`
+	AttackType string                 `json:"attack_type"`
+	PPS        uint64                 `json:"pps"` // Current PPS when attack detected
+	BPS        uint64                 `json:"bps"` // Current BPS when attack detected
+	Timestamp  int64                  `json:"timestamp"`
+	Details    map[string]interface{} `json:"details"` // Extra details about the attack
 }

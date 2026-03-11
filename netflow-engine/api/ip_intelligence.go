@@ -8,12 +8,16 @@ import (
 	"time"
 )
 
-func parseIPParam(value string) (net.IP, bool) {
+func parseIPParam(value string) (net.IP, error) {
 	ip := net.ParseIP(strings.TrimSpace(value))
 	if ip == nil {
-		return nil, false
+		return nil, utils.ErrInvalidIPFormat
 	}
-	return ip, true
+	_, err := utils.IsValidPublicIPv4(value)
+	if err != nil {
+		return nil, err
+	}
+	return ip, nil
 }
 
 func classifyIP(ip net.IP) string {
@@ -93,9 +97,9 @@ func buildStatsPayload(ip net.IP, stat types.TrafficStats, attackCount int) map[
 }
 
 func ipv4ToUint32(ip net.IP) (uint32, bool) {
-	ipv4 := ip.To4()
-	if ipv4 == nil {
+	val, err := utils.IsValidPublicIPv4(ip.String())
+	if err != nil {
 		return 0, false
 	}
-	return utils.ParseIP(ipv4.String()), true
+	return val, true
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"time"
+	"context"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,6 +24,7 @@ type Server struct {
 	mitigationManager *mitigation.Manager
 	router            *gin.Engine
 	rateLimiter       *endpointRateLimiter
+	httpServer        *http.Server
 }
 
 // NewServer creates a new API server
@@ -33,6 +35,7 @@ func NewServer(a *analyzer.Analyzer, d *detector.DetectionEngine, m *mitigation.
 func newServerWithRateLimit(a *analyzer.Analyzer, d *detector.DetectionEngine, m *mitigation.Manager, limit int, window time.Duration) *Server {
 	r := gin.Default()
 	limiter := newEndpointRateLimiter(limit, window)
+	limiter.StartCleanup(time.Minute) // Cleanup stale entries every 1 minute
 	s := &Server{
 		analyzer:          a,
 		detector:          d,
@@ -73,7 +76,19 @@ func (s *Server) setupRoutes() {
 
 // Run starts the HTTP server
 func (s *Server) Run(addr string) error {
-	return s.router.Run(addr)
+	s.httpServer = &http.Server{
+		Addr:    addr,
+		Handler: s.router,
+	}
+	return s.httpServer.ListenAndServe()
+}
+
+// Shutdown gracefully shuts down the server
+func (s *Server) Shutdown(ctx context.Context) error {
+	if s.httpServer != nil {
+		return s.httpServer.Shutdown(ctx)
+	}
+	return nil
 }
 
 func (s *Server) getStats(c *gin.Context) {
@@ -88,13 +103,13 @@ func (s *Server) getStats(c *gin.Context) {
 
 func (s *Server) getStatsBySender(c *gin.Context) {
 	rawIP := c.Param("ipsender")
-	parsed, ok := parseIPParam(rawIP)
-	if !ok {
+	parsed, err := parseIPParam(rawIP)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
 			"error": gin.H{
 				"code":    "invalid_ip",
-				"message": "Invalid IP address format",
+				"message": err.Error(),
 			},
 		})
 		return
@@ -131,13 +146,13 @@ func (s *Server) getStatsBySender(c *gin.Context) {
 
 func (s *Server) analyzeClient(c *gin.Context) {
 	rawIP := c.Param("ipclient")
-	parsed, ok := parseIPParam(rawIP)
-	if !ok {
+	parsed, err := parseIPParam(rawIP)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
 			"error": gin.H{
 				"code":    "invalid_ip",
-				"message": "Invalid IP address format",
+				"message": err.Error(),
 			},
 		})
 		return
@@ -253,9 +268,9 @@ func (s *Server) blockIP(c *gin.Context) {
 		return
 	}
 
-	ip := utils.ParseIP(req.IP)
-	if ip == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid IP"})
+	ip, err := utils.IsValidPublicIPv4(req.IP)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -288,9 +303,9 @@ func (s *Server) configureMikroTik(c *gin.Context) {
 
 func (s *Server) getBlockScript(c *gin.Context) {
 	ipStr := c.Param("ip")
-	ip := utils.ParseIP(ipStr)
-	if ip == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid IP"})
+	ip, err := utils.IsValidPublicIPv4(ipStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 

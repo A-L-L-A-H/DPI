@@ -6,6 +6,7 @@ import (
 	"netflow-engine/internal/types"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const (
@@ -34,6 +35,7 @@ type netflowV9TemplateField struct {
 type netflowV9Template struct {
 	Fields    []netflowV9TemplateField
 	RecordLen int
+	LastSeen  int64
 }
 
 var (
@@ -87,6 +89,7 @@ func parseNetFlowV9TemplateSet(sourceID uint32, data []byte) {
 		netflowV9Templates[netflowV9TemplateKey(sourceID, templateID)] = netflowV9Template{
 			Fields:    fields,
 			RecordLen: recordLen,
+			LastSeen:  time.Now().Unix(),
 		}
 		netflowV9TemplatesMu.Unlock()
 	}
@@ -95,9 +98,12 @@ func parseNetFlowV9TemplateSet(sourceID uint32, data []byte) {
 func parseNetFlowV9DataSet(sourceID uint32, templateID uint16, unixSecs uint32, data []byte) []types.FlowRecord {
 	atomic.AddUint64(&netflowV9DataSets, 1)
 	key := netflowV9TemplateKey(sourceID, templateID)
-	netflowV9TemplatesMu.RLock()
 	tmpl, ok := netflowV9Templates[key]
-	netflowV9TemplatesMu.RUnlock()
+	if ok && tmpl.RecordLen > 0 {
+		tmpl.LastSeen = time.Now().Unix()
+		netflowV9Templates[key] = tmpl
+	}
+	netflowV9TemplatesMu.Unlock()
 	if !ok || tmpl.RecordLen <= 0 {
 		atomic.AddUint64(&netflowV9TemplateMisses, 1)
 		return nil
@@ -236,4 +242,24 @@ func GetNetFlowV9Diagnostics() map[string]interface{} {
 		"records_decoded":    atomic.LoadUint64(&netflowV9RecordsDecoded),
 		"template_count":     templateCount,
 	}
+}
+
+func CleanupV9Templates(ttl time.Duration) {
+	threshold := time.Now().Add(-ttl).Unix()
+	netflowV9TemplatesMu.Lock()
+	defer netflowV9TemplatesMu.Unlock()
+	for key, tmpl := range netflowV9Templates {
+		if tmpl.LastSeen < threshold {
+			delete(netflowV9Templates, key)
+		}
+	}
+}
+
+func StartV9Cleanup(interval time.Duration, ttl time.Duration) {
+	ticker := time.NewTicker(interval)
+	go func() {
+		for range ticker.C {
+			CleanupV9Templates(ttl)
+		}
+	}()
 }
