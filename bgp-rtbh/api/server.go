@@ -39,6 +39,7 @@ func (s *Server) Start() {
 	mux.Handle("/api/config", auth(http.HandlerFunc(s.handleConfig)))
 	mux.Handle("/api/routes", auth(http.HandlerFunc(s.handleRoutes)))
 	mux.Handle("/api/peers", auth(http.HandlerFunc(s.handlePeers)))
+	mux.Handle("/api/feeds", auth(http.HandlerFunc(s.handleFeeds)))
 
 	// Public/Internal Webhook (No Auth)
 	mux.HandleFunc("/api/alert", s.handleAlert)

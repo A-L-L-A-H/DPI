@@ -8,10 +8,11 @@ import (
 
 // PeerConfig defines a BGP peer
 type PeerConfig struct {
-	ASN        uint32   `json:"asn"`
-	Address    string   `json:"address"`
-	TenantName string   `json:"tenant_name"`
-	RouteTypes []string `json:"route_types"`
+	ASN           uint32   `json:"asn"`
+	Address       string   `json:"address"`
+	TenantName    string   `json:"tenant_name"`
+	RouteTypes    []string `json:"route_types"`
+	Subscriptions []string `json:"subscriptions"` // Feed IDs
 }
 
 // PeerStore manages peer configurations with file persistence

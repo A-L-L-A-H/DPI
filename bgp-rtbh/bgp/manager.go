@@ -16,6 +16,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"bgp-rtbh/config"
+	"bgp-rtbh/feeds"
 	"bgp-rtbh/models"
 	"bgp-rtbh/pb"
 	"bgp-rtbh/peers"
@@ -26,10 +27,13 @@ type BGPManager struct {
 	Config      config.BGPConfig
 	PeerStore   *peers.PeerStore
 	ConfigStore *config.ConfigStore
+	FeedStore   *feeds.FeedStore
 
 	server      *gobgp.BgpServer
 	blacklisted map[string]bool
 	mu          sync.RWMutex
+
+	feedTracker *feedRouteTracker
 
 	dynamicRoutes map[string]time.Time
 	dynamicMu     sync.RWMutex
@@ -67,6 +71,11 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 	configStore := config.NewConfigStore(fmt.Sprintf("%s/config.json", cfg.DataDir))
 	if err := configStore.Load(); err != nil {
 		log.Printf("[Init] Failed to load global config: %v", err)
+	}
+
+	feedStore := feeds.NewFeedStore(fmt.Sprintf("%s/feeds.json", cfg.DataDir))
+	if err := feedStore.Load(); err != nil {
+		log.Printf("[Init] Failed to load feeds: %v", err)
 	}
 
 	// Set defaults if zero
@@ -115,6 +124,8 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 		dynamicFile:       fmt.Sprintf("%s/dynamic_routes.json", cfg.DataDir),
 		PeerStore:         peerStore,
 		ConfigStore:       configStore,
+		FeedStore:         feedStore,
+		feedTracker:       newFeedRouteTracker(),
 		stopChan:          make(chan struct{}),
 		activityLogs:      make([]models.ActivityLog, 0),
 		withdrawalCancels: make(map[string]context.CancelFunc),
@@ -178,6 +189,16 @@ func (m *BGPManager) Start() error {
 		log.Printf("[PocketBase] Performing blocking initial sync...")
 		m.syncFromPocketBase()
 		go m.startPocketBaseSync()
+	}
+
+	// Announce active feeds
+	activeFeeds := m.FeedStore.GetActiveFeeds()
+	for _, feed := range activeFeeds {
+		if err := m.AnnounceFeedRoutes(feed); err != nil {
+			log.Printf("[Feed] Failed to announce feed %s: %v", feed.Name, err)
+		} else {
+			log.Printf("[Feed] Announced feed: %s (%d prefixes)", feed.Name, len(feed.Prefixes))
+		}
 	}
 
 	return nil

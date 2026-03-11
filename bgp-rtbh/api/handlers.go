@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"bgp-rtbh/config"
+	"bgp-rtbh/feeds"
 	"bgp-rtbh/models"
 	"bgp-rtbh/pb"
 	"bgp-rtbh/peers"
@@ -239,13 +240,14 @@ func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			result = append(result, models.PeerResponse{
-				ASN:          p.ASN,
-				Address:      p.Address,
-				TenantName:   p.TenantName,
-				SessionState: stat.SessionState,
-				Connected:    strings.Contains(strings.ToUpper(stat.SessionState), "ESTABLISHED"),
-				Stats:        stat,
-				RouteTypes:   p.RouteTypes,
+				ASN:           p.ASN,
+				Address:       p.Address,
+				TenantName:    p.TenantName,
+				SessionState:  stat.SessionState,
+				Connected:     strings.Contains(strings.ToUpper(stat.SessionState), "ESTABLISHED"),
+				Stats:         stat,
+				RouteTypes:    p.RouteTypes,
+				Subscriptions: p.Subscriptions,
 			})
 		}
 		json.NewEncoder(w).Encode(result)
@@ -307,10 +309,11 @@ func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {
 		}
 
 		updated := peers.PeerConfig{
-			ASN:        req.ASN,
-			Address:    req.Address,
-			TenantName: req.TenantName,
-			RouteTypes: req.RouteTypes,
+			ASN:           req.ASN,
+			Address:       req.Address,
+			TenantName:    req.TenantName,
+			RouteTypes:    req.RouteTypes,
+			Subscriptions: req.Subscriptions,
 		}
 
 		if err := s.manager.PeerStore.UpdatePeer(req.OldAddress, updated); err != nil {
@@ -461,4 +464,176 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("Processed"))
+}
+
+func (s *Server) handleFeeds(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	if r.Method == http.MethodGet {
+		allFeeds := s.manager.FeedStore.GetFeeds()
+		json.NewEncoder(w).Encode(allFeeds)
+		return
+	}
+
+	if r.Method == http.MethodPost {
+		var f struct {
+			Name        string   `json:"name"`
+			Description string   `json:"description"`
+			Prefixes    []string `json:"prefixes"`
+			NextHop     string   `json:"next_hop"`
+			Community   string   `json:"community"`
+			Active      bool     `json:"active"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if f.Name == "" || len(f.Prefixes) == 0 {
+			http.Error(w, "name and prefixes required", http.StatusBadRequest)
+			return
+		}
+
+		// Validate community format if provided
+		if f.Community != "" {
+			if _, err := models.ParseCommunity(f.Community); err != nil {
+				http.Error(w, "invalid community format: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+
+		// Validate all prefixes
+		for _, p := range f.Prefixes {
+			if _, err := models.NormalizeCIDR(p); err != nil {
+				http.Error(w, fmt.Sprintf("invalid prefix %q: %v", p, err), http.StatusBadRequest)
+				return
+			}
+		}
+
+		newFeed := feeds.Feed{
+			Name:        f.Name,
+			Description: f.Description,
+			Prefixes:    f.Prefixes,
+			NextHop:     f.NextHop,
+			Community:   f.Community,
+			Active:      f.Active,
+		}
+
+		created, err := s.manager.FeedStore.AddFeed(newFeed)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+
+		// Announce if active
+		if created.Active {
+			if err := s.manager.AnnounceFeedRoutes(created); err != nil {
+				log.Printf("[Feed] Announce error for %s: %v", created.Name, err)
+			}
+			s.manager.AddLog(fmt.Sprintf("Feed created and announced: %s (%d prefixes)", created.Name, len(created.Prefixes)), "success")
+		} else {
+			s.manager.AddLog(fmt.Sprintf("Feed created (inactive): %s", created.Name), "info")
+		}
+
+		json.NewEncoder(w).Encode(created)
+		return
+	}
+
+	if r.Method == http.MethodPut {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id required", http.StatusBadRequest)
+			return
+		}
+
+		oldFeed, found := s.manager.FeedStore.GetFeed(id)
+		if !found {
+			http.Error(w, "feed not found", http.StatusNotFound)
+			return
+		}
+
+		var f struct {
+			Name        string   `json:"name"`
+			Description string   `json:"description"`
+			Prefixes    []string `json:"prefixes"`
+			NextHop     string   `json:"next_hop"`
+			Community   string   `json:"community"`
+			Active      bool     `json:"active"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if f.Name == "" || len(f.Prefixes) == 0 {
+			http.Error(w, "name and prefixes required", http.StatusBadRequest)
+			return
+		}
+
+		if f.Community != "" {
+			if _, err := models.ParseCommunity(f.Community); err != nil {
+				http.Error(w, "invalid community format: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+
+		// Withdraw old routes first
+		if oldFeed.Active {
+			s.manager.WithdrawFeedRoutes(oldFeed)
+		}
+
+		updated := feeds.Feed{
+			Name:        f.Name,
+			Description: f.Description,
+			Prefixes:    f.Prefixes,
+			NextHop:     f.NextHop,
+			Community:   f.Community,
+			Active:      f.Active,
+		}
+
+		result, err := s.manager.FeedStore.UpdateFeed(id, updated)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Re-announce if active
+		if result.Active {
+			if err := s.manager.AnnounceFeedRoutes(result); err != nil {
+				log.Printf("[Feed] Re-announce error for %s: %v", result.Name, err)
+			}
+		}
+
+		s.manager.AddLog(fmt.Sprintf("Feed updated: %s", result.Name), "info")
+		json.NewEncoder(w).Encode(result)
+		return
+	}
+
+	if r.Method == http.MethodDelete {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "id required", http.StatusBadRequest)
+			return
+		}
+
+		feed, found := s.manager.FeedStore.GetFeed(id)
+		if !found {
+			http.Error(w, "feed not found", http.StatusNotFound)
+			return
+		}
+
+		// Withdraw all routes
+		if feed.Active {
+			s.manager.WithdrawFeedRoutes(feed)
+		}
+
+		if err := s.manager.FeedStore.RemoveFeed(id); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		s.manager.AddLog(fmt.Sprintf("Feed deleted: %s", feed.Name), "warning")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 }

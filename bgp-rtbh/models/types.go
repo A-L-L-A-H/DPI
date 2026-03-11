@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -72,18 +73,20 @@ type PeerResponse struct {
 	Address      string    `json:"address"`
 	TenantName   string    `json:"tenant_name"`
 	SessionState string    `json:"session_state"`
-	Connected    bool      `json:"connected"`
-	Stats        PeerStats `json:"stats"`
-	RouteTypes   []string  `json:"route_types"`
+	Connected      bool      `json:"connected"`
+	Stats          PeerStats `json:"stats"`
+	RouteTypes     []string  `json:"route_types"`
+	Subscriptions  []string  `json:"subscriptions"`
 }
 
 // PeerUpdateRequest is the API request for updating a peer
 type PeerUpdateRequest struct {
 	OldAddress string   `json:"old_address"`
 	ASN        uint32   `json:"asn"`
-	Address    string   `json:"address"`
-	TenantName string   `json:"tenant_name"`
-	RouteTypes []string `json:"route_types"`
+	Address       string   `json:"address"`
+	TenantName    string   `json:"tenant_name"`
+	RouteTypes    []string `json:"route_types"`
+	Subscriptions []string `json:"subscriptions"`
 }
 
 // RouteInfo represents a single route entry in the API
@@ -142,4 +145,25 @@ func NormalizeRouteTypes(routeTypes []string) []string {
 		}
 	}
 	return result
+}
+
+// ParseCommunity converts a community string like "65001:100" to uint32
+func ParseCommunity(s string) (uint32, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, fmt.Errorf("empty community")
+	}
+	parts := strings.SplitN(s, ":", 2)
+	if len(parts) != 2 {
+		return 0, fmt.Errorf("invalid community format: %s", s)
+	}
+	high, err := strconv.ParseUint(parts[0], 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("invalid community high value: %s", parts[0])
+	}
+	low, err := strconv.ParseUint(parts[1], 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("invalid community low value: %s", parts[1])
+	}
+	return uint32(high<<16) | uint32(low), nil
 }
