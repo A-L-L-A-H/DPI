@@ -12,6 +12,7 @@ type GlobalConfig struct {
 	RouterID        string `json:"router_id"`
 	DynamicDuration int    `json:"dynamic_duration"` // Duration in minutes
 	MinThreatScore  int    `json:"min_threat_score"` // Minimum score to trigger block
+	AppName         string `json:"app_name"`         // Application name
 }
 
 // ConfigStore manages persistent global configuration

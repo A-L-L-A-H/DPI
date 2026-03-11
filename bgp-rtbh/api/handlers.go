@@ -73,6 +73,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"router_id":        routerID,
 			"dynamic_duration": global.DynamicDuration,
 			"min_threat_score": global.MinThreatScore,
+			"app_name":         global.AppName,
 		})
 		return
 	}
@@ -86,6 +87,10 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		if cfg.LocalAS == 0 || cfg.RouterID == "" {
 			http.Error(w, "local_as and router_id required", http.StatusBadRequest)
 			return
+		}
+
+		if cfg.AppName == "" {
+			cfg.AppName = "NextBGP RTBH"
 		}
 
 		base := s.manager.ConfigStore.GetGlobal()

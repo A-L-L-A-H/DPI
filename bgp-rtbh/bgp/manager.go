@@ -80,6 +80,10 @@ func NewBGPManager(cfg config.BGPConfig) *BGPManager {
 		global.DynamicDuration = models.DefaultDynamicDuration
 		updated = true
 	}
+	if global.AppName == "" {
+		global.AppName = "NextBGP RTBH"
+		updated = true
+	}
 	if updated {
 		configStore.Save(global)
 	}
