@@ -328,15 +328,34 @@
                 threatChart: null,
                 compositionChart: null,
                 chartHistory: [], // { time: 'HH:MM:SS', total: 0, dynamic: 0 }
+                
+                // Fetch State Management
+                isFetching: false,
+                lastErrorNotification: 0,
+                refreshInterval: null,
+                lastChartUpdate: 0
 
                 init() {
                     this.fetchData();
                     this.initCharts();
 
+                    // Clear any existing intervals to prevent duplicates
+                    if (this.refreshInterval) {
+                        clearInterval(this.refreshInterval);
+                    }
+
                     // Poll every 5s
-                    setInterval(() => {
+                    this.refreshInterval = setInterval(() => {
                         this.fetchData();
                     }, 5000);
+                },
+
+                // Cleanup method
+                destroy() {
+                    if (this.refreshInterval) {
+                        clearInterval(this.refreshInterval);
+                        this.refreshInterval = null;
+                    }
                 },
 
                 toggleTheme() {
@@ -428,14 +447,21 @@
                 },
 
                 updateCharts() {
-                    const now = new Date().toLocaleTimeString();
+                    // Rate limit chart updates to prevent excessive rendering
+                    const now = Date.now();
+                    if (this.lastChartUpdate && now - this.lastChartUpdate < 100) {
+                        return; // Skip if updated within last 100ms
+                    }
+                    this.lastChartUpdate = now;
+                    
+                    const timeStr = new Date().toLocaleTimeString();
                     const total = this.stats.route_count || 0;
                     const dynamic = this.stats.dynamic_routes_count || 0;
                     const staticCount = Math.max(0, total - dynamic);
 
                     // Update History Line Chart
                     if (this.threatChart) {
-                        this.threatChart.data.labels.push(now);
+                        this.threatChart.data.labels.push(timeStr);
                         this.threatChart.data.datasets[0].data.push(total);
                         this.threatChart.data.datasets[1].data.push(dynamic);
 
@@ -456,13 +482,20 @@
                 },
 
                 async fetchData() {
-                    if (document.hidden) return;
+                    // Prevent concurrent fetches
+                    if (this.isFetching || document.hidden) return;
+                    
+                    this.isFetching = true;
                     try {
                         // Parallel fetch with individual error handling
                         const fetchPromises = [
                             this.fetchStatus().catch(err => {
                                 console.error('Status fetch failed:', err);
-                                this.showNotification('Error', 'Failed to fetch status data', 'error');
+                                // Only show notification if not in rapid succession
+                                if (!this.lastErrorNotification || Date.now() - this.lastErrorNotification > 5000) {
+                                    this.showNotification('Error', 'Failed to fetch status data', 'error');
+                                    this.lastErrorNotification = Date.now();
+                                }
                                 return null;
                             }),
                             this.fetchLogs().catch(err => {
@@ -471,12 +504,18 @@
                             }),
                             this.fetchRoutes().catch(err => {
                                 console.error('Routes fetch failed:', err);
-                                this.showNotification('Error', 'Failed to fetch routes data', 'error');
+                                if (!this.lastErrorNotification || Date.now() - this.lastErrorNotification > 5000) {
+                                    this.showNotification('Error', 'Failed to fetch routes data', 'error');
+                                    this.lastErrorNotification = Date.now();
+                                }
                                 return { routes: [] };
                             }),
                             this.fetchPeers().catch(err => {
                                 console.error('Peers fetch failed:', err);
-                                this.showNotification('Error', 'Failed to fetch peers data', 'error');
+                                if (!this.lastErrorNotification || Date.now() - this.lastErrorNotification > 5000) {
+                                    this.showNotification('Error', 'Failed to fetch peers data', 'error');
+                                    this.lastErrorNotification = Date.now();
+                                }
                                 return [];
                             })
                         ];
@@ -486,7 +525,10 @@
                             fetchPromises.push(
                                 this.fetchConfig().catch(err => {
                                     console.error('Config fetch failed:', err);
-                                    this.showNotification('Error', 'Failed to fetch configuration', 'error');
+                                    if (!this.lastErrorNotification || Date.now() - this.lastErrorNotification > 5000) {
+                                        this.showNotification('Error', 'Failed to fetch configuration', 'error');
+                                        this.lastErrorNotification = Date.now();
+                                    }
                                     return {};
                                 })
                             );
@@ -497,7 +539,13 @@
 
                     } catch (e) {
                         console.error('Fetch cycle error:', e);
-                        this.showNotification('Error', 'Data refresh failed: ' + e.message, 'error');
+                        // Rate limit error notifications
+                        if (!this.lastErrorNotification || Date.now() - this.lastErrorNotification > 5000) {
+                            this.showNotification('Error', 'Data refresh failed: ' + e.message, 'error');
+                            this.lastErrorNotification = Date.now();
+                        }
+                    } finally {
+                        this.isFetching = false;
                     }
                 },
 
