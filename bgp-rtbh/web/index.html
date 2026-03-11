@@ -435,9 +435,13 @@
                                             <td class="px-6 py-4">
                                                 <span
                                                     class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
-                                                    :class="route.source === 'dynamic' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400' : 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300'">
+                                                    :class="{
+                                                        'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400': route.source === 'dynamic',
+                                                        'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400': route.source === 'feed',
+                                                        'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300': route.source === 'static'
+                                                    }">
                                                     <span
-                                                        x-text="route.source === 'dynamic' ? 'Dynamic Alert' : 'DPI List'"></span>
+                                                        x-text="route.source === 'dynamic' ? 'Dynamic Alert' : (route.source === 'feed' ? 'Prefix Feed' : 'DPI List')"></span>
                                                 </span>
                                             </td>
                                             <td class="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
@@ -637,6 +641,13 @@
                                     class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
                                 <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Default time for routes added
                                     manually via Dashboard.</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Whitelist (IPs or CIDR)</label>
+                                <textarea x-model="whitelistText" rows="4" placeholder="10.0.0.1&#10;192.168.1.0/24"
+                                    class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm font-mono dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none"></textarea>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">One IP or Prefix per line. These networks will never be blackholed.</p>
                             </div>
 
                             <div class="pt-4 flex justify-end">
@@ -970,7 +981,29 @@
                                maxlength="100"
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all duration-200 hover:border-gray-400 focus:border-primary-500">
                         <p class="mt-1 text-xs text-gray-500">Optional descriptive name for this peer</p>
+                        <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Feed Subscriptions</label>
+                        <div class="space-y-2 max-h-32 overflow-y-auto pr-2">
+                            <template x-if="feeds.length === 0">
+                                <p class="text-xs text-gray-400 italic">No prefix feeds available.</p>
+                            </template>
+                            <template x-for="feed in feeds" :key="'add-'+feed.id">
+                                <label class="flex items-center space-x-2 p-2 bg-gray-50 dark:bg-gray-700/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer transition-colors">
+                                    <input type="checkbox" :value="feed.id" x-model="newPeer.subscriptions"
+                                        class="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500">
+                                    <div class="flex flex-col">
+                                        <span class="text-sm font-medium text-gray-700 dark:text-gray-200" x-text="feed.name"></span>
+                                        <span class="text-xs text-gray-500" x-text="`${feed.prefixes ? feed.prefixes.length : 0} prefixes`"></span>
+                                    </div>
+                                    <div class="ml-auto" x-show="feed.active">
+                                        <span class="w-1.5 h-1.5 bg-green-500 rounded-full inline-block"></span>
+                                    </div>
+                                </label>
+                            </template>
+                        </div>
+                        <p class="mt-2 text-xs text-gray-500">Select which feeds this peer will receive routes for.</p>
                     </div>
+                </div>
                 </div>
                 <!-- Modal Footer -->
                 <div class="flex justify-end space-x-3 p-6 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
@@ -1016,6 +1049,26 @@
                             Name</label>
                         <input type="text" x-model="editingPeer.tenant_name" placeholder="e.g. ISP-A"
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Feed Subscriptions</label>
+                        <div class="space-y-2 max-h-32 overflow-y-auto pr-2">
+                            <template x-if="feeds.length === 0">
+                                <p class="text-xs text-gray-400 italic">No prefix feeds available.</p>
+                            </template>
+                            <template x-for="feed in feeds" :key="'edit-'+feed.id">
+                                <label class="flex items-center space-x-2 p-2 bg-gray-50 dark:bg-gray-700/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer transition-colors">
+                                    <input type="checkbox" :value="feed.id" x-model="editingPeer.subscriptions"
+                                        class="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500">
+                                    <div class="flex flex-col">
+                                        <span class="text-sm font-medium text-gray-700 dark:text-gray-200" x-text="feed.name"></span>
+                                        <span class="text-xs text-gray-500" x-text="`${feed.prefixes ? feed.prefixes.length : 0} prefixes`"></span>
+                                    </div>
+                                    <div class="ml-auto" x-show="feed.active">
+                                        <span class="w-1.5 h-1.5 bg-green-500 rounded-full inline-block"></span>
+                                    </div>
+                                </label>
+                            </template>
+                        </div>
                     </div>
                     <div class="flex justify-end space-x-3 mt-6">
                         <button @click="showEditPeerModal = false"

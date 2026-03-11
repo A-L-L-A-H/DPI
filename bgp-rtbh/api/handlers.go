@@ -157,6 +157,12 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			duration = models.DefaultManualMinDuration
 		}
 
+		if s.manager.IsWhitelisted(cidr) {
+			s.manager.AddLog(fmt.Sprintf("Failed to manual block %s: IP is whitelisted", cidr), "warning")
+			http.Error(w, "prefix is whitelisted", http.StatusForbidden)
+			return
+		}
+
 		// FIX: RegisterDynamicRoute now schedules withdrawal goroutine
 		// Previously manual routes were never auto-withdrawn
 		s.manager.RegisterDynamicRoute(cidr, time.Duration(duration)*time.Minute)
@@ -175,6 +181,18 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	// GET - list all routes
 	if r.Method == http.MethodGet {
 		routes := s.manager.GetRoutes()
+
+		// Also include active feed routes
+		activeFeeds := s.manager.FeedStore.GetActiveFeeds()
+		for _, feed := range activeFeeds {
+			for _, prefix := range feed.Prefixes {
+				routes = append(routes, models.RouteInfo{
+					Prefix: prefix,
+					Source: "feed",
+				})
+			}
+		}
+
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"count":  len(routes),
 			"routes": routes,
@@ -428,6 +446,11 @@ func (s *Server) handleAlert(w http.ResponseWriter, r *http.Request) {
 		}
 
 		log.Printf("[Alert] Threat: %s (Score: %d). Blackholing for %d hours.", cidr, alert.ThreatScore, durationHours)
+
+		if s.manager.IsWhitelisted(cidr) {
+			s.manager.AddLog(fmt.Sprintf("Ignored Threat %s: IP is whitelisted", cidr), "info")
+			continue
+		}
 
 		// Save to PocketBase if available
 		if s.manager.PBClient != nil {

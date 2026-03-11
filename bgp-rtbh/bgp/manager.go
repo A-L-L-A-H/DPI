@@ -410,3 +410,37 @@ func (m *BGPManager) saveDynamicRoutes() {
 		log.Printf("[Dynamic] Failed to save routes: %v", err)
 	}
 }
+
+// IsWhitelisted checks if an IP is in the user-defined Whitelist.
+// Supports both direct IP matching and CIDR subnet checking.
+func (m *BGPManager) IsWhitelisted(ipStr string) bool {
+	// Clean the input, strip /32 if we added it during normalization
+	cleanIPStr := strings.Split(ipStr, "/")[0]
+	parsedIP := net.ParseIP(cleanIPStr)
+	if parsedIP == nil {
+		return false
+	}
+
+	wl := m.ConfigStore.GetGlobal().Whitelist
+	for _, entry := range wl {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		
+		// If entry is a CIDR network
+		if strings.Contains(entry, "/") {
+			_, network, err := net.ParseCIDR(entry)
+			if err == nil && network.Contains(parsedIP) {
+				return true
+			}
+		} else {
+			// If entry is a single IP
+			if entry == cleanIPStr {
+				return true
+			}
+		}
+	}
+
+	return false
+}

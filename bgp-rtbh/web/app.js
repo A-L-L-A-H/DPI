@@ -23,6 +23,7 @@ function dashboard() {
         peers: [],
         feeds: [],
         logs: [],
+        whitelistText: '',
 
         // Search & Pagination
         searchQuery: '',
@@ -40,8 +41,8 @@ function dashboard() {
         showEditFeedModal: false,
 
         // Forms
-        newPeer: { address: '', asn: '', tenant_name: '', route_types: ['dynamic'] },
-        editingPeer: { old_address: '', address: '', asn: '', tenant_name: '', route_types: [] },
+        newPeer: { address: '', asn: '', tenant_name: '', route_types: ['dynamic'], subscriptions: [] },
+        editingPeer: { old_address: '', address: '', asn: '', tenant_name: '', route_types: [], subscriptions: [] },
         selectedPeer: null,
         generatedConfig: '',
         newFeed: { name: '', description: '', prefixes_text: '', next_hop: '', community: '', active: true },
@@ -405,6 +406,11 @@ function dashboard() {
                 if (data.app_name) {
                     this.appName = data.app_name;
                 }
+                if (data.whitelist) {
+                    this.whitelistText = data.whitelist.join('\n');
+                } else {
+                    this.whitelistText = '';
+                }
             } catch (error) {
                 console.error('fetchConfig error:', error);
                 throw error;
@@ -433,6 +439,16 @@ function dashboard() {
 
         async saveConfig() {
             if (!confirm('Saving configuration will RESTART the service. Continue?')) return;
+            
+            // Parse whitelist text to array
+            if (this.whitelistText) {
+                this.config.whitelist = this.whitelistText.split('\n')
+                    .map(ip => ip.trim())
+                    .filter(ip => ip.length > 0);
+            } else {
+                this.config.whitelist = [];
+            }
+            
             try {
                 const res = await fetch('/api/config', {
                     method: 'POST',
@@ -479,7 +495,7 @@ function dashboard() {
                     this.generateMikrotikConfig(this.newPeer.address, this.newPeer.asn);
                     this.showAddPeerModal = false;
                     this.showConfigModal = true;
-                    this.newPeer = { address: '', asn: '', tenant_name: '', route_types: ['dynamic'] };
+                    this.newPeer = { address: '', asn: '', tenant_name: '', route_types: ['dynamic'], subscriptions: [] };
                     await this.fetchPeers();
                     this.showNotification('Success', 'Peer added successfully', 'success');
                 } else {
@@ -723,7 +739,8 @@ function dashboard() {
                 address: peer.address,
                 asn: peer.asn,
                 tenant_name: peer.tenant_name || '',
-                route_types: peer.route_types ? [...peer.route_types] : ['all']
+                route_types: peer.route_types ? [...peer.route_types] : ['all'],
+                subscriptions: peer.subscriptions ? [...peer.subscriptions] : []
             };
             this.showEditPeerModal = true;
         },
