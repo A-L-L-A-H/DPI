@@ -42,6 +42,7 @@ func newServerWithRateLimit(a *analyzer.Analyzer, d *detector.DetectionEngine, m
 		mitigationManager: m,
 		router:            r,
 		rateLimiter:       limiter,
+		httpServer:        &http.Server{Handler: r}, // Initialize early to prevent data race on Shutdown
 	}
 	s.setupRoutes()
 	return s
@@ -76,10 +77,16 @@ func (s *Server) setupRoutes() {
 
 // Run starts the HTTP server
 func (s *Server) Run(addr string) error {
-	s.httpServer = &http.Server{
-		Addr:    addr,
-		Handler: s.router,
+	// Initialize httpServer if it hasn't been already
+	if s.httpServer == nil {
+		s.httpServer = &http.Server{
+			Addr:    addr,
+			Handler: s.router,
+		}
+	} else if s.httpServer.Addr == "" {
+		s.httpServer.Addr = addr
 	}
+	
 	return s.httpServer.ListenAndServe()
 }
 
