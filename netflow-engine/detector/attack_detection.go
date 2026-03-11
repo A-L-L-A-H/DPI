@@ -1,6 +1,7 @@
 package detector
 
 import (
+	"fmt"
 	"log"
 	"math"
 	"netflow-engine/analyzer"
@@ -146,7 +147,7 @@ func (d *DetectionEngine) Stop() {
 	close(d.stopChan)
 }
 
-// detect runs the detection logic using Zero-Allocation Iterator
+// detect runs the detection logic
 func (d *DetectionEngine) detect() {
 	start := time.Now()
 	if !d.isDetecting.CompareAndSwap(false, true) {
@@ -157,12 +158,22 @@ func (d *DetectionEngine) detect() {
 	defer d.isDetecting.Store(false)
 	atomic.AddUint64(&d.detectCycles, 1)
 	atomic.StoreInt64(&d.lastDetectUnix, start.Unix())
-	defer atomic.StoreInt64(&d.lastDetectDurNs, time.Since(start).Nanoseconds())
+	defer func() {
+		atomic.StoreInt64(&d.lastDetectDurNs, time.Since(start).Nanoseconds())
+	}()
 	now := time.Now().Unix()
 
 	// Optimization: We work on the maps in-place.
 	// To avoid memory growth, we will periodically clear entries that haven't been seen in WalkStats.
 	// We don't clear them every tick because we need the history (baseline/last stats).
+
+	// Health check: Alert if we've skipped too many cycles
+	skipped := atomic.LoadUint64(&d.skippedCycles)
+	if skipped > 0 && skipped%10 == 0 {
+		if d.notifier != nil {
+			d.notifier.SendSystemAlert("Detector Degraded", fmt.Sprintf("Detector has skipped %d cycles due to backpressure.", skipped))
+		}
+	}
 
 	detectedAttacks := make([]types.AttackEvent, 0)
 	detectedIPs := make(map[uint32]struct{})
@@ -180,188 +191,225 @@ func (d *DetectionEngine) detect() {
 		samples := d.sampleCounts[stat.SrcIP]
 		d.mu.RUnlock()
 
-		var pps, bps, udpPPS, tcpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
-		if ok {
-			pps = calculateDelta(stat.PPS, last.PPS)
-			bps = calculateDelta(stat.BPS, last.BPS)
-			udpPPS = calculateDelta(stat.UDPPackets, last.UDPPackets)
-			tcpPPS = calculateDelta(stat.TCPPackets, last.TCPPackets)
-			synPPS = calculateDelta(stat.SYNPackets, last.SYNPackets)
-			dnsPPS = calculateDelta(stat.DNSPackets, last.DNSPackets)
-			ntpPPS = calculateDelta(stat.NTPPackets, last.NTPPackets)
-			icmpPPS = calculateDelta(stat.ICMPPackets, last.ICMPPackets)
+		if !ok {
+			samples = 0
 		}
 
-		if basePPS == 0 {
-			basePPS = float64(pps)
-		}
-		if baseBPS == 0 {
-			baseBPS = float64(bps)
-		}
+		event, isAttack, newBasePPS, newBaseBPS := d.evaluateAttack(stat, last, ok, basePPS, baseBPS, samples, now)
 		
-		if ok {
-			samples++
-		} else {
-			samples = 1
-		}
-
-		effThresholds, effScoreToTrigger, profileName := d.selectProfile(stat, basePPS)
-		d.mu.Lock()
-		d.profileHits[profileName]++
-		d.mu.Unlock()
-
-		score := 0
-		attackType := ""
-		matchedPatterns := make([]string, 0, 6)
-		protocolSignals := 0
-		synRatio := 0.0
-		if tcpPPS > 0 {
-			synRatio = float64(synPPS) / float64(tcpPPS)
-		}
-		reflectionRatio := 0.0
-		if udpPPS > 0 {
-			reflectionRatio = float64(dnsPPS+ntpPPS) / float64(udpPPS)
-		}
-
-		if udpPPS > effThresholds.UDPFloodPPS {
-			score += 2
-			protocolSignals++
-			matchedPatterns = append(matchedPatterns, "udp_flood")
-			attackType = "UDP Flood"
-		}
-		if synPPS > effThresholds.SYNFloodPPS {
-			score += 2
-			protocolSignals++
-			matchedPatterns = append(matchedPatterns, "tcp_syn_flood")
-			if attackType == "" {
-				attackType = "TCP SYN Flood"
-			}
-		}
-		if tcpPPS > effThresholds.TCPFloodPPS && synRatio <= d.tuning.TCPSynRatioMax {
-			score += 2
-			protocolSignals++
-			matchedPatterns = append(matchedPatterns, "tcp_flood_low_syn_ratio")
-			if attackType == "" {
-				attackType = "TCP Flood"
-			}
-		}
-		if dnsPPS > effThresholds.DNSAmplificationPPS {
-			score += 2
-			protocolSignals++
-			matchedPatterns = append(matchedPatterns, "dns_amplification")
-			if attackType == "" {
-				attackType = "DNS Amplification"
-			}
-		}
-		if ntpPPS > effThresholds.NTPAmplificationPPS {
-			score += 2
-			protocolSignals++
-			matchedPatterns = append(matchedPatterns, "ntp_amplification")
-			if attackType == "" {
-				attackType = "NTP Amplification"
-			}
-		}
-		if icmpPPS > effThresholds.ICMPFloodPPS {
-			score += 2
-			protocolSignals++
-			matchedPatterns = append(matchedPatterns, "icmp_flood")
-			if attackType == "" {
-				attackType = "ICMP Flood"
-			}
-		}
-		if udpPPS >= effThresholds.UDPFloodPPS/2 && reflectionRatio >= d.tuning.ReflectionRatioMin {
-			score += 2
-			matchedPatterns = append(matchedPatterns, "udp_reflection_ratio")
-			if attackType == "" {
-				attackType = "UDP Reflection/Amplification"
-			}
-		}
-		if uint8(protocolSignals) >= d.tuning.MultiVectorSignals {
-			score += 2
-			matchedPatterns = append(matchedPatterns, "multi_vector")
-			attackType = "Multi-Vector DDoS"
-		}
-
-		if basePPS > 0 && float64(pps) > basePPS*d.tuning.BaselineMultiplier {
-			score++
-			matchedPatterns = append(matchedPatterns, "baseline_pps_anomaly")
-		}
-		if baseBPS > 0 && float64(bps) > baseBPS*d.tuning.BaselineMultiplier {
-			score++
-			matchedPatterns = append(matchedPatterns, "baseline_bps_anomaly")
-		}
-		if basePPS > 0 && baseBPS > 0 &&
-			float64(pps) > basePPS*d.tuning.BurstPPSMultiplier &&
-			float64(bps) > baseBPS*d.tuning.BurstBPSMultiplier {
-			score += 2
-			matchedPatterns = append(matchedPatterns, "volumetric_burst")
-			if attackType == "" {
-				attackType = "Volumetric Burst"
-			}
-		}
-		if attackType == "" && len(matchedPatterns) > 0 {
-			attackType = "Traffic Anomaly"
-		}
-
-		warmupReady := samples >= d.tuning.MinSamplesBeforeEval
-		isAttack := warmupReady && pps >= d.tuning.MinPPSForDecision && uint8(score) >= effScoreToTrigger
 		if isAttack {
-			severity := severityFromTraffic(pps, bps)
-			ppsRatio := ratioAgainstBaseline(pps, basePPS)
-			bpsRatio := ratioAgainstBaseline(bps, baseBPS)
-			confidence := computeConfidence(score, len(matchedPatterns), protocolSignals, ppsRatio, bpsRatio)
-			detectedAttacks = append(detectedAttacks, types.AttackEvent{
-				IP:         stat.SrcIP,
-				SourceIP:   utils.IntToIP(stat.SrcIP),
-				AttackType: attackType,
-				PPS:        pps,
-				BPS:        bps,
-				Timestamp:  now,
-				Details: map[string]interface{}{
-					"udp_pps":        udpPPS,
-					"tcp_pps":        tcpPPS,
-					"syn_pps":        synPPS,
-					"dns_pps":        dnsPPS,
-					"ntp_pps":        ntpPPS,
-					"icmp_pps":       icmpPPS,
-					"syn_ratio":      synRatio,
-					"reflection_ratio": reflectionRatio,
-					"flow_version":   stat.FlowVersion,
-					"exporter_vendor": stat.ExporterVendor,
-					"exporter_domain_id": stat.ExporterDomainID,
-					"severity":       severity,
-					"confidence":     confidence,
-					"score":          score,
-					"protocol_signals": protocolSignals,
-					"matched_patterns": matchedPatterns,
-					"profile_name":    profileName,
-					"samples_seen":    samples,
-					"warmup_ready":    warmupReady,
-					"score_required":  effScoreToTrigger,
-					"baseline_pps":   uint64(basePPS),
-					"baseline_bps":   uint64(baseBPS),
-					"baseline_ratio": float64(pps) / (basePPS + 1),
-				},
-			})
+			detectedAttacks = append(detectedAttacks, event)
 			detectedIPs[stat.SrcIP] = struct{}{}
 		}
 
-		alpha := d.tuning.BaselineAlpha
-		newBasePPS := (1-alpha)*basePPS + alpha*float64(pps)
-		newBaseBPS := (1-alpha)*baseBPS + alpha*float64(bps)
-		
 		d.mu.Lock()
 		d.baselinePPS[stat.SrcIP] = newBasePPS
 		d.baselineBPS[stat.SrcIP] = newBaseBPS
 		d.lastStats[stat.SrcIP] = *stat
-		d.sampleCounts[stat.SrcIP] = samples
+		d.sampleCounts[stat.SrcIP] = samples + 1
 		d.mu.Unlock()
 	})
+
+	publishEvents := d.processAttackStates(detectedAttacks, detectedIPs, now)
+
+	// Periodically cleanup detector maps (e.g., every 60 cycles)
+	if atomic.LoadUint64(&d.detectCycles)%60 == 0 {
+		d.cleanupDetectorMaps()
+	}
+
+	for _, event := range publishEvents {
+		log.Printf("[DETECTOR] Detected %s from IP %s (PPS: %d)", event.AttackType, event.SourceIP, event.PPS)
+		if d.redisStore != nil {
+			d.redisStore.SaveAttackEventAsync(event)
+		}
+		if d.mitigationManager != nil {
+			d.mitigationManager.BlockIP(event.IP)
+		}
+		if d.notifier != nil {
+			d.notifier.SendAttackAlert(event)
+		}
+	}
+}
+
+func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.TrafficStats, hasLast bool, basePPS, baseBPS float64, samples int, now int64) (types.AttackEvent, bool, float64, float64) {
+	var pps, bps, udpPPS, tcpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
+	if hasLast {
+		pps = calculateDelta(stat.PPS, last.PPS)
+		bps = calculateDelta(stat.BPS, last.BPS)
+		udpPPS = calculateDelta(stat.UDPPackets, last.UDPPackets)
+		tcpPPS = calculateDelta(stat.TCPPackets, last.TCPPackets)
+		synPPS = calculateDelta(stat.SYNPackets, last.SYNPackets)
+		dnsPPS = calculateDelta(stat.DNSPackets, last.DNSPackets)
+		ntpPPS = calculateDelta(stat.NTPPackets, last.NTPPackets)
+		icmpPPS = calculateDelta(stat.ICMPPackets, last.ICMPPackets)
+	}
+
+	if basePPS == 0 {
+		basePPS = float64(pps)
+	}
+	if baseBPS == 0 {
+		baseBPS = float64(bps)
+	}
+
+	effThresholds, effScoreToTrigger, profileName := d.selectProfile(stat, basePPS)
+	d.mu.Lock()
+	d.profileHits[profileName]++
+	d.mu.Unlock()
+
+	score := 0
+	attackType := ""
+	matchedPatterns := make([]string, 0, 6)
+	protocolSignals := 0
+	synRatio := 0.0
+	if tcpPPS > 0 {
+		synRatio = float64(synPPS) / float64(tcpPPS)
+	}
+	reflectionRatio := 0.0
+	if udpPPS > 0 {
+		reflectionRatio = float64(dnsPPS+ntpPPS) / float64(udpPPS)
+	}
+
+	// 1. Threshold checks
+	if udpPPS > effThresholds.UDPFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "udp_flood")
+		attackType = "UDP Flood"
+	}
+	if synPPS > effThresholds.SYNFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "tcp_syn_flood")
+		if attackType == "" {
+			attackType = "TCP SYN Flood"
+		}
+	}
+	if tcpPPS > effThresholds.TCPFloodPPS && synRatio <= d.tuning.TCPSynRatioMax {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "tcp_flood_low_syn_ratio")
+		if attackType == "" {
+			attackType = "TCP Flood"
+		}
+	}
+	if dnsPPS > effThresholds.DNSAmplificationPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "dns_amplification")
+		if attackType == "" {
+			attackType = "DNS Amplification"
+		}
+	}
+	if ntpPPS > effThresholds.NTPAmplificationPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "ntp_amplification")
+		if attackType == "" {
+			attackType = "NTP Amplification"
+		}
+	}
+	if icmpPPS > effThresholds.ICMPFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "icmp_flood")
+		if attackType == "" {
+			attackType = "ICMP Flood"
+		}
+	}
+	if udpPPS >= effThresholds.UDPFloodPPS/2 && reflectionRatio >= d.tuning.ReflectionRatioMin {
+		score += 2
+		matchedPatterns = append(matchedPatterns, "udp_reflection_ratio")
+		if attackType == "" {
+			attackType = "UDP Reflection/Amplification"
+		}
+	}
+	if uint8(protocolSignals) >= d.tuning.MultiVectorSignals {
+		score += 2
+		matchedPatterns = append(matchedPatterns, "multi_vector")
+		attackType = "Multi-Vector DDoS"
+	}
+
+	// 2. Anomaly checks
+	if basePPS > 0 && float64(pps) > basePPS*d.tuning.BaselineMultiplier {
+		score++
+		matchedPatterns = append(matchedPatterns, "baseline_pps_anomaly")
+	}
+	if baseBPS > 0 && float64(bps) > baseBPS*d.tuning.BaselineMultiplier {
+		score++
+		matchedPatterns = append(matchedPatterns, "baseline_bps_anomaly")
+	}
+	if basePPS > 0 && baseBPS > 0 &&
+		float64(pps) > basePPS*d.tuning.BurstPPSMultiplier &&
+		float64(bps) > baseBPS*d.tuning.BurstBPSMultiplier {
+		score += 2
+		matchedPatterns = append(matchedPatterns, "volumetric_burst")
+		if attackType == "" {
+			attackType = "Volumetric Burst"
+		}
+	}
+
+	if attackType == "" && len(matchedPatterns) > 0 {
+		attackType = "Traffic Anomaly"
+	}
+
+	warmupReady := (samples + 1) >= d.tuning.MinSamplesBeforeEval
+	isAttack := warmupReady && pps >= d.tuning.MinPPSForDecision && uint8(score) >= effScoreToTrigger
+
+	var event types.AttackEvent
+	if isAttack {
+		severity := severityFromTraffic(pps, bps)
+		ppsRatio := ratioAgainstBaseline(pps, basePPS)
+		bpsRatio := ratioAgainstBaseline(bps, baseBPS)
+		confidence := computeConfidence(score, len(matchedPatterns), protocolSignals, ppsRatio, bpsRatio)
+		event = types.AttackEvent{
+			IP:         stat.SrcIP,
+			SourceIP:   utils.IntToIP(stat.SrcIP),
+			AttackType: attackType,
+			PPS:        pps,
+			BPS:        bps,
+			Timestamp:  now,
+			Details: map[string]interface{}{
+				"udp_pps":            udpPPS,
+				"tcp_pps":            tcpPPS,
+				"syn_pps":            synPPS,
+				"dns_pps":            dnsPPS,
+				"ntp_pps":            ntpPPS,
+				"icmp_pps":           icmpPPS,
+				"syn_ratio":          synRatio,
+				"reflection_ratio":   reflectionRatio,
+				"flow_version":       stat.FlowVersion,
+				"exporter_vendor":    stat.ExporterVendor,
+				"exporter_domain_id": stat.ExporterDomainID,
+				"severity":           severity,
+				"confidence":         confidence,
+				"score":              score,
+				"protocol_signals":   protocolSignals,
+				"matched_patterns":   matchedPatterns,
+				"profile_name":       profileName,
+				"samples_seen":       samples + 1,
+				"warmup_ready":       warmupReady,
+				"score_required":     effScoreToTrigger,
+				"baseline_pps":       uint64(basePPS),
+				"baseline_bps":       uint64(baseBPS),
+				"baseline_ratio":     float64(pps) / (basePPS + 1),
+			},
+		}
+	}
+
+	alpha := d.tuning.BaselineAlpha
+	newBasePPS := (1-alpha)*basePPS + alpha*float64(pps)
+	newBaseBPS := (1-alpha)*baseBPS + alpha*float64(bps)
+
+	return event, isAttack, newBasePPS, newBaseBPS
+}
+
+func (d *DetectionEngine) processAttackStates(detectedAttacks []types.AttackEvent, detectedIPs map[uint32]struct{}, now int64) []types.AttackEvent {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 
 	publishEvents := make([]types.AttackEvent, 0, len(detectedAttacks))
 	for _, event := range detectedAttacks {
 		shouldPublish := false
-		d.mu.Lock()
 		state, exists := d.attackStates[event.IP]
 		if !exists {
 			state = &attackState{}
@@ -380,15 +428,11 @@ func (d *DetectionEngine) detect() {
 		}
 		if shouldPublish {
 			state.LastAlert = now
-		}
-		state.LastType = event.AttackType
-		d.mu.Unlock()
-		if shouldPublish {
 			publishEvents = append(publishEvents, event)
 		}
+		state.LastType = event.AttackType
 	}
 
-	d.mu.Lock()
 	for ip, st := range d.attackStates {
 		if _, detected := detectedIPs[ip]; detected {
 			st.CleanStreak = 0
@@ -403,32 +447,15 @@ func (d *DetectionEngine) detect() {
 			}
 		}
 	}
+
 	if len(publishEvents) > 0 {
 		d.attacks = append(d.attacks, publishEvents...)
 		if len(d.attacks) > 1000 {
 			d.attacks = d.attacks[len(d.attacks)-1000:]
 		}
 	}
-	// We no longer need to update the maps here as they were updated in WalkStats loop
-	d.mu.Unlock()
 
-	// Periodically cleanup detector maps (e.g., every 60 cycles)
-	if atomic.LoadUint64(&d.detectCycles)%60 == 0 {
-		d.cleanupDetectorMaps()
-	}
-
-	for _, event := range publishEvents {
-		log.Printf("[DETECTOR] Detected %s from IP %d (PPS: %d)", event.AttackType, event.IP, event.PPS)
-		if d.redisStore != nil {
-			d.redisStore.SaveAttackEventAsync(event)
-		}
-		if d.mitigationManager != nil {
-			d.mitigationManager.BlockIP(event.IP)
-		}
-		if d.notifier != nil {
-			d.notifier.SendAttackAlert(event)
-		}
-	}
+	return publishEvents
 }
 
 func severityFromTraffic(pps uint64, bps uint64) string {

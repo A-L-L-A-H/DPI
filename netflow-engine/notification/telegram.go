@@ -13,6 +13,7 @@ import (
 // Notifier defines the interface for sending alerts
 type Notifier interface {
 	SendAttackAlert(event types.AttackEvent)
+	SendSystemAlert(subject, body string)
 }
 
 // TelegramNotifier sends alerts to Telegram
@@ -114,5 +115,28 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 		} else {
 			log.Printf("[Notification] Alert sent for IP %s", ipStr)
 		}
+	}()
+}
+func (t *TelegramNotifier) SendSystemAlert(subject, body string) {
+	if t.BotToken == "" || t.ChatID == "" {
+		return
+	}
+
+	msg := fmt.Sprintf("🚨 *SYSTEM ALERT: %s* 🚨\n\n%s\n\n🖥 *Server:* `%s`\n📦 *App:* `%s`",
+		subject, body, t.SourceServer, t.AppName)
+
+	go func() {
+		apiURL := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", t.BotToken)
+		data := url.Values{}
+		data.Set("chat_id", t.ChatID)
+		data.Set("text", msg)
+		data.Set("parse_mode", "Markdown")
+
+		resp, err := t.client.PostForm(apiURL, data)
+		if err != nil {
+			log.Printf("[Notification] Failed to send System alert: %v", err)
+			return
+		}
+		defer resp.Body.Close()
 	}()
 }

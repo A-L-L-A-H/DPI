@@ -133,10 +133,10 @@ func main() {
 		log.Println("Telegram notification disabled (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
 	}
 
-	// Channels
 	// Large buffers to handle burst traffic
 	packetQueue := make(chan []byte, 100000) // Increased for high throughput
 	flowQueue := make(chan []types.FlowRecord, 10000) // Changed to batch slice
+	parser.SetFlowQueueForMetrics(flowQueue)
 
 	// Components
 	udpCollector := collector.NewUDPCollector(udpAddr, packetQueue)
@@ -163,6 +163,7 @@ func main() {
 	detectionEngine := detector.NewDetectionEngine(statsAnalyzer, redisStore, mitigationManager, notifier)
 	
 	apiServer := api.NewServer(statsAnalyzer, detectionEngine, mitigationManager)
+	apiServer.SetCollector(udpCollector)
 
 	// Start cleanup for stale stats (e.g., every 1 minute, delete entries older than 5 minutes)
 	statsAnalyzer.StartCleanup(1*time.Minute, 5*time.Minute)

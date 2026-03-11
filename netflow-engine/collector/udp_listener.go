@@ -137,3 +137,11 @@ func GetDiagnostics() map[string]interface{} {
 		"read_errors":       atomic.LoadUint64(&readErrors),
 	}
 }
+
+func (c *UDPCollector) GetQueueMetrics() map[string]interface{} {
+	return map[string]interface{}{
+		"queue_len":      len(c.PacketQueue),
+		"queue_capacity": cap(c.PacketQueue),
+		"queue_fill_pct": float64(len(c.PacketQueue)) / float64(cap(c.PacketQueue)) * 100,
+	}
+}

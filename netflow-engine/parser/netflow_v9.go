@@ -98,12 +98,15 @@ func parseNetFlowV9TemplateSet(sourceID uint32, data []byte) {
 func parseNetFlowV9DataSet(sourceID uint32, templateID uint16, unixSecs uint32, data []byte) []types.FlowRecord {
 	atomic.AddUint64(&netflowV9DataSets, 1)
 	key := netflowV9TemplateKey(sourceID, templateID)
+
+	netflowV9TemplatesMu.Lock()
 	tmpl, ok := netflowV9Templates[key]
 	if ok && tmpl.RecordLen > 0 {
 		tmpl.LastSeen = time.Now().Unix()
 		netflowV9Templates[key] = tmpl
 	}
 	netflowV9TemplatesMu.Unlock()
+
 	if !ok || tmpl.RecordLen <= 0 {
 		atomic.AddUint64(&netflowV9TemplateMisses, 1)
 		return nil

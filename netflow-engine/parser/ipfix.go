@@ -247,7 +247,6 @@ func parseIPFIXDataSet(observationDomainID uint32, setID uint16, exportTime uint
 		recordData := data[offset : offset+tmpl.RecordLen]
 		offset += tmpl.RecordLen
 
-		fieldOffset := 0
 		flow := types.FlowRecord{
 			FlowVersion:      10,
 			ExporterDomainID: observationDomainID,
@@ -255,74 +254,7 @@ func parseIPFIXDataSet(observationDomainID uint32, setID uint16, exportTime uint
 			Timestamp:        int64(exportTime),
 		}
 
-		for _, field := range tmpl.Fields {
-			if fieldOffset+int(field.FieldLen) > len(recordData) {
-				break
-			}
-			value := recordData[fieldOffset : fieldOffset+int(field.FieldLen)]
-
-			switch field.FieldType {
-			case ipfixTypeSourceIPv4Address:
-				if len(value) == 4 {
-					flow.SrcIP = binary.BigEndian.Uint32(value)
-				}
-			case ipfixTypeDestinationIPv4Address:
-				if len(value) == 4 {
-					flow.DstIP = binary.BigEndian.Uint32(value)
-				}
-			case ipfixTypeSourceTransportPort:
-				if len(value) == 2 {
-					flow.SrcPort = binary.BigEndian.Uint16(value)
-				}
-			case ipfixTypeDestinationTransportPort:
-				if len(value) == 2 {
-					flow.DstPort = binary.BigEndian.Uint16(value)
-				}
-			case ipfixTypeProtocolIdentifier:
-				if len(value) > 0 {
-					flow.Protocol = value[0]
-				}
-			case ipfixTypeTCPControlBits:
-				if len(value) > 0 {
-					flow.TCPFlags = value[len(value)-1]
-				}
-			case ipfixTypeFlowStartSeconds:
-				if len(value) == 4 {
-					flow.Timestamp = int64(binary.BigEndian.Uint32(value))
-				}
-			case ipfixTypeFlowStartMilliseconds:
-				if len(value) >= 8 {
-					flow.Timestamp = int64(binary.BigEndian.Uint64(value) / 1000)
-				}
-			case ipfixTypeFlowEndSeconds:
-				if len(value) == 4 && flow.Timestamp == int64(exportTime) {
-					flow.Timestamp = int64(binary.BigEndian.Uint32(value))
-				}
-			case ipfixTypeFlowEndMilliseconds:
-				if len(value) >= 8 && flow.Timestamp == int64(exportTime) {
-					flow.Timestamp = int64(binary.BigEndian.Uint64(value) / 1000)
-				}
-			case ipfixTypeIPClassOfService:
-			case ipfixTypeICMPTypeCodeIPv4:
-			case ipfixTypeNATEvent:
-			case ipfixTypePacketDeltaCount:
-				v := parseUnsignedBE(value)
-				if v > uint64(^uint32(0)) {
-					flow.Packets = ^uint32(0)
-				} else {
-					flow.Packets = uint32(v)
-				}
-			case ipfixTypeOctetDeltaCount:
-				v := parseUnsignedBE(value)
-				if v > uint64(^uint32(0)) {
-					flow.Bytes = ^uint32(0)
-				} else {
-					flow.Bytes = uint32(v)
-				}
-			}
-
-			fieldOffset += int(field.FieldLen)
-		}
+		decodeIPFIXFields(&flow, tmpl.Fields, recordData, exportTime)
 
 		if flow.SrcIP == 0 && flow.DstIP == 0 {
 			continue
@@ -332,6 +264,78 @@ func parseIPFIXDataSet(observationDomainID uint32, setID uint16, exportTime uint
 	}
 
 	return records
+}
+
+func decodeIPFIXFields(flow *types.FlowRecord, fields []ipfixTemplateField, recordData []byte, exportTime uint32) {
+	fieldOffset := 0
+	for _, field := range fields {
+		if fieldOffset+int(field.FieldLen) > len(recordData) {
+			break
+		}
+		value := recordData[fieldOffset : fieldOffset+int(field.FieldLen)]
+
+		switch field.FieldType {
+		case ipfixTypeSourceIPv4Address:
+			if len(value) == 4 {
+				flow.SrcIP = binary.BigEndian.Uint32(value)
+			}
+		case ipfixTypeDestinationIPv4Address:
+			if len(value) == 4 {
+				flow.DstIP = binary.BigEndian.Uint32(value)
+			}
+		case ipfixTypeSourceTransportPort:
+			if len(value) == 2 {
+				flow.SrcPort = binary.BigEndian.Uint16(value)
+			}
+		case ipfixTypeDestinationTransportPort:
+			if len(value) == 2 {
+				flow.DstPort = binary.BigEndian.Uint16(value)
+			}
+		case ipfixTypeProtocolIdentifier:
+			if len(value) > 0 {
+				flow.Protocol = value[0]
+			}
+		case ipfixTypeTCPControlBits:
+			if len(value) > 0 {
+				flow.TCPFlags = value[len(value)-1]
+			}
+		case ipfixTypeFlowStartSeconds:
+			if len(value) == 4 {
+				flow.Timestamp = int64(binary.BigEndian.Uint32(value))
+			}
+		case ipfixTypeFlowStartMilliseconds:
+			if len(value) >= 8 {
+				flow.Timestamp = int64(binary.BigEndian.Uint64(value) / 1000)
+			}
+		case ipfixTypeFlowEndSeconds:
+			if len(value) == 4 && flow.Timestamp == int64(exportTime) {
+				flow.Timestamp = int64(binary.BigEndian.Uint32(value))
+			}
+		case ipfixTypeFlowEndMilliseconds:
+			if len(value) >= 8 && flow.Timestamp == int64(exportTime) {
+				flow.Timestamp = int64(binary.BigEndian.Uint64(value) / 1000)
+			}
+		case ipfixTypeIPClassOfService:
+		case ipfixTypeICMPTypeCodeIPv4:
+		case ipfixTypeNATEvent:
+		case ipfixTypePacketDeltaCount:
+			v := parseUnsignedBE(value)
+			if v > uint64(^uint32(0)) {
+				flow.Packets = ^uint32(0)
+			} else {
+				flow.Packets = uint32(v)
+			}
+		case ipfixTypeOctetDeltaCount:
+			v := parseUnsignedBE(value)
+			if v > uint64(^uint32(0)) {
+				flow.Bytes = ^uint32(0)
+			} else {
+				flow.Bytes = uint32(v)
+			}
+		}
+
+		fieldOffset += int(field.FieldLen)
+	}
 }
 
 func ParseIPFIX(packet []byte) ([]types.FlowRecord, error) {

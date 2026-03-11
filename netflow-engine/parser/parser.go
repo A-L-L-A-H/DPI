@@ -116,3 +116,20 @@ func GetParserDiagnostics() map[string]interface{} {
 		"packets_v10_parsed":    atomic.LoadUint64(&packetsV10Parsed),
 	}
 }
+
+var flowQueueForMetrics chan []types.FlowRecord
+
+func SetFlowQueueForMetrics(q chan []types.FlowRecord) {
+	flowQueueForMetrics = q
+}
+
+func GetFlowQueueMetrics() map[string]interface{} {
+	if flowQueueForMetrics == nil {
+		return nil
+	}
+	return map[string]interface{}{
+		"queue_len":      len(flowQueueForMetrics),
+		"queue_capacity": cap(flowQueueForMetrics),
+		"queue_fill_pct": float64(len(flowQueueForMetrics)) / float64(cap(flowQueueForMetrics)) * 100,
+	}
+}

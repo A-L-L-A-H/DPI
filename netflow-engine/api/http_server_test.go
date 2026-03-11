@@ -81,8 +81,10 @@ func TestAnalyzeIPv6NotFound(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d", rec.Code)
+	// IPv6 is rejected during validation (400 Bad Request), not data lookup.
+	// IsValidPublicIPv4 returns ErrIPv6NotSupported which maps to 400.
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", rec.Code)
 	}
 }
 

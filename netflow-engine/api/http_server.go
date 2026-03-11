@@ -25,6 +25,7 @@ type Server struct {
 	router            *gin.Engine
 	rateLimiter       *endpointRateLimiter
 	httpServer        *http.Server
+	collector         *collector.UDPCollector
 }
 
 // NewServer creates a new API server
@@ -46,6 +47,10 @@ func newServerWithRateLimit(a *analyzer.Analyzer, d *detector.DetectionEngine, m
 	}
 	s.setupRoutes()
 	return s
+}
+
+func (s *Server) SetCollector(c *collector.UDPCollector) {
+	s.collector = c
 }
 
 func (s *Server) setupRoutes() {
@@ -256,13 +261,15 @@ func (s *Server) getIPFIXDiagnostics(c *gin.Context) {
 
 func (s *Server) getPipelineDiagnostics(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"collector": collector.GetDiagnostics(),
-		"parser":    parser.GetParserDiagnostics(),
-		"netflow_v5": parser.GetNetFlowV5Diagnostics(),
-		"netflow_v9": parser.GetNetFlowV9Diagnostics(),
-		"ipfix":     parser.GetIPFIXDiagnostics(),
-		"analyzer":  s.analyzer.GetDiagnostics(),
-		"detector":  s.detector.GetDiagnostics(),
+		"collector":          collector.GetDiagnostics(),
+		"collector_queue":    s.collector.GetQueueMetrics(),
+		"parser":             parser.GetParserDiagnostics(),
+		"parser_queue":       parser.GetFlowQueueMetrics(),
+		"netflow_v5":         parser.GetNetFlowV5Diagnostics(),
+		"netflow_v9":         parser.GetNetFlowV9Diagnostics(),
+		"ipfix":              parser.GetIPFIXDiagnostics(),
+		"analyzer":           s.analyzer.GetDiagnostics(),
+		"detector":           s.detector.GetDiagnostics(),
 	})
 }
 
