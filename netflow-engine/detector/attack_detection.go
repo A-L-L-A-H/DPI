@@ -91,8 +91,15 @@ type DetectionEngine struct {
 	baselinePPS       map[uint32]float64
 	baselineBPS       map[uint32]float64
 	sampleCounts      map[uint32]int
+	
+	dstLastStats      map[uint32]types.TrafficStats
+	dstBaselinePPS    map[uint32]float64
+	dstBaselineBPS    map[uint32]float64
+	dstSampleCounts   map[uint32]int
+
 	profileHits       map[string]uint64
 	attackStates      map[uint32]*attackState
+	dstAttackStates   map[uint32]*attackState // Separate states for destination-based detection
 	stopChan          chan struct{}
 	thresholds        AttackThresholds
 	tuning            DetectionTuning
@@ -115,8 +122,13 @@ func NewDetectionEngine(a *analyzer.Analyzer, redisStore *storage.RedisStore, mi
 		baselinePPS:       make(map[uint32]float64),
 		baselineBPS:       make(map[uint32]float64),
 		sampleCounts:      make(map[uint32]int),
+		dstLastStats:      make(map[uint32]types.TrafficStats),
+		dstBaselinePPS:    make(map[uint32]float64),
+		dstBaselineBPS:    make(map[uint32]float64),
+		dstSampleCounts:   make(map[uint32]int),
 		profileHits:       make(map[string]uint64),
 		attackStates:      make(map[uint32]*attackState),
+		dstAttackStates:   make(map[uint32]*attackState),
 		stopChan:          make(chan struct{}),
 		thresholds:        DefaultThresholds(),
 		tuning:            DefaultTuning(),
@@ -210,7 +222,46 @@ func (d *DetectionEngine) detect() {
 		d.mu.Unlock()
 	})
 
-	publishEvents := d.processAttackStates(detectedAttacks, detectedIPs, now)
+	detectedDstAttacks := make([]types.AttackEvent, 0)
+	detectedDstIPs := make(map[uint32]struct{})
+
+	d.analyzer.WalkDstStats(func(stat *types.TrafficStats) {
+		firstOctet := byte(stat.SrcIP >> 24) // DstIP is stored in SrcIP field for uniformity in dStats
+		if stat.SrcIP == 0 || firstOctet == 0 || firstOctet == 127 || firstOctet >= 224 {
+			return
+		}
+
+		d.mu.RLock()
+		last, ok := d.dstLastStats[stat.SrcIP]
+		basePPS := d.dstBaselinePPS[stat.SrcIP]
+		baseBPS := d.dstBaselineBPS[stat.SrcIP]
+		samples := d.dstSampleCounts[stat.SrcIP]
+		d.mu.RUnlock()
+
+		if !ok {
+			samples = 0
+		}
+
+		event, isAttack, newBasePPS, newBaseBPS := d.evaluateAttack(stat, last, ok, basePPS, baseBPS, samples, now)
+
+		if isAttack {
+			// For destination detection, IP is the target
+			event.TargetIP = utils.IntToIP(stat.SrcIP)
+			event.SourceIP = "" // Clear source IP as this is volumetric toward the destination
+			detectedDstAttacks = append(detectedDstAttacks, event)
+			detectedDstIPs[stat.SrcIP] = struct{}{}
+		}
+
+		d.mu.Lock()
+		d.dstBaselinePPS[stat.SrcIP] = newBasePPS
+		d.dstBaselineBPS[stat.SrcIP] = newBaseBPS
+		d.dstLastStats[stat.SrcIP] = *stat
+		d.dstSampleCounts[stat.SrcIP] = samples + 1
+		d.mu.Unlock()
+	})
+
+	publishEvents := d.processAttackStates(detectedAttacks, detectedIPs, d.attackStates, now)
+	publishEvents = append(publishEvents, d.processAttackStates(detectedDstAttacks, detectedDstIPs, d.dstAttackStates, now)...)
 
 	// Periodically cleanup detector maps (e.g., every 60 cycles)
 	if atomic.LoadUint64(&d.detectCycles)%60 == 0 {
@@ -403,17 +454,17 @@ func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.Tr
 	return event, isAttack, newBasePPS, newBaseBPS
 }
 
-func (d *DetectionEngine) processAttackStates(detectedAttacks []types.AttackEvent, detectedIPs map[uint32]struct{}, now int64) []types.AttackEvent {
+func (d *DetectionEngine) processAttackStates(detectedAttacks []types.AttackEvent, detectedIPs map[uint32]struct{}, stateMap map[uint32]*attackState, now int64) []types.AttackEvent {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	publishEvents := make([]types.AttackEvent, 0, len(detectedAttacks))
 	for _, event := range detectedAttacks {
 		shouldPublish := false
-		state, exists := d.attackStates[event.IP]
+		state, exists := stateMap[event.IP]
 		if !exists {
 			state = &attackState{}
-			d.attackStates[event.IP] = state
+			stateMap[event.IP] = state
 		}
 		state.AttackStreak++
 		if state.AttackStreak >= d.tuning.MinAttackStreak {
@@ -433,7 +484,7 @@ func (d *DetectionEngine) processAttackStates(detectedAttacks []types.AttackEven
 		state.LastType = event.AttackType
 	}
 
-	for ip, st := range d.attackStates {
+	for ip, st := range stateMap {
 		if _, detected := detectedIPs[ip]; detected {
 			st.CleanStreak = 0
 			continue

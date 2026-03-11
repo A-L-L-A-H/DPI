@@ -40,6 +40,7 @@ type TrafficStats struct {
 type AttackEvent struct {
 	IP         uint32                 `json:"-"` // Internal use
 	SourceIP   string                 `json:"source_ip"`
+	TargetIP   string                 `json:"target_ip,omitempty"` // Destination IP if applicable
 	AttackType string                 `json:"attack_type"`
 	PPS        uint64                 `json:"pps"` // Current PPS when attack detected
 	BPS        uint64                 `json:"bps"` // Current BPS when attack detected

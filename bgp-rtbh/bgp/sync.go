@@ -249,40 +249,49 @@ func (m *BGPManager) syncNetflowAttacks() {
 
 	log.Printf("[NetflowSync] Parsed %d attacks", len(attacks))
 	processed := 0
+	minScore := m.ConfigStore.GetGlobal().MinThreatScore
 
 	for _, attack := range attacks {
-		if attack.SourceIP == "" {
-			continue
-		}
-
-		cidr, err := models.NormalizeCIDR(attack.SourceIP)
-		if err != nil {
-			continue
-		}
-
-		if m.IsWhitelisted(cidr) {
-			continue
-		}
-
 		score := attack.Details.Score
-		if score < m.ConfigStore.GetGlobal().MinThreatScore {
-			continue
+
+		// --- Source IP blackhole (attacker-based RTBH) ---
+		if attack.SourceIP != "" {
+			cidr, err := models.NormalizeCIDR(attack.SourceIP)
+			if err == nil && !m.IsWhitelisted(cidr) && score >= minScore {
+				durationMins := score * 5
+				if durationMins <= 0 {
+					durationMins = 5
+				}
+				duration := time.Duration(durationMins) * time.Minute
+				m.RegisterDynamicRoute(cidr, duration)
+				if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+					log.Printf("[NetflowSync] Failed to announce src %s: %v", cidr, err)
+				} else {
+					processed++
+					log.Printf("[NetflowSync] Source RTBH: %s (score=%d, dur=%dmin)", cidr, score, durationMins)
+				}
+			}
 		}
 
-		// Calculate Dynamic Duration: 1 score point = 5 minutes
-		durationMins := score * 5
-		if durationMins <= 0 {
-			durationMins = 5 // Minimum 5 minutes
-		}
-		duration := time.Duration(durationMins) * time.Minute
-
-		// Only announce if it's not already dynamic (or we want to refresh it)
-		// RegisterDynamicRoute always updates expiration
-		m.RegisterDynamicRoute(cidr, duration)
-		if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
-			log.Printf("[NetflowSync] Failed to announce %s: %v", cidr, err)
-		} else {
-			processed++
+		// --- Destination IP blackhole (victim eviction - last resort) ---
+		// Only applied when score is high (>= 20) to avoid false positives
+		if attack.TargetIP != "" && score >= 20 {
+			cidr, err := models.NormalizeCIDR(attack.TargetIP)
+			if err == nil && !m.IsWhitelisted(cidr) {
+				// For destination-based RTBH, duration is also score-proportional
+				durationMins := score * 5
+				if durationMins <= 0 {
+					durationMins = 5
+				}
+				duration := time.Duration(durationMins) * time.Minute
+				m.RegisterDynamicRoute(cidr, duration)
+				if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+					log.Printf("[NetflowSync] Failed to announce dst %s: %v", cidr, err)
+				} else {
+					processed++
+					log.Printf("[NetflowSync] Destination RTBH (eviction): %s (score=%d, dur=%dmin)", cidr, score, durationMins)
+				}
+			}
 		}
 	}
 

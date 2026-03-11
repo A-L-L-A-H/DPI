@@ -108,6 +108,7 @@ type AlertPayload struct {
 // NetflowAttackEvent represents the payload from the netflow engine API
 type NetflowAttackEvent struct {
 	SourceIP   string `json:"source_ip"`
+	TargetIP   string `json:"target_ip"`   // Destination IP when volumetric flood is detected
 	AttackType string `json:"attack_type"`
 	PPS        uint64 `json:"pps"`
 	BPS        uint64 `json:"bps"`

@@ -107,11 +107,33 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 	ds.mu.Lock()
 	dStats, dExists := ds.stats[flow.DstIP]
 	if !dExists {
-		dStats = &types.TrafficStats{SrcIP: flow.DstIP} // SrcIP field used as Key
+		dStats = &types.TrafficStats{SrcIP: flow.DstIP} // SrcIP field used as Key for simpler abstraction
 		ds.stats[flow.DstIP] = dStats
 	}
-	dStats.BPS += uint64(flow.Bytes)
 	dStats.PPS += uint64(flow.Packets)
+	dStats.BPS += uint64(flow.Bytes)
+	dStats.Flows++
+	dStats.FlowVersion = flow.FlowVersion
+	dStats.ExporterDomainID = flow.ExporterDomainID
+	dStats.ExporterVendor = flow.ExporterVendor
+	
+	switch flow.Protocol {
+	case 1: // ICMP
+		dStats.ICMPPackets += uint64(flow.Packets)
+	case 6: // TCP
+		dStats.TCPPackets += uint64(flow.Packets)
+		if flow.TCPFlags&0x02 != 0 {
+			dStats.SYNPackets += uint64(flow.Packets)
+		}
+	case 17: // UDP
+		dStats.UDPPackets += uint64(flow.Packets)
+		if flow.DstPort == 53 { // We use DstPort for destination stats context where applicable
+			dStats.DNSPackets += uint64(flow.Packets)
+		}
+		if flow.DstPort == 123 {
+			dStats.NTPPackets += uint64(flow.Packets)
+		}
+	}
 	dStats.LastSeen = stats.LastSeen
 	ds.mu.Unlock()
 
@@ -134,6 +156,18 @@ func (a *Analyzer) addRecentFlow(flow types.FlowRecord) {
 func (a *Analyzer) WalkStats(callback func(stats *types.TrafficStats)) {
 	for i := 0; i < shardCount; i++ {
 		s := a.shards[i]
+		s.mu.RLock()
+		for _, stat := range s.stats {
+			callback(stat)
+		}
+		s.mu.RUnlock()
+	}
+}
+
+// WalkDstStats iterates over all destination statistics securely.
+func (a *Analyzer) WalkDstStats(callback func(stats *types.TrafficStats)) {
+	for i := 0; i < shardCount; i++ {
+		s := a.dstShards[i]
 		s.mu.RLock()
 		for _, stat := range s.stats {
 			callback(stat)

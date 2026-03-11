@@ -48,14 +48,25 @@ func TestDetectMultiVectorPattern(t *testing.T) {
 		t.Fatal("expected at least one attack event")
 	}
 
-	event := attacks[len(attacks)-1]
-	if event.AttackType != "Multi-Vector DDoS" {
-		t.Fatalf("expected Multi-Vector DDoS, got %s", event.AttackType)
+	// Find the Multi-Vector DDoS from the source IP (dst loop may add extra events)
+	var mvEvent *types.AttackEvent
+	for i := range attacks {
+		if attacks[i].AttackType == "Multi-Vector DDoS" && attacks[i].SourceIP != "" {
+			mvEvent = &attacks[i]
+			break
+		}
+	}
+	if mvEvent == nil {
+		types := make([]string, len(attacks))
+		for i, a := range attacks {
+			types[i] = a.AttackType
+		}
+		t.Fatalf("expected Multi-Vector DDoS (from source), got events: %v", types)
 	}
 
-	patterns, ok := event.Details["matched_patterns"].([]string)
+	patterns, ok := mvEvent.Details["matched_patterns"].([]string)
 	if !ok {
-		t.Fatalf("expected matched_patterns []string, got %T", event.Details["matched_patterns"])
+		t.Fatalf("expected matched_patterns []string, got %T", mvEvent.Details["matched_patterns"])
 	}
 	if !containsPattern(patterns, "multi_vector") {
 		t.Fatalf("expected multi_vector pattern, got %v", patterns)
