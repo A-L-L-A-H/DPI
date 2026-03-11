@@ -941,7 +941,8 @@
                                maxlength="100"
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all duration-200 hover:border-gray-400 focus:border-primary-500">
                         <p class="mt-1 text-xs text-gray-500">Optional descriptive name for this peer</p>
-                        <div>
+                    </div>
+                    <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Feed Subscriptions</label>
                         <div class="space-y-2 max-h-32 overflow-y-auto pr-2">
                             <template x-if="feeds.length === 0">
@@ -1009,6 +1010,7 @@
                             Name</label>
                         <input type="text" x-model="editingPeer.tenant_name" placeholder="e.g. ISP-A"
                             class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                    </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Feed Subscriptions</label>
                         <div class="space-y-2 max-h-32 overflow-y-auto pr-2">
@@ -1086,51 +1088,74 @@
                     </button>
                 </div>
 
-                <div class="space-y-4" x-show="selectedPeer">
-                    <div class="grid grid-cols-2 gap-4">
-                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
-                            <span class="block text-xs text-gray-500 dark:text-gray-400">Address</span>
-                            <span class="font-mono font-medium text-gray-900 dark:text-white"
-                                x-text="selectedPeer?.address"></span>
-                        </div>
-                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
-                            <span class="block text-xs text-gray-500 dark:text-gray-400">Remote ASN</span>
-                            <span class="font-mono font-medium text-gray-900 dark:text-white"
-                                x-text="`AS${selectedPeer?.asn}`"></span>
-                        </div>
-                        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg col-span-2"
-                            x-show="selectedPeer?.tenant_name">
-                            <span class="block text-xs text-gray-500 dark:text-gray-400">Tenant Name</span>
-                            <span class="font-medium text-gray-900 dark:text-white"
-                                x-text="selectedPeer?.tenant_name"></span>
+                <div class="space-y-6" x-show="selectedPeer">
+                    <!-- Identity Section -->
+                    <div class="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-4 border border-gray-100 dark:border-gray-700">
+                        <div class="flex items-center space-x-4">
+                            <div class="p-3 bg-white dark:bg-gray-700 rounded-xl shadow-sm border border-gray-200 dark:border-gray-600">
+                                <i class="ph-fill ph-hard-drives text-2xl text-primary-500"></i>
+                            </div>
+                            <div class="flex-1">
+                                <h4 class="text-xl font-bold text-gray-900 dark:text-white font-mono" x-text="selectedPeer?.address"></h4>
+                                <div class="flex items-center space-x-2 mt-1">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30">
+                                        <i class="ph-bold ph-hash mr-1"></i> AS<span x-text="selectedPeer?.asn"></span>
+                                    </span>
+                                    <span x-show="selectedPeer?.tenant_name" class="text-sm text-gray-500 dark:text-gray-400 flex items-center">
+                                        <i class="ph-fill ph-buildings mr-1"></i> <span x-text="selectedPeer?.tenant_name"></span>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300">
+                                    <span class="w-1.5 h-1.5 rounded-full mr-1.5" :class="selectedPeer?.connected ? 'bg-green-500 shadow-[0_0_5px_rgba(34,197,94,0.5)]' : 'bg-red-500'"></span>
+                                    <span x-text="selectedPeer?.connected ? 'Online' : 'Offline'"></span>
+                                </span>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="border-t border-gray-100 dark:border-gray-700 pt-4">
-                        <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-3">Session
-                            Statistics</h4>
-                        <dl class="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
-                            <dt class="text-gray-500 dark:text-gray-400">Status</dt>
-                            <dd class="text-right font-medium"
-                                :class="selectedPeer?.connected ? 'text-green-500' : 'text-red-500'"
-                                x-text="selectedPeer?.session_state"></dd>
+                    <!-- Statistics Section -->
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-center items-center text-center">
+                            <span class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Advertised Routes</span>
+                            <div class="flex items-center justify-center space-x-2">
+                                <i class="ph-bold ph-upload-simple text-blue-500 text-xl"></i>
+                                <span class="text-2xl font-bold text-gray-900 dark:text-white" x-text="selectedPeer?.stats?.advertised || 0"></span>
+                            </div>
+                        </div>
+                        <div class="bg-gray-50 dark:bg-gray-800/50 rounded-xl p-4 border border-gray-100 dark:border-gray-700 flex flex-col justify-center items-center text-center">
+                            <span class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-1">Received Routes</span>
+                            <div class="flex items-center justify-center space-x-2">
+                                <i class="ph-bold ph-download-simple text-green-500 text-xl"></i>
+                                <span class="text-2xl font-bold text-gray-900 dark:text-white" x-text="selectedPeer?.stats?.received || 0"></span>
+                            </div>
+                        </div>
+                    </div>
 
-                            <dt class="text-gray-500 dark:text-gray-400">Router ID</dt>
-                            <dd class="text-right text-gray-900 dark:text-white font-mono"
-                                x-text="selectedPeer?.stats?.router_id || '-'"></dd>
-
-                            <dt class="text-gray-500 dark:text-gray-400">Uptime</dt>
-                            <dd class="text-right text-gray-900 dark:text-white"
-                                x-text="selectedPeer?.stats?.uptime || '-'"></dd>
-
-                            <dt class="text-gray-500 dark:text-gray-400">Advertised Routes</dt>
-                            <dd class="text-right text-blue-500 font-bold"
-                                x-text="selectedPeer?.stats?.advertised || 0"></dd>
-
-                            <dt class="text-gray-500 dark:text-gray-400">Received Routes</dt>
-                            <dd class="text-right text-green-500 font-bold" x-text="selectedPeer?.stats?.received || 0">
-                            </dd>
-                        </dl>
+                    <!-- Session Info -->
+                    <div>
+                        <h4 class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3 flex items-center">
+                            <i class="ph-bold ph-activity mr-2"></i> Session Information
+                        </h4>
+                        <div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden divide-y divide-gray-100 dark:divide-gray-800">
+                            <div class="flex justify-between items-center p-3">
+                                <span class="text-sm border-gray-500 text-gray-600 dark:text-gray-400">BGP State</span>
+                                <span class="text-sm font-medium"
+                                    :class="selectedPeer?.connected ? 'text-green-600 dark:text-green-400' : 'text-red-500'"
+                                    x-text="peerStateLabel(selectedPeer)"></span>
+                            </div>
+                            <div class="flex justify-between items-center p-3">
+                                <span class="text-sm border-gray-500 text-gray-600 dark:text-gray-400">Uptime</span>
+                                <span class="text-sm font-medium text-gray-900 dark:text-white font-mono"
+                                    x-text="selectedPeer?.stats?.uptime || '-'"></span>
+                            </div>
+                            <div class="flex justify-between items-center p-3">
+                                <span class="text-sm border-gray-500 text-gray-600 dark:text-gray-400">Remote Router ID</span>
+                                <span class="text-sm font-medium text-gray-900 dark:text-white font-mono"
+                                    x-text="selectedPeer?.stats?.router_id || '-'"></span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
