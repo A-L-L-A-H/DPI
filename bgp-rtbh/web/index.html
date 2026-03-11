@@ -84,6 +84,190 @@
             backdrop-filter: blur(12px);
             border: 1px solid rgba(75, 85, 99, 0.4);
         }
+
+        /* Smooth Transitions */
+        .transition-all {
+            transition-property: all;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 150ms;
+        }
+
+        .transition-colors {
+            transition-property: color, background-color, border-color;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 150ms;
+        }
+
+        .transition-transform {
+            transition-property: transform;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 150ms;
+        }
+
+        .transition-opacity {
+            transition-property: opacity;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 150ms;
+        }
+
+        /* Hover Effects */
+        .hover-lift {
+            transition: transform 0.2s ease-in-out;
+        }
+
+        .hover-lift:hover {
+            transform: translateY(-2px);
+        }
+
+        .hover-scale {
+            transition: transform 0.2s ease-in-out;
+        }
+
+        .hover-scale:hover {
+            transform: scale(1.02);
+        }
+
+        /* Fade Animations */
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        .fade-in-up {
+            animation: fadeInUp 0.4s ease-out;
+        }
+
+        .fade-in-down {
+            animation: fadeInDown 0.4s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes fadeInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Pulse Animation for Active States */
+        .pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        /* Bounce Animation */
+        .bounce {
+            animation: bounce 1s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        /* Slide Animations */
+        .slide-in-left {
+            animation: slideInLeft 0.3s ease-out;
+        }
+
+        .slide-in-right {
+            animation: slideInRight 0.3s ease-out;
+        }
+
+        @keyframes slideInLeft {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes slideInRight {
+            from {
+                opacity: 0;
+                transform: translateX(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        /* Card Hover Effects */
+        .card-hover {
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .card-hover::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+            transition: left 0.5s;
+        }
+
+        .card-hover:hover::before {
+            left: 100%;
+        }
+
+        .card-hover:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+
+        /* Button Ripple Effect */
+        .ripple {
+            position: relative;
+            overflow: hidden;
+        }
+
+        .ripple::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 0;
+            height: 0;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3);
+            transform: translate(-50%, -50%);
+            transition: width 0.6s, height 0.6s;
+        }
+
+        .ripple:active::after {
+            width: 300px;
+            height: 300px;
+        }
     </style>
 
     <!-- Dashboard Logic -->
@@ -119,9 +303,26 @@
                 editingPeer: { old_address: '', address: '', asn: '', tenant_name: '', route_types: [] },
                 selectedPeer: null,
                 generatedConfig: '',
+                
+                // Form Validation Errors
+                addressError: '',
+                asnError: '',
+                editAddressError: '',
+                editAsnError: '',
 
                 // Notifications
                 notifications: [],
+                
+                // Loading States
+                isLoading: {
+                    peers: false,
+                    routes: false,
+                    status: false,
+                    config: false,
+                    addPeer: false,
+                    updatePeer: false,
+                    deletePeer: false
+                },
 
                 // Charts
                 threatChart: null,
@@ -257,57 +458,120 @@
                 async fetchData() {
                     if (document.hidden) return;
                     try {
-                        // Parallel fetch
-                        await Promise.all([
-                            this.fetchStatus(),
-                            this.fetchLogs(),
-                            this.fetchRoutes(),
-                            this.fetchPeers(),
-                            (this.tab === 'settings') ? this.fetchConfig() : null
-                        ]);
+                        // Parallel fetch with individual error handling
+                        const fetchPromises = [
+                            this.fetchStatus().catch(err => {
+                                console.error('Status fetch failed:', err);
+                                this.showNotification('Error', 'Failed to fetch status data', 'error');
+                                return null;
+                            }),
+                            this.fetchLogs().catch(err => {
+                                console.error('Logs fetch failed:', err);
+                                return [];
+                            }),
+                            this.fetchRoutes().catch(err => {
+                                console.error('Routes fetch failed:', err);
+                                this.showNotification('Error', 'Failed to fetch routes data', 'error');
+                                return { routes: [] };
+                            }),
+                            this.fetchPeers().catch(err => {
+                                console.error('Peers fetch failed:', err);
+                                this.showNotification('Error', 'Failed to fetch peers data', 'error');
+                                return [];
+                            })
+                        ];
 
+                        // Add config fetch only when on settings tab
+                        if (this.tab === 'settings') {
+                            fetchPromises.push(
+                                this.fetchConfig().catch(err => {
+                                    console.error('Config fetch failed:', err);
+                                    this.showNotification('Error', 'Failed to fetch configuration', 'error');
+                                    return {};
+                                })
+                            );
+                        }
+
+                        await Promise.all(fetchPromises);
                         this.updateCharts();
 
                     } catch (e) {
                         console.error('Fetch cycle error:', e);
+                        this.showNotification('Error', 'Data refresh failed: ' + e.message, 'error');
                     }
                 },
 
                 // --- API Calls ---
                 async fetchStatus() {
-                    const res = await fetch('/api/status');
-                    if (res.ok) {
+                    try {
+                        const res = await fetch('/api/status');
+                        if (!res.ok) {
+                            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                        }
                         const data = await res.json();
                         this.stats = { ...this.stats, ...data };
+                    } catch (error) {
+                        console.error('fetchStatus error:', error);
+                        throw error;
                     }
                 },
 
                 async fetchLogs() {
-                    const res = await fetch('/api/logs');
-                    if (res.ok) this.logs = await res.json() || [];
+                    try {
+                        const res = await fetch('/api/logs');
+                        if (!res.ok) {
+                            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                        }
+                        const data = await res.json();
+                        this.logs = data || [];
+                    } catch (error) {
+                        console.error('fetchLogs error:', error);
+                        throw error;
+                    }
                 },
 
                 async fetchRoutes() {
-                    const res = await fetch('/api/routes');
-                    if (res.ok) {
+                    try {
+                        const res = await fetch('/api/routes');
+                        if (!res.ok) {
+                            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                        }
                         const data = await res.json();
                         this.routes = data.routes || [];
                         // Update stats locally just in case
                         this.stats.route_count = this.routes.length;
                         this.applyFilter();
+                    } catch (error) {
+                        console.error('fetchRoutes error:', error);
+                        throw error;
                     }
                 },
 
                 async fetchPeers() {
-                    const res = await fetch('/api/peers');
-                    if (res.ok) this.peers = await res.json() || [];
+                    try {
+                        const res = await fetch('/api/peers');
+                        if (!res.ok) {
+                            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                        }
+                        const data = await res.json();
+                        this.peers = data || [];
+                    } catch (error) {
+                        console.error('fetchPeers error:', error);
+                        throw error;
+                    }
                 },
 
                 async fetchConfig() {
-                    const res = await fetch('/api/config');
-                    if (res.ok) {
+                    try {
+                        const res = await fetch('/api/config');
+                        if (!res.ok) {
+                            throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+                        }
                         const data = await res.json();
                         this.config = { ...this.config, ...data };
+                    } catch (error) {
+                        console.error('fetchConfig error:', error);
+                        throw error;
                     }
                 },
 
@@ -350,45 +614,179 @@
 
                 // Peer Actions
                 async addPeer() {
+                    // Validate inputs
+                    if (!this.newPeer.address || !this.newPeer.asn) {
+                        this.showNotification('Validation Error', 'Both IP address and ASN are required', 'error');
+                        return;
+                    }
+                    
+                    // Validate IP address format
+                    if (!this.isValidIP(this.newPeer.address)) {
+                        this.showNotification('Validation Error', 'Invalid IP address format', 'error');
+                        return;
+                    }
+                    
+                    // Validate ASN range
+                    if (this.newPeer.asn < 1 || this.newPeer.asn > 4294967295) {
+                        this.showNotification('Validation Error', 'ASN must be between 1 and 4294967295', 'error');
+                        return;
+                    }
+
                     try {
                         const res = await fetch('/api/peers', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(this.newPeer)
                         });
+                        
                         if (res.ok) {
                             this.generateMikrotikConfig(this.newPeer.address, this.newPeer.asn);
                             this.showAddPeerModal = false;
                             this.showConfigModal = true;
                             this.newPeer = { address: '', asn: '', tenant_name: '', route_types: ['dynamic'] };
-                            this.fetchPeers();
+                            await this.fetchPeers();
+                            this.showNotification('Success', 'Peer added successfully', 'success');
                         } else {
-                            alert(await res.text());
+                            const errorMsg = await res.text();
+                            this.showNotification('Error', errorMsg || 'Failed to add peer', 'error');
                         }
-                    } catch (e) { alert(e.message); }
+                    } catch (e) {
+                        console.error('addPeer error:', e);
+                        this.showNotification('Error', 'Network error: ' + e.message, 'error');
+                    }
                 },
 
                 async deletePeer(address) {
                     if (!confirm('Remove peer ' + address + '?')) return;
-                    const res = await fetch('/api/peers?address=' + address, { method: 'DELETE' });
-                    if (res.ok) this.fetchPeers();
+                    
+                    try {
+                        const res = await fetch('/api/peers?address=' + encodeURIComponent(address), { 
+                            method: 'DELETE' 
+                        });
+                        
+                        if (res.ok) {
+                            await this.fetchPeers();
+                            this.showNotification('Success', 'Peer removed successfully', 'success');
+                        } else {
+                            const errorMsg = await res.text();
+                            this.showNotification('Error', errorMsg || 'Failed to delete peer', 'error');
+                        }
+                    } catch (e) {
+                        console.error('deletePeer error:', e);
+                        this.showNotification('Error', 'Network error: ' + e.message, 'error');
+                    }
                 },
 
                 async updatePeer() {
-                    const res = await fetch('/api/peers', {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(this.editingPeer)
-                    });
-                    if (res.ok) {
-                        this.showEditPeerModal = false;
-                        this.fetchPeers();
-                    } else {
-                        alert(await res.text());
+                    // Validate inputs
+                    if (!this.editingPeer.address || !this.editingPeer.asn) {
+                        this.showNotification('Validation Error', 'Both IP address and ASN are required', 'error');
+                        return;
+                    }
+                    
+                    if (!this.isValidIP(this.editingPeer.address)) {
+                        this.showNotification('Validation Error', 'Invalid IP address format', 'error');
+                        return;
+                    }
+                    
+                    if (this.editingPeer.asn < 1 || this.editingPeer.asn > 4294967295) {
+                        this.showNotification('Validation Error', 'ASN must be between 1 and 4294967295', 'error');
+                        return;
+                    }
+
+                    try {
+                        const res = await fetch('/api/peers', {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.editingPeer)
+                        });
+                        
+                        if (res.ok) {
+                            this.showEditPeerModal = false;
+                            await this.fetchPeers();
+                            this.showNotification('Success', 'Peer updated successfully', 'success');
+                        } else {
+                            const errorMsg = await res.text();
+                            this.showNotification('Error', errorMsg || 'Failed to update peer', 'error');
+                        }
+                    } catch (e) {
+                        console.error('updatePeer error:', e);
+                        this.showNotification('Error', 'Network error: ' + e.message, 'error');
                     }
                 },
 
                 // --- Helpers ---
+                // Validation Functions
+                isValidIP(ip) {
+                    const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
+                    if (!ipv4Regex.test(ip)) return false;
+                    
+                    const octets = ip.split('.');
+                    return octets.every(octet => {
+                        const num = parseInt(octet, 10);
+                        return num >= 0 && num <= 255;
+                    });
+                },
+
+                isValidASN(asn) {
+                    return Number.isInteger(asn) && asn >= 1 && asn <= 4294967295;
+                },
+
+                validateIPAddress(ip, errorField) {
+                    if (!ip) {
+                        this[errorField] = 'IP address is required';
+                        return false;
+                    }
+                    
+                    if (!this.isValidIP(ip)) {
+                        this[errorField] = 'Invalid IP address format';
+                        return false;
+                    }
+                    
+                    this[errorField] = '';
+                    return true;
+                },
+
+                validateASN(asn, errorField) {
+                    if (asn === undefined || asn === null || asn === '') {
+                        this[errorField] = 'ASN is required';
+                        return false;
+                    }
+                    
+                    if (!this.isValidASN(asn)) {
+                        this[errorField] = 'ASN must be between 1 and 4294967295';
+                        return false;
+                    }
+                    
+                    this[errorField] = '';
+                    return true;
+                },
+
+                clearValidationErrors() {
+                    this.addressError = '';
+                    this.asnError = '';
+                    this.editAddressError = '';
+                    this.editAsnError = '';
+                },
+
+                // Enhanced form submission with validation
+                async addPeerWithValidation() {
+                    // Clear previous errors
+                    this.clearValidationErrors();
+                    
+                    // Validate all fields
+                    const isAddressValid = this.validateIPAddress(this.newPeer.address, 'addressError');
+                    const isAsnValid = this.validateASN(this.newPeer.asn, 'asnError');
+                    
+                    if (!isAddressValid || !isAsnValid) {
+                        this.showError('Please fix the validation errors before submitting');
+                        return;
+                    }
+                    
+                    // Proceed with peer addition
+                    await this.addPeer();
+                },
+
                 applyFilter() {
                     this.filteredRoutes = this.filterDynamic
                         ? this.routes.filter(r => r.source === 'dynamic')
@@ -441,12 +839,41 @@
                     this.showNotification('Copied', 'Config copied to clipboard', 'success');
                 },
 
-                showNotification(title, msg, type) {
-                    const id = Date.now();
-                    this.notifications.push({ id, title, msg, type });
+                showNotification(title, msg, type = 'info', duration = 4000) {
+                    // Prevent duplicate notifications
+                    const existing = this.notifications.find(n => n.title === title && n.msg === msg);
+                    if (existing) return;
+                    
+                    const id = Date.now() + Math.random();
+                    this.notifications.push({ 
+                        id, 
+                        title, 
+                        msg, 
+                        type,
+                        timestamp: new Date()
+                    });
+                    
+                    // Auto-remove after duration
                     setTimeout(() => {
                         this.notifications = this.notifications.filter(n => n.id !== id);
-                    }, 3000);
+                    }, duration);
+                },
+
+                // Enhanced notification methods
+                showError(msg) {
+                    this.showNotification('Error', msg, 'error');
+                },
+
+                showSuccess(msg) {
+                    this.showNotification('Success', msg, 'success');
+                },
+
+                showWarning(msg) {
+                    this.showNotification('Warning', msg, 'warning');
+                },
+
+                showInfo(msg) {
+                    this.showNotification('Info', msg, 'info');
                 },
 
                 openPeerDetail(peer) {
@@ -478,7 +905,8 @@
         <!-- Sidebar -->
         <aside
             class="w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col transition-all duration-300"
-            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'">
+            :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0 absolute md:relative z-20 h-full'"
+            class="bg-gray-900 text-white w-64 transition-all duration-300 ease-in-out shadow-2xl">
             <div class="h-16 flex items-center px-6 border-b border-gray-200 dark:border-gray-800">
                 <div class="flex items-center gap-3">
                     <div class="bg-primary-600 p-1.5 rounded-lg">
@@ -495,8 +923,12 @@
             <nav class="flex-1 px-4 py-6 space-y-1">
                 <a href="#" @click.prevent="tab = 'dashboard'"
                     :class="tab === 'dashboard' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'"
-                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
-                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-all duration-200 hover-lift ripple"
+                    role="tab"
+                    :aria-selected="tab === 'dashboard'"
+                    aria-controls="dashboard-tabpanel"
+                    tabindex="0">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z">
                         </path>
@@ -517,8 +949,12 @@
                 </a>
                 <a href="#" @click.prevent="tab = 'settings'"
                     :class="tab === 'settings' ? 'bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'"
-                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors">
-                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    class="group flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors"
+                    role="tab"
+                    :aria-selected="tab === 'settings'"
+                    aria-controls="settings-tabpanel"
+                    tabindex="0">
+                    <svg class="mr-3 h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z">
                         </path>
@@ -553,13 +989,14 @@
         </aside>
 
         <!-- Main Content -->
-        <main class="flex-1 flex flex-col h-full overflow-hidden bg-gray-50 dark:bg-gray-950 relative">
+        <main class="flex-1 flex flex-col h-full overflow-hidden bg-gray-50 dark:bg-gray-950 relative transition-all duration-300">
 
             <!-- Mobile Header -->
             <div
-                class="md:hidden h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 z-10">
-                <span class="font-bold text-lg dark:text-white">NextBGP</span>
-                <button @click="sidebarOpen = !sidebarOpen" class="text-gray-500">
+                class="md:hidden h-16 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4 z-10 sticky top-0">
+                <span class="font-bold text-lg dark:text-white">NextBGP RTBH</span>
+                <button @click="sidebarOpen = !sidebarOpen" 
+                        class="text-gray-500 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M4 6h16M4 12h16M4 18h16"></path>
@@ -571,15 +1008,18 @@
             <div class="flex-1 overflow-y-auto p-4 sm:p-8">
 
                 <!-- Dashboard View -->
-                <div x-show="tab === 'dashboard'" class="space-y-6 max-w-7xl mx-auto">
+                <div x-show="tab === 'dashboard'" 
+                     class="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6"
+                     x-transition:enter="transition ease-out duration-300"
+                     x-transition:enter-start="opacity-0 transform translate-y-4"
+                     x-transition:enter-end="opacity-100 transform translate-y-0">
 
                     <!-- Top Stats -->
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         <!-- Total Blackholes -->
                         <div
-                            class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden group">
-                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-red-500 to-red-600">
-                            </div>
+                            class="glass-panel rounded-xl p-5 border border-gray-200 dark:border-gray-800 shadow-sm bg-white dark:bg-gray-900 relative overflow-hidden group card-hover fade-in-up hover:shadow-lg transition-all duration-300">
+                            <div class="absolute right-0 top-0 h-full w-1 bg-gradient-to-b from-red-500 to-red-600 transition-all duration-300 group-hover:w-2"></div>
                             <div class="flex justify-between items-start mb-4">
                                 <div>
                                     <p
@@ -856,7 +1296,15 @@
                 </div>
 
                 <!-- Peers View -->
-                <div x-show="tab === 'peers'" class="max-w-7xl mx-auto" x-cloak>
+                <div x-show="tab === 'peers'" 
+                     class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6" 
+                     x-cloak
+                     role="tabpanel"
+                     id="peers-tabpanel"
+                     :aria-hidden="tab !== 'peers'"
+                     x-transition:enter="transition ease-out duration-300"
+                     x-transition:enter-start="opacity-0 transform translate-y-4"
+                     x-transition:enter-end="opacity-100 transform translate-y-0">
                     <div class="flex justify-between items-center mb-6">
                         <div>
                             <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Peers & Neighbors</h2>
@@ -873,25 +1321,40 @@
                         </button>
                     </div>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                         <template x-for="peer in peers" :key="peer.address">
                             <div
-                                class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm hover:border-primary-500 transition-colors group relative">
+                                class="glass-panel rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 sm:p-6 shadow-sm hover:border-primary-500 transition-all duration-300 group relative card-hover fade-in"
+                                x-transition:enter="transition ease-out duration-300"
+                                x-transition:enter-start="opacity-0 transform translate-y-4"
+                                x-transition:enter-end="opacity-100 transform translate-y-0">
                                 <div
-                                    class="absolute top-4 right-4 flex space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button @click="openEditPeer(peer)" class="text-gray-400 hover:text-blue-500"><svg
-                                            class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    class="absolute top-3 right-3 sm:top-4 sm:right-4 flex space-x-1 sm:space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button @click="openEditPeer(peer)" 
+                                            class="text-gray-400 hover:text-blue-500 p-1 sm:p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-all duration-200 hover:scale-110 group relative"
+                                            title="Edit Peer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                 d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z">
                                             </path>
-                                        </svg></button>
+                                        </svg>
+                                        <span class="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
+                                            Edit Peer
+                                        </span>
+                                    </button>
                                     <button @click="deletePeer(peer.address)"
-                                        class="text-gray-400 hover:text-red-500"><svg class="w-4 h-4" fill="none"
-                                            stroke="currentColor" viewBox="0 0 24 24">
+                                            class="text-gray-400 hover:text-red-500 p-1 sm:p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-all duration-200 hover:scale-110 group relative"
+                                            title="Delete Peer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                 d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16">
                                             </path>
-                                        </svg></button>
+                                        </svg>
+                                        <span class="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
+                                            Delete Peer
+                                        </span>
+                                    </button>
+                                </div>
                                 </div>
 
                                 <div class="flex items-center space-x-3 mb-4">
@@ -1026,38 +1489,103 @@
     </div>
 
     <!-- Add Peer Modal -->
-    <div x-show="showAddPeerModal" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
-        <div class="flex items-center justify-center min-h-screen px-4">
-            <div class="fixed inset-0 bg-gray-900/75 transition-opacity" @click="showAddPeerModal = false"></div>
+    <div x-show="showAddPeerModal" 
+         class="fixed inset-0 z-50 overflow-y-auto" 
+         x-cloak
+         x-transition:enter="ease-out duration-300"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="ease-in duration-200"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0">
+        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:block sm:p-0">
+            <!-- Backdrop -->
+            <div class="fixed inset-0 bg-gray-900/80 backdrop-blur-sm transition-opacity" 
+                 @click="showAddPeerModal = false"
+                 x-transition:enter="ease-out duration-300"
+                 x-transition:enter-start="opacity-0"
+                 x-transition:enter-end="opacity-100"
+                 x-transition:leave="ease-in duration-200"
+                 x-transition:leave-start="opacity-100"
+                 x-transition:leave-end="opacity-0"></div>
+            
+            <!-- Modal Alignment Helper -->
+            <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+            
+            <!-- Modal Panel -->
             <div
-                class="relative bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+                class="inline-block align-bottom bg-white dark:bg-gray-800 rounded-2xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-md sm:w-full w-full max-w-sm mx-auto"
+                x-transition:enter="ease-out duration-300"
+                x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
+                x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
+                x-transition:leave="ease-in duration-200"
+                x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
+                x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95">
+                <!-- Modal Header with Close Button -->
+                <div class="flex justify-between items-center p-6 border-b border-gray-200 dark:border-gray-700">
+                    <h3 class="text-lg font-bold text-gray-900 dark:text-white">Add BGP Neighbor</h3>
+                    <button @click="showAddPeerModal = false" 
+                            class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+                
+                <!-- Modal Body -->
+                <div class="p-6 space-y-4">
                 <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4">Add BGP Neighbor</h3>
                 <div class="space-y-4">
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Neighbor
-                            IP</label>
-                        <input type="text" x-model="newPeer.address"
-                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                            IP *</label>
+                        <input type="text" 
+                               x-model="newPeer.address"
+                               @input="validateIPAddress(newPeer.address, 'addressError')"
+                               :class="addressError ? 'border-red-500 ring-red-500' : 'border-gray-300 focus:border-primary-500'"
+                               placeholder="e.g. 192.168.1.1"
+                               required
+                            class="w-full bg-gray-50 dark:bg-gray-700 border rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all duration-200 hover:border-gray-400">
+                        <p x-show="addressError" class="mt-1 text-xs text-red-500" x-text="addressError"></p>
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Remote
-                            ASN</label>
-                        <input type="number" x-model.number="newPeer.asn"
-                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                            ASN *</label>
+                        <input type="number" 
+                               x-model.number="newPeer.asn"
+                               @input="validateASN(newPeer.asn, 'asnError')"
+                               :class="asnError ? 'border-red-500 ring-red-500' : 'border-gray-300 focus:border-primary-500'"
+                               min="1" 
+                               max="4294967295"
+                               placeholder="e.g. 65000"
+                               required
+                            class="w-full bg-gray-50 dark:bg-gray-700 border rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all duration-200 hover:border-gray-400">
+                        <p x-show="asnError" class="mt-1 text-xs text-red-500" x-text="asnError"></p>
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Tenant
                             Name</label>
-                        <input type="text" x-model="newPeer.tenant_name" placeholder="e.g. ISP-A"
-                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                        <input type="text" 
+                               x-model="newPeer.tenant_name" 
+                               placeholder="e.g. ISP-A"
+                               maxlength="100"
+                            class="w-full bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm dark:text-white focus:ring-2 focus:ring-primary-500 focus:outline-none transition-all duration-200 hover:border-gray-400 focus:border-primary-500">
+                        <p class="mt-1 text-xs text-gray-500">Optional descriptive name for this peer</p>
                     </div>
-                    <div class="flex justify-end space-x-3 mt-6">
-                        <button @click="showAddPeerModal = false"
-                            class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium">Cancel</button>
-                        <button @click="addPeer()"
-                            class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Add
-                            Neighbor</button>
-                    </div>
+                <!-- Modal Footer -->
+                <div class="flex justify-end space-x-3 p-6 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
+                    <button @click="showAddPeerModal = false"
+                        class="px-4 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors ripple">Cancel</button>
+                    <button @click="addPeerWithValidation()"
+                        :disabled="isLoading.addPeer"
+                        :class="isLoading.addPeer ? 'opacity-50 cursor-not-allowed' : ''"
+                        class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium flex items-center transition-all duration-200 hover-lift ripple">
+                        <svg v-if="isLoading.addPeer" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span x-text="isLoading.addPeer ? 'Adding...' : 'Add Neighbor'"></span>
+                    </button>
                 </div>
             </div>
         </div>
