@@ -1,6 +1,7 @@
 package bgp
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -18,12 +19,17 @@ func (m *BGPManager) startPeriodicFetcher() {
 	ticker := time.NewTicker(models.SyncInterval)
 	defer ticker.Stop()
 
-	m.syncBlacklist()
+	syncFunc := m.syncBlacklist
+	if strings.HasSuffix(m.Config.SyslogEndpoint, "/attacks") {
+		syncFunc = m.syncNetflowAttacks
+	}
+
+	syncFunc()
 
 	for {
 		select {
 		case <-ticker.C:
-			m.syncBlacklist()
+			syncFunc()
 		case <-m.stopChan:
 			return
 		}
@@ -202,4 +208,102 @@ func (m *BGPManager) doFetch(client *http.Client, url string, listType string) (
 	}
 	log.Printf("[Fetcher] Parsed %d items from %s", len(result), listType)
 	return result, nil
+}
+
+// syncNetflowAttacks fetches the JSON attacks array from Netflow Engine
+func (m *BGPManager) syncNetflowAttacks() {
+	url := m.Config.SyslogEndpoint
+	log.Printf("[NetflowSync] Requesting: %s", url)
+
+	client := http.Client{Timeout: 10 * time.Second}
+	var body []byte
+	var err error
+
+	for attempt := 1; attempt <= models.MaxRetryAttempts; attempt++ {
+		body, err = m.fetchJSONRaw(&client, url)
+		if err == nil {
+			break
+		}
+		if attempt < models.MaxRetryAttempts {
+			jitter := time.Duration(rand.Intn(250)) * time.Millisecond
+			sleep := models.RetryBaseDelay*time.Duration(1<<uint(attempt-1)) + jitter
+			time.Sleep(sleep)
+		}
+	}
+
+	if err != nil {
+		log.Printf("[NetflowSync] Failed to fetch attacks: %v", err)
+		m.syslogMu.Lock()
+		m.syslogStats.LastStatus = "error"
+		m.syslogStats.ErrorMsg = err.Error()
+		m.syslogStats.LastSync = time.Now()
+		m.syslogMu.Unlock()
+		return
+	}
+
+	var attacks []models.NetflowAttackEvent
+	if err := json.Unmarshal(body, &attacks); err != nil {
+		log.Printf("[NetflowSync] Failed to parse JSON: %v", err)
+		return
+	}
+
+	log.Printf("[NetflowSync] Parsed %d attacks", len(attacks))
+	processed := 0
+
+	for _, attack := range attacks {
+		if attack.SourceIP == "" {
+			continue
+		}
+
+		cidr, err := models.NormalizeCIDR(attack.SourceIP)
+		if err != nil {
+			continue
+		}
+
+		if m.IsWhitelisted(cidr) {
+			continue
+		}
+
+		score := attack.Details.Score
+		if score < m.ConfigStore.GetGlobal().MinThreatScore {
+			continue
+		}
+
+		// Calculate Dynamic Duration: 1 score point = 5 minutes
+		durationMins := score * 5
+		if durationMins <= 0 {
+			durationMins = 5 // Minimum 5 minutes
+		}
+		duration := time.Duration(durationMins) * time.Minute
+
+		// Only announce if it's not already dynamic (or we want to refresh it)
+		// RegisterDynamicRoute always updates expiration
+		m.RegisterDynamicRoute(cidr, duration)
+		if err := m.AnnounceBlackhole(cidr, "dynamic"); err != nil {
+			log.Printf("[NetflowSync] Failed to announce %s: %v", cidr, err)
+		} else {
+			processed++
+		}
+	}
+
+	m.syslogMu.Lock()
+	m.syslogStats = models.SyslogStats{
+		Count:      processed,
+		LastSync:   time.Now(),
+		LastStatus: "success",
+	}
+	m.syslogMu.Unlock()
+}
+
+func (m *BGPManager) fetchJSONRaw(client *http.Client, url string) ([]byte, error) {
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("bad status: %s", resp.Status)
+	}
+	return io.ReadAll(resp.Body)
 }

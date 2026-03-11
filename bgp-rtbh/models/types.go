@@ -105,6 +105,19 @@ type AlertPayload struct {
 	Threats     interface{} `json:"threats"`
 }
 
+// NetflowAttackEvent represents the payload from the netflow engine API
+type NetflowAttackEvent struct {
+	SourceIP   string `json:"source_ip"`
+	AttackType string `json:"attack_type"`
+	PPS        uint64 `json:"pps"`
+	BPS        uint64 `json:"bps"`
+	Timestamp  int64  `json:"timestamp"`
+	Details    struct {
+		Score           int      `json:"score"`
+		MatchedPatterns []string `json:"matched_patterns"`
+	} `json:"details"`
+}
+
 // NormalizeCIDR ensures input is a valid CIDR notation.
 // If input is a plain IP, appends /32.
 func NormalizeCIDR(input string) (string, error) {
