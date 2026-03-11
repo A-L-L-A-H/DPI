@@ -32,8 +32,17 @@ type TrafficStats struct {
 	TCPPackets  uint64
 	ICMPPackets uint64
 	SYNPackets  uint64
+	RSTPackets  uint64 // TCP RST flood
+	ACKPackets  uint64 // TCP ACK flood
+	FINPackets  uint64 // TCP FIN flood
 	DNSPackets  uint64
 	NTPPackets  uint64
+	SSDPPackets uint64   // SSDP amplification (UDP 1900)
+	SNMPPackets uint64   // SNMP amplification (UDP 161/162)
+	MemcachedPkts uint64 // Memcached amplification (UDP/TCP 11211)
+	ChargenPkts uint64   // Chargen amplification (UDP 19)
+	HTTPPackets uint64   // HTTP/HTTPS flood (TCP 80/443)
+	SmallPackets uint64  // Packets < 64 bytes (common in SYN/ACK floods)
 }
 
 // AttackEvent represents a detected attack

@@ -21,9 +21,18 @@ type AttackThresholds struct {
 	UDPFloodPPS         uint64
 	TCPFloodPPS         uint64
 	SYNFloodPPS         uint64
+	RSTFloodPPS         uint64
+	ACKFloodPPS         uint64
+	FINFloodPPS         uint64
 	DNSAmplificationPPS uint64
 	NTPAmplificationPPS uint64
+	SSDPAmplificationPPS uint64
+	SNMPAmplificationPPS uint64
+	MemcachedAmplificationPPS uint64
+	ChargenAmplificationPPS   uint64
 	ICMPFloodPPS        uint64
+	HTTPFloodPPS        uint64
+	SmallPacketFloodPPS uint64
 }
 
 type DetectionTuning struct {
@@ -46,12 +55,21 @@ type DetectionTuning struct {
 // DefaultThresholds returns default values
 func DefaultThresholds() AttackThresholds {
 	return AttackThresholds{
-		UDPFloodPPS:         500000,
-		TCPFloodPPS:         300000,
-		SYNFloodPPS:         200000,
-		DNSAmplificationPPS: 100000,
-		NTPAmplificationPPS: 50000,
-		ICMPFloodPPS:        100000,
+		UDPFloodPPS:               500000,
+		TCPFloodPPS:               300000,
+		SYNFloodPPS:               200000,
+		RSTFloodPPS:               100000,
+		ACKFloodPPS:               200000,
+		FINFloodPPS:               100000,
+		DNSAmplificationPPS:       100000,
+		NTPAmplificationPPS:       50000,
+		SSDPAmplificationPPS:      50000,
+		SNMPAmplificationPPS:      50000,
+		MemcachedAmplificationPPS: 50000,
+		ChargenAmplificationPPS:   50000,
+		ICMPFloodPPS:              100000,
+		HTTPFloodPPS:              50000,
+		SmallPacketFloodPPS:       300000,
 	}
 }
 
@@ -284,14 +302,25 @@ func (d *DetectionEngine) detect() {
 
 func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.TrafficStats, hasLast bool, basePPS, baseBPS float64, samples int, now int64) (types.AttackEvent, bool, float64, float64) {
 	var pps, bps, udpPPS, tcpPPS, synPPS, dnsPPS, ntpPPS, icmpPPS uint64
+	var rstPPS, ackPPS, finPPS, httpPPS, ssdpPPS, snmpPPS, memcachedPPS, chargenPPS, smallPPS uint64
+
 	if hasLast {
 		pps = calculateDelta(stat.PPS, last.PPS)
 		bps = calculateDelta(stat.BPS, last.BPS)
 		udpPPS = calculateDelta(stat.UDPPackets, last.UDPPackets)
 		tcpPPS = calculateDelta(stat.TCPPackets, last.TCPPackets)
 		synPPS = calculateDelta(stat.SYNPackets, last.SYNPackets)
+		rstPPS = calculateDelta(stat.RSTPackets, last.RSTPackets)
+		ackPPS = calculateDelta(stat.ACKPackets, last.ACKPackets)
+		finPPS = calculateDelta(stat.FINPackets, last.FINPackets)
 		dnsPPS = calculateDelta(stat.DNSPackets, last.DNSPackets)
 		ntpPPS = calculateDelta(stat.NTPPackets, last.NTPPackets)
+		ssdpPPS = calculateDelta(stat.SSDPPackets, last.SSDPPackets)
+		snmpPPS = calculateDelta(stat.SNMPPackets, last.SNMPPackets)
+		memcachedPPS = calculateDelta(stat.MemcachedPkts, last.MemcachedPkts)
+		chargenPPS = calculateDelta(stat.ChargenPkts, last.ChargenPkts)
+		httpPPS = calculateDelta(stat.HTTPPackets, last.HTTPPackets)
+		smallPPS = calculateDelta(stat.SmallPackets, last.SmallPackets)
 		icmpPPS = calculateDelta(stat.ICMPPackets, last.ICMPPackets)
 	}
 
@@ -335,11 +364,43 @@ func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.Tr
 			attackType = "TCP SYN Flood"
 		}
 	}
+	if rstPPS > effThresholds.RSTFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "tcp_rst_flood")
+		if attackType == "" {
+			attackType = "TCP RST Flood"
+		}
+	}
+	if ackPPS > effThresholds.ACKFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "tcp_ack_flood")
+		if attackType == "" {
+			attackType = "TCP ACK Flood"
+		}
+	}
+	if finPPS > effThresholds.FINFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "tcp_fin_flood")
+		if attackType == "" {
+			attackType = "TCP FIN Flood"
+		}
+	}
+	if httpPPS > effThresholds.HTTPFloodPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "http_flood")
+		if attackType == "" {
+			attackType = "HTTP/HTTPS Flood"
+		}
+	}
 	if tcpPPS > effThresholds.TCPFloodPPS && synRatio <= d.tuning.TCPSynRatioMax {
 		score += 2
 		protocolSignals++
 		matchedPatterns = append(matchedPatterns, "tcp_flood_low_syn_ratio")
-		if attackType == "" {
+		if attackType == "" && ackPPS <= effThresholds.ACKFloodPPS && rstPPS <= effThresholds.RSTFloodPPS {
 			attackType = "TCP Flood"
 		}
 	}
@@ -359,6 +420,38 @@ func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.Tr
 			attackType = "NTP Amplification"
 		}
 	}
+	if ssdpPPS > effThresholds.SSDPAmplificationPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "ssdp_amplification")
+		if attackType == "" {
+			attackType = "SSDP Amplification"
+		}
+	}
+	if snmpPPS > effThresholds.SNMPAmplificationPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "snmp_amplification")
+		if attackType == "" {
+			attackType = "SNMP Amplification"
+		}
+	}
+	if memcachedPPS > effThresholds.MemcachedAmplificationPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "memcached_amplification")
+		if attackType == "" {
+			attackType = "Memcached Amplification"
+		}
+	}
+	if chargenPPS > effThresholds.ChargenAmplificationPPS {
+		score += 2
+		protocolSignals++
+		matchedPatterns = append(matchedPatterns, "chargen_amplification")
+		if attackType == "" {
+			attackType = "Chargen Amplification"
+		}
+	}
 	if icmpPPS > effThresholds.ICMPFloodPPS {
 		score += 2
 		protocolSignals++
@@ -367,10 +460,14 @@ func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.Tr
 			attackType = "ICMP Flood"
 		}
 	}
+	if smallPPS > effThresholds.SmallPacketFloodPPS {
+		score += 1
+		matchedPatterns = append(matchedPatterns, "small_packet_flood")
+	}
 	if udpPPS >= effThresholds.UDPFloodPPS/2 && reflectionRatio >= d.tuning.ReflectionRatioMin {
 		score += 2
 		matchedPatterns = append(matchedPatterns, "udp_reflection_ratio")
-		if attackType == "" {
+		if attackType == "" || attackType == "UDP Flood" {
 			attackType = "UDP Reflection/Amplification"
 		}
 	}
@@ -423,9 +520,18 @@ func (d *DetectionEngine) evaluateAttack(stat *types.TrafficStats, last types.Tr
 				"udp_pps":            udpPPS,
 				"tcp_pps":            tcpPPS,
 				"syn_pps":            synPPS,
+				"rst_pps":            rstPPS,
+				"ack_pps":            ackPPS,
+				"fin_pps":            finPPS,
+				"http_pps":           httpPPS,
 				"dns_pps":            dnsPPS,
 				"ntp_pps":            ntpPPS,
+				"ssdp_pps":           ssdpPPS,
+				"snmp_pps":           snmpPPS,
+				"memcached_pps":      memcachedPPS,
+				"chargen_pps":        chargenPPS,
 				"icmp_pps":           icmpPPS,
+				"small_pps":          smallPPS,
 				"syn_ratio":          synRatio,
 				"reflection_ratio":   reflectionRatio,
 				"flow_version":       stat.FlowVersion,

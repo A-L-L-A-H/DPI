@@ -10,14 +10,13 @@ import (
 func TestDetectMultiVectorPattern(t *testing.T) {
 	a := analyzer.NewAnalyzer()
 	d := NewDetectionEngine(a, nil, nil, nil)
-	d.thresholds = AttackThresholds{
-		UDPFloodPPS:         100,
-		TCPFloodPPS:         100,
-		SYNFloodPPS:         80,
-		DNSAmplificationPPS: 60,
-		NTPAmplificationPPS: 40,
-		ICMPFloodPPS:        60,
-	}
+	d.thresholds = DefaultThresholds()
+	d.thresholds.UDPFloodPPS = 100
+	d.thresholds.TCPFloodPPS = 100
+	d.thresholds.SYNFloodPPS = 80
+	d.thresholds.DNSAmplificationPPS = 60
+	d.thresholds.NTPAmplificationPPS = 40
+	d.thresholds.ICMPFloodPPS = 60
 	d.tuning = DetectionTuning{
 		MinPPSForDecision:   50,
 		BaselineAlpha:       0.2,
@@ -76,14 +75,13 @@ func TestDetectMultiVectorPattern(t *testing.T) {
 func TestDetectTCPFloodLowSynRatio(t *testing.T) {
 	a := analyzer.NewAnalyzer()
 	d := NewDetectionEngine(a, nil, nil, nil)
-	d.thresholds = AttackThresholds{
-		UDPFloodPPS:         1000,
-		TCPFloodPPS:         100,
-		SYNFloodPPS:         1000,
-		DNSAmplificationPPS: 1000,
-		NTPAmplificationPPS: 1000,
-		ICMPFloodPPS:        1000,
-	}
+	d.thresholds = DefaultThresholds()
+	d.thresholds.UDPFloodPPS = 1000
+	d.thresholds.TCPFloodPPS = 100
+	d.thresholds.SYNFloodPPS = 1000
+	d.thresholds.DNSAmplificationPPS = 1000
+	d.thresholds.NTPAmplificationPPS = 1000
+	d.thresholds.ICMPFloodPPS = 1000
 	d.tuning = DetectionTuning{
 		MinPPSForDecision:   50,
 		BaselineAlpha:       0.2,
@@ -137,14 +135,13 @@ func containsPattern(patterns []string, wanted string) bool {
 func TestDetectRequiresWarmupSamples(t *testing.T) {
 	a := analyzer.NewAnalyzer()
 	d := NewDetectionEngine(a, nil, nil, nil)
-	d.thresholds = AttackThresholds{
-		UDPFloodPPS:         50,
-		TCPFloodPPS:         1000,
-		SYNFloodPPS:         1000,
-		DNSAmplificationPPS: 1000,
-		NTPAmplificationPPS: 1000,
-		ICMPFloodPPS:        1000,
-	}
+	d.thresholds = DefaultThresholds()
+	d.thresholds.UDPFloodPPS = 50
+	d.thresholds.TCPFloodPPS = 1000
+	d.thresholds.SYNFloodPPS = 1000
+	d.thresholds.DNSAmplificationPPS = 1000
+	d.thresholds.NTPAmplificationPPS = 1000
+	d.thresholds.ICMPFloodPPS = 1000
 	d.tuning = DetectionTuning{
 		MinPPSForDecision:    10,
 		BaselineAlpha:        0.2,
@@ -177,14 +174,13 @@ func TestDetectRequiresWarmupSamples(t *testing.T) {
 func TestDetectRequiresAttackStreak(t *testing.T) {
 	a := analyzer.NewAnalyzer()
 	d := NewDetectionEngine(a, nil, nil, nil)
-	d.thresholds = AttackThresholds{
-		UDPFloodPPS:         100,
-		TCPFloodPPS:         1000,
-		SYNFloodPPS:         1000,
-		DNSAmplificationPPS: 1000,
-		NTPAmplificationPPS: 1000,
-		ICMPFloodPPS:        1000,
-	}
+	d.thresholds = DefaultThresholds()
+	d.thresholds.UDPFloodPPS = 100
+	d.thresholds.TCPFloodPPS = 1000
+	d.thresholds.SYNFloodPPS = 1000
+	d.thresholds.DNSAmplificationPPS = 1000
+	d.thresholds.NTPAmplificationPPS = 1000
+	d.thresholds.ICMPFloodPPS = 1000
 	d.tuning = DetectionTuning{
 		MinPPSForDecision:    10,
 		BaselineAlpha:        0.2,

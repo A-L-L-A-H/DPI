@@ -82,6 +82,21 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 		if flow.TCPFlags&0x02 != 0 {
 			stats.SYNPackets += uint64(flow.Packets)
 		}
+		if flow.TCPFlags&0x04 != 0 {
+			stats.RSTPackets += uint64(flow.Packets)
+		}
+		if flow.TCPFlags&0x10 != 0 && flow.TCPFlags&0x02 == 0 {
+			stats.ACKPackets += uint64(flow.Packets) // pure ACK
+		}
+		if flow.TCPFlags&0x01 != 0 {
+			stats.FINPackets += uint64(flow.Packets)
+		}
+		if flow.DstPort == 80 || flow.DstPort == 443 || flow.SrcPort == 80 || flow.SrcPort == 443 {
+			stats.HTTPPackets += uint64(flow.Packets)
+		}
+		if flow.DstPort == 11211 || flow.SrcPort == 11211 {
+			stats.MemcachedPkts += uint64(flow.Packets)
+		}
 	case 17: // UDP
 		stats.UDPPackets += uint64(flow.Packets)
 		if flow.SrcPort == 53 {
@@ -90,7 +105,25 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 		if flow.SrcPort == 123 {
 			stats.NTPPackets += uint64(flow.Packets)
 		}
+		if flow.SrcPort == 1900 {
+			stats.SSDPPackets += uint64(flow.Packets)
+		}
+		if flow.SrcPort == 161 || flow.SrcPort == 162 {
+			stats.SNMPPackets += uint64(flow.Packets)
+		}
+		if flow.SrcPort == 11211 {
+			stats.MemcachedPkts += uint64(flow.Packets)
+		}
+		if flow.SrcPort == 19 {
+			stats.ChargenPkts += uint64(flow.Packets)
+		}
 	}
+
+	// Small packet tracking (typical in flood attacks, avg < 64 bytes per packet)
+	if flow.Packets > 0 && uint64(flow.Bytes)/uint64(flow.Packets) < 64 {
+		stats.SmallPackets += uint64(flow.Packets)
+	}
+
 
 	now := time.Now().Unix()
 	if flow.Timestamp > 0 {
@@ -125,15 +158,49 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 		if flow.TCPFlags&0x02 != 0 {
 			dStats.SYNPackets += uint64(flow.Packets)
 		}
+		if flow.TCPFlags&0x04 != 0 {
+			dStats.RSTPackets += uint64(flow.Packets)
+		}
+		if flow.TCPFlags&0x10 != 0 && flow.TCPFlags&0x02 == 0 {
+			dStats.ACKPackets += uint64(flow.Packets) // pure ACK
+		}
+		if flow.TCPFlags&0x01 != 0 {
+			dStats.FINPackets += uint64(flow.Packets)
+		}
+		if flow.DstPort == 80 || flow.DstPort == 443 || flow.SrcPort == 80 || flow.SrcPort == 443 {
+			dStats.HTTPPackets += uint64(flow.Packets)
+		}
+		if flow.DstPort == 11211 || flow.SrcPort == 11211 {
+			dStats.MemcachedPkts += uint64(flow.Packets)
+		}
 	case 17: // UDP
 		dStats.UDPPackets += uint64(flow.Packets)
-		if flow.DstPort == 53 { // We use DstPort for destination stats context where applicable
+		// For a victim receiving amplification traffic, the packets originate from the reflector's source port
+		if flow.SrcPort == 53 {
 			dStats.DNSPackets += uint64(flow.Packets)
 		}
-		if flow.DstPort == 123 {
+		if flow.SrcPort == 123 {
 			dStats.NTPPackets += uint64(flow.Packets)
 		}
+		if flow.SrcPort == 1900 {
+			dStats.SSDPPackets += uint64(flow.Packets)
+		}
+		if flow.SrcPort == 161 || flow.SrcPort == 162 {
+			dStats.SNMPPackets += uint64(flow.Packets)
+		}
+		if flow.SrcPort == 11211 {
+			dStats.MemcachedPkts += uint64(flow.Packets)
+		}
+		if flow.SrcPort == 19 {
+			dStats.ChargenPkts += uint64(flow.Packets)
+		}
 	}
+
+	// Small packet tracking
+	if flow.Packets > 0 && uint64(flow.Bytes)/uint64(flow.Packets) < 64 {
+		dStats.SmallPackets += uint64(flow.Packets)
+	}
+
 	dStats.LastSeen = stats.LastSeen
 	ds.mu.Unlock()
 
