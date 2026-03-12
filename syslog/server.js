@@ -1,6 +1,60 @@
 import dgram from "dgram";
 import Fastify from "fastify";
 import fs from "fs";
+
+// ── Global Error Handlers ─────────────────────────────────────────────────────
+// Prevent silent process crashes that cause 501/503 errors
+
+process.on('uncaughtException', (error) => {
+  console.error('[FATAL] Uncaught Exception:', error);
+  console.error('Stack:', error.stack);
+  
+  // Attempt graceful shutdown
+  gracefulShutdown('uncaughtException');
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[FATAL] Unhandled Rejection at:', promise);
+  console.error('Reason:', reason);
+  
+  // Attempt graceful shutdown
+  gracefulShutdown('unhandledRejection');
+});
+
+// Graceful shutdown handler
+function gracefulShutdown(signal) {
+  console.log(`[SHUTDOWN] Received ${signal}, starting graceful shutdown...`);
+  
+  // Set flag to stop accepting new requests
+  isSystemReady = false;
+  
+  // Close UDP server
+  if (server) {
+    server.close(() => {
+      console.log('[SHUTDOWN] UDP server closed');
+    });
+  }
+  
+  // Close Fastify server
+  if (fastify) {
+    fastify.close(() => {
+      console.log('[SHUTDOWN] HTTP server closed');
+      process.exit(1);
+    });
+  } else {
+    process.exit(1);
+  }
+  
+  // Force exit after 10 seconds
+  setTimeout(() => {
+    console.error('[SHUTDOWN] Force exit after timeout');
+    process.exit(1);
+  }, 10000);
+}
+
+// Handle SIGTERM and SIGINT for container/systemd shutdowns
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 import { loadWebhookRules } from "./alert/webhook/webhookConfig.js";
 import {
   fireThreatEvent,
@@ -72,7 +126,10 @@ import {
   getDomainThreatSnapshot,
 } from "./domainThreats.js";
 
+// Global system state
 let isSystemReady = false;
+let fastify = null;
+let server = null;
 
 // Persistent cache for detectApp — the function is pure (same domain → same result)
 // so we can safely cache results for the lifetime of the process.
@@ -217,6 +274,40 @@ const CATEGORY_RISK_WEIGHTS = Object.freeze(
 
 const collectiveThreatPatterns = new Map();
 
+// ── LRU Cache Configuration for collectiveThreatPatterns ──────────────────────
+const COLLECTIVE_PATTERNS_MAX_SIZE = 10000; // Maximum 10k patterns
+const COLLECTIVE_PATTERNS_EVICT_COUNT = 1000; // Evict 10% when full
+
+/**
+ * LRU-style eviction for collectiveThreatPatterns to prevent memory leak.
+ * Evicts oldest entries when size limit is reached.
+ */
+function evictOldestCollectivePatterns() {
+  if (collectiveThreatPatterns.size < COLLECTIVE_PATTERNS_MAX_SIZE) {
+    return 0;
+  }
+  
+  let evicted = 0;
+  const entries = Array.from(collectiveThreatPatterns.entries());
+  
+  // Sort by lastSeen (oldest first) for more intelligent eviction
+  entries.sort((a, b) => {
+    const aTime = Date.parse(a[1].lastSeen || '1970-01-01');
+    const bTime = Date.parse(b[1].lastSeen || '1970-01-01');
+    return aTime - bTime;
+  });
+  
+  // Evict oldest entries
+  for (let i = 0; i < COLLECTIVE_PATTERNS_EVICT_COUNT && i < entries.length; i++) {
+    const [key] = entries[i];
+    collectiveThreatPatterns.delete(key);
+    evicted++;
+  }
+  
+  console.log(`[memory] Evicted ${evicted} old collective threat patterns (size: ${collectiveThreatPatterns.size})`);
+  return evicted;
+}
+
 function scoreToThreatLevel(score) {
   return score >= 85
     ? "Critical"
@@ -257,12 +348,19 @@ function applyCollectiveThreatRisk(risk, context) {
   let record = collectiveThreatPatterns.get(patternKey);
   const nowIso = new Date().toISOString();
   if (!record) {
+    // Check if we need to evict before adding new entry
+    evictOldestCollectivePatterns();
+    
     record = {
       clients: new Set(),
       totalHits: 0,
       firstSeen: nowIso,
       lastSeen: nowIso,
     };
+    collectiveThreatPatterns.set(patternKey, record);
+  } else {
+    // Move to end for LRU (delete and re-add)
+    collectiveThreatPatterns.delete(patternKey);
     collectiveThreatPatterns.set(patternKey, record);
   }
 
@@ -470,7 +568,23 @@ import redis, {
   incrHashField,
 } from "./redis.js";
 
-const fastify = Fastify({ logger: true });
+fastify = Fastify({ logger: true });
+
+// Add Fastify error handler
+fastify.setErrorHandler((error, request, reply) => {
+  console.error('[HTTP] Request error:', error);
+  console.error('Request URL:', request.url);
+  console.error('Request method:', request.method);
+  
+  // Send appropriate error response
+  const statusCode = error.statusCode || 500;
+  reply.status(statusCode).send({
+    error: true,
+    code: statusCode,
+    message: error.message || 'Internal Server Error',
+    timestamp: new Date().toISOString()
+  });
+});
 
 // Initialize MaxMind databases & helpers (moved to ./utils.js)
 await initMaxMind();
@@ -1038,7 +1152,7 @@ fastify.get("/api/v1/redis/clear", async (req, reply) => {
 });
 
 // ====== UDP Listener ======
-const server = dgram.createSocket("udp4");
+server = dgram.createSocket("udp4");
 
 // Load senderHosts and ignoredDomains from their module (senderHosts.js)
 loadSenderHosts();
@@ -1119,6 +1233,7 @@ function getCachedSizes() {
     cachedSizes.pendingSize =
       roughSizeOfObject(pendingQueries) + pendingQueries.size * 50;
     cachedSizes.geoCacheSize = roughSizeOfObject(geoCache);
+    cachedSizes.collectivePatternsSize = roughSizeOfObject(collectiveThreatPatterns);
     cachedSizes.computedAt = now;
   }
   return cachedSizes;
@@ -1190,6 +1305,9 @@ setInterval(() => {
     console.log(
       `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}, collectivePatterns=${removedCollectivePatterns}`,
     );
+    console.log(
+      `[memory] Current sizes: realtimeSummary=${Object.keys(realtimeSummary).length}, srcIPSummary=${Object.keys(srcIPSummary).length}, collectivePatterns=${collectiveThreatPatterns.size}`,
+    );
   }
 }, SUMMARY_CLEANUP_INTERVAL_MS); // every 10 minutes
 
@@ -1221,6 +1339,15 @@ if (redis) {
     5 * 60 * 1000,
   ); // every 5 minutes
 }
+
+// Add error handler for UDP server
+server.on("error", (err) => {
+  console.error("[UDP] Server error:", err);
+  if (err.code === 'EADDRINUSE') {
+    console.error(`[UDP] Port ${UDP_PORT} is already in use`);
+    gracefulShutdown('UDP_PORT_IN_USE');
+  }
+});
 
 server.on("message", (msg, rinfo) => {
   const log = msg.toString().trim();
@@ -1587,10 +1714,16 @@ server.on("message", (msg, rinfo) => {
   }
 });
 
-await new Promise((resolve) => {
+await new Promise((resolve, reject) => {
   server.bind(UDP_PORT, () => {
     console.log(`DNS Syslog listener running on UDP ${UDP_PORT}`);
     resolve();
+  });
+  
+  // Handle bind errors
+  server.on('error', (err) => {
+    console.error(`[UDP] Failed to bind to port ${UDP_PORT}:`, err);
+    reject(err);
   });
 });
 
@@ -2372,6 +2505,41 @@ fastify.get("/api/v1/unmapped-asns", async (request, reply) => {
   };
 });
 
+// Collective threat patterns monitoring endpoint
+fastify.get("/api/v1/collective-patterns", async (request, reply) => {
+  const limit = parseInt(request.query.limit) || 100;
+  const sortBy = request.query.sortBy || 'clients'; // 'clients', 'hits', 'lastSeen'
+  
+  const patterns = Array.from(collectiveThreatPatterns.entries()).map(([key, record]) => ({
+    pattern: key,
+    uniqueClients: record.clients.size,
+    totalHits: record.totalHits,
+    firstSeen: record.firstSeen,
+    lastSeen: record.lastSeen,
+    clients: Array.from(record.clients).slice(0, 10) // Show first 10 clients only
+  }));
+  
+  // Sort patterns
+  patterns.sort((a, b) => {
+    switch (sortBy) {
+      case 'hits':
+        return b.totalHits - a.totalHits;
+      case 'lastSeen':
+        return new Date(b.lastSeen) - new Date(a.lastSeen);
+      case 'clients':
+      default:
+        return b.uniqueClients - a.uniqueClients;
+    }
+  });
+  
+  return {
+    totalPatterns: collectiveThreatPatterns.size,
+    maxSize: COLLECTIVE_PATTERNS_MAX_SIZE,
+    memoryUsage: `${((collectiveThreatPatterns.size / COLLECTIVE_PATTERNS_MAX_SIZE) * 100).toFixed(1)}%`,
+    patterns: patterns.slice(0, limit)
+  };
+});
+
 // Memory & stats endpoint — comprehensive dashboard data
 fastify.get("/api/v1/stats", async (request, reply) => {
   return buildStatsPayload({
@@ -2463,9 +2631,13 @@ fastify.get("/api/v1/category/:category/domains", async (request, reply) => {
 // ── Webhook management routes ──────────────────────────────────────────────────
 registerWebhookRoutes(fastify);
 
-// Start Fastify
+// Start Fastify with proper error handling
 fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
-  if (err) throw err;
+  if (err) {
+    console.error('[HTTP] Failed to start Fastify server:', err);
+    gracefulShutdown('FASTIFY_START_ERROR');
+    return;
+  }
   console.log(`Fastify API running at ${address}`);
   isSystemReady = true;
   console.log(`[system] All processes finished. System is ready.`);

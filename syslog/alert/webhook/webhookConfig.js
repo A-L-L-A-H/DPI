@@ -226,6 +226,24 @@ export function markFired(id) {
   if (rule) rule._lastFiredAt = Date.now();
 }
 
+/**
+ * Check if a rule has been attempted recently (for spam prevention).
+ * This is separate from cooldown - prevents rapid retry attempts.
+ */
+export function isRecentlyAttempted(rule) {
+  if (!rule._lastAttemptAt) return false;
+  // Prevent attempts more than once per 10 seconds to avoid spam
+  return Date.now() - rule._lastAttemptAt < 10_000;
+}
+
+/**
+ * Record that a rule delivery was attempted (regardless of success).
+ */
+export function markAttempted(id) {
+  const rule = _rules.get(id);
+  if (rule) rule._lastAttemptAt = Date.now();
+}
+
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
 function _generateId() {

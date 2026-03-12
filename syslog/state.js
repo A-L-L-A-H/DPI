@@ -101,5 +101,6 @@ export const cachedSizes = {
   summarySize: 0,
   pendingSize: 0,
   geoCacheSize: 0,
+  collectivePatternsSize: 0,
   computedAt: 0,
 };

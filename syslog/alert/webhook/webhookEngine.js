@@ -32,6 +32,8 @@ import {
   getAllRules,
   isOnCooldown,
   markFired,
+  isRecentlyAttempted,
+  markAttempted,
 } from "./webhookConfig.js";
 
 import { sendWebhook } from "./webhookSender.js";
@@ -153,10 +155,10 @@ export function fireEvent(event, data) {
   for (const rule of rules) {
     if (!matchesRule(rule, event, data)) continue;
     if (isOnCooldown(rule)) continue;
+    if (isRecentlyAttempted(rule)) continue; // Prevent spam attempts
 
-    // Mark fired immediately (before async delivery) so concurrent events
-    // in the same tick don't bypass the cooldown window.
-    markFired(rule.id);
+    // Mark attempt immediately to prevent rapid retries
+    markAttempted(rule.id);
 
     const payload = buildPayload(event, data, rule);
 
@@ -168,10 +170,14 @@ export function fireEvent(event, data) {
             `[webhookEngine] Rule "${rule.name}" (${rule.type}) delivery failed:`,
             result.error || `HTTP ${result.status}`,
           );
+          // Don't mark as fired if delivery failed - allow retry on next matching event
+          // (but attempt tracking prevents immediate spam)
         } else {
           console.log(
             `[webhookEngine] Rule "${rule.name}" (${rule.type}) fired for event="${event}"`,
           );
+          // Only mark fired after successful delivery to activate cooldown
+          markFired(rule.id);
         }
       })
       .catch((e) => {
@@ -179,6 +185,8 @@ export function fireEvent(event, data) {
           `[webhookEngine] Unexpected error in rule "${rule.name}":`,
           e.message,
         );
+        // Don't mark as fired if delivery failed - allow retry on next matching event
+        // (but attempt tracking prevents immediate spam)
       });
   }
 }
