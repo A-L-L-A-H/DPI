@@ -1311,33 +1311,88 @@ setInterval(() => {
   }
 }, SUMMARY_CLEANUP_INTERVAL_MS); // every 10 minutes
 
-// ====== Redis Sync ======
+// ====== Redis Sync with Retry Mechanism ======
 if (redis) {
-  setInterval(
-    async () => {
+  let consecutiveFailures = 0;
+  const MAX_CONSECUTIVE_FAILURES = 3;
+  let isRedisHealthy = true;
+  
+  async function syncToRedisWithRetry(maxRetries = 3) {
+    let attempt = 0;
+    
+    while (attempt < maxRetries) {
       try {
-        console.log("[redis] syncing summaries to redis...");
+        console.log(`[redis] syncing summaries to redis... (attempt ${attempt + 1}/${maxRetries})`);
+        
+        // Check Redis connection health first
+        await redis.ping();
+        
+        let syncedCount = 0;
         for (const [senderIP, summary] of Object.entries(realtimeSummary)) {
           await saveToHashWithTTL(
             `summary:sender:${senderIP}`,
             summary,
             REDIS_SUMMARY_TTL_SECONDS,
           );
+          syncedCount++;
         }
-        // srcIPSummary can be very large, maybe only sync the most active ones?
-        // For now, let's just sync everything or skip if too large.
-        // let count = 0;
-        // for (const [srcIP, summary] of Object.entries(srcIPSummary)) {
-        //   await saveToHash(`summary:client:${srcIP}`, summary);
-        //   if (++count > 1000) break;
-        // }
-        console.log("[redis] sync completed");
+        
+        // Sync global counters
+        await redis.hmset('stats:global', {
+          totalQueries: globalCounters.totalQueriesAllTime,
+          totalThreats: globalCounters.totalThreatsAllTime,
+          totalThreatenedQueries: globalCounters.totalThreatenedQueriesAllTime,
+          lastSync: new Date().toISOString()
+        });
+        
+        console.log(`[redis] sync completed successfully (${syncedCount} summaries)`);
+        
+        // Reset failure counter on success
+        if (consecutiveFailures > 0) {
+          console.log(`[redis] connection recovered after ${consecutiveFailures} failures`);
+          consecutiveFailures = 0;
+          isRedisHealthy = true;
+        }
+        
+        return true;
       } catch (e) {
-        console.error("[redis] sync failed:", e.message);
+        attempt++;
+        console.error(`[redis] sync failed (attempt ${attempt}/${maxRetries}):`, e.message);
+        
+        if (attempt < maxRetries) {
+          // Exponential backoff: 1s, 2s, 4s
+          const backoffMs = Math.min(1000 * Math.pow(2, attempt - 1), 5000);
+          console.log(`[redis] retrying in ${backoffMs}ms...`);
+          await new Promise(resolve => setTimeout(resolve, backoffMs));
+        }
       }
+    }
+    
+    // All retries failed
+    consecutiveFailures++;
+    
+    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && isRedisHealthy) {
+      console.error(`[redis] CRITICAL: ${consecutiveFailures} consecutive sync failures - marking Redis as unhealthy`);
+      isRedisHealthy = false;
+    }
+    
+    return false;
+  }
+  
+  // Periodic sync with retry
+  setInterval(
+    async () => {
+      await syncToRedisWithRetry(3);
     },
     5 * 60 * 1000,
   ); // every 5 minutes
+  
+  // Expose Redis health status
+  global.getRedisHealth = () => ({
+    healthy: isRedisHealthy,
+    consecutiveFailures,
+    connected: redis.status === 'ready'
+  });
 }
 
 // Add error handler for UDP server
@@ -1727,19 +1782,49 @@ await new Promise((resolve, reject) => {
   });
 });
 
+// ── Pending Queries Configuration ─────────────────────────────────────────────
+const PENDING_QUERIES_MAX_SIZE = 50000; // Maximum 50k pending queries
+const PENDING_QUERIES_WARN_SIZE = 40000; // Warning threshold at 80%
+
 // Auto-cleanup stale pending queries (older than Configured TTL)
+// Enhanced with size monitoring and aggressive cleanup under pressure
 
 setInterval(() => {
   const now = Date.now();
   let cleaned = 0;
+  const currentSize = pendingQueries.size;
+  
+  // Aggressive cleanup if approaching size limit
+  const isUnderPressure = currentSize > PENDING_QUERIES_WARN_SIZE;
+  const cleanupThreshold = isUnderPressure ? PENDING_TTL_MS / 2 : PENDING_TTL_MS;
+  
   for (const [id, data] of pendingQueries.entries()) {
-    if (now - data.ts > PENDING_TTL_MS) {
+    if (now - data.ts > cleanupThreshold) {
       pendingQueries.delete(id);
       cleaned++;
     }
   }
+  
+  // Emergency cleanup: remove oldest entries if still over limit
+  if (pendingQueries.size > PENDING_QUERIES_MAX_SIZE) {
+    const entries = Array.from(pendingQueries.entries());
+    entries.sort((a, b) => a[1].ts - b[1].ts); // Sort by timestamp (oldest first)
+    
+    const toRemove = pendingQueries.size - PENDING_QUERIES_WARN_SIZE;
+    for (let i = 0; i < toRemove && i < entries.length; i++) {
+      pendingQueries.delete(entries[i][0]);
+      cleaned++;
+    }
+    console.warn(`[cleanup] EMERGENCY: Removed ${toRemove} oldest pending queries (size was ${currentSize})`);
+  }
+  
   if (cleaned > 0) {
-    console.log(`[cleanup] Removed ${cleaned} stale pending queries`);
+    console.log(`[cleanup] Removed ${cleaned} stale pending queries (size: ${currentSize} -> ${pendingQueries.size})`);
+  }
+  
+  // Warning if still high
+  if (pendingQueries.size > PENDING_QUERIES_WARN_SIZE) {
+    console.warn(`[cleanup] WARNING: Pending queries size is high: ${pendingQueries.size}/${PENDING_QUERIES_MAX_SIZE}`);
   }
 }, PENDING_CLEANUP_INTERVAL_MS); // run every 30 seconds
 
@@ -1754,11 +1839,57 @@ fastify.get("/health", (request, reply) => {
       timestamp: new Date().toISOString(),
     });
   }
-
-  reply.code(200).send({
-    status: "ok",
+  
+  const mem = process.memoryUsage();
+  const pendingSize = pendingQueries.size;
+  const pendingHealthy = pendingSize < PENDING_QUERIES_WARN_SIZE;
+  const collectivePatternsSize = collectiveThreatPatterns.size;
+  const collectivePatternsHealthy = collectivePatternsSize < COLLECTIVE_PATTERNS_MAX_SIZE * 0.9;
+  
+  // Get Redis health if available
+  let redisHealth = { healthy: true, connected: false };
+  if (typeof global.getRedisHealth === 'function') {
+    redisHealth = global.getRedisHealth();
+  }
+  
+  // Overall health status
+  const isHealthy = pendingHealthy && collectivePatternsHealthy && (redisHealth.healthy || !redis);
+  const statusCode = isHealthy ? 200 : 503;
+  
+  reply.code(statusCode).send({
+    status: isHealthy ? "healthy" : "degraded",
     uptime: formatUptime(process.uptime()),
     timestamp: new Date().toISOString(),
+    memory: {
+      heapUsed: formatBytes(mem.heapUsed),
+      heapTotal: formatBytes(mem.heapTotal),
+      heapUsedPercent: ((mem.heapUsed / mem.heapTotal) * 100).toFixed(1) + '%',
+      rss: formatBytes(mem.rss)
+    },
+    pendingQueries: {
+      size: pendingSize,
+      maxSize: PENDING_QUERIES_MAX_SIZE,
+      healthy: pendingHealthy,
+      utilizationPercent: ((pendingSize / PENDING_QUERIES_MAX_SIZE) * 100).toFixed(1) + '%'
+    },
+    collectivePatterns: {
+      size: collectivePatternsSize,
+      maxSize: COLLECTIVE_PATTERNS_MAX_SIZE,
+      healthy: collectivePatternsHealthy,
+      utilizationPercent: ((collectivePatternsSize / COLLECTIVE_PATTERNS_MAX_SIZE) * 100).toFixed(1) + '%'
+    },
+    redis: redis ? {
+      enabled: true,
+      healthy: redisHealth.healthy,
+      connected: redisHealth.connected,
+      consecutiveFailures: redisHealth.consecutiveFailures
+    } : {
+      enabled: false
+    },
+    summaries: {
+      senders: Object.keys(realtimeSummary).length,
+      srcIPs: Object.keys(srcIPSummary).length
+    }
   });
 });
 
