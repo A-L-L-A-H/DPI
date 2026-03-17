@@ -7,9 +7,10 @@ import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.join(__dirname, '../..');
 
 // Load environment variables from .env
-dotenv.config({ path: path.join(__dirname, ".env") });
+dotenv.config({ path: path.join(rootDir, ".env") });
 
 // ── Redis Configuration ───────────────────────────────────────────────────────
 export const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
@@ -30,18 +31,18 @@ export const API_HOST = "0.0.0.0";
 export const UDP_PORT = 514;
 
 // ── File Paths ────────────────────────────────────────────────────────────────
-export const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+export const DATA_DIR = process.env.DATA_DIR || path.join(rootDir, "data");
 export const SENDER_HOSTS_FILE = path.join(DATA_DIR, "senderHosts.json");
 export const IGNORED_DOMAINS_FILE = path.join(DATA_DIR, "ignoredDomains.json");
 
-export const MAXMIND_COUNTRY_DB = "GeoLite2-Country.mmdb";
-export const MAXMIND_CITY_DB = "GeoLite2-City.mmdb";
-export const MAXMIND_ASN_DB = "GeoLite2-ASN.mmdb";
+export const MAXMIND_COUNTRY_DB = "src/database/GeoLite2-Country.mmdb";
+export const MAXMIND_CITY_DB = "src/database/GeoLite2-City.mmdb";
+export const MAXMIND_ASN_DB = "src/database/GeoLite2-ASN.mmdb";
 
-export const BLOCKLIST_DIR = path.join(__dirname, "blocklists");
+export const BLOCKLIST_DIR = path.join(rootDir, "blocklists");
 export const BLOCKLIST_CACHE_DIR = path.join(BLOCKLIST_DIR, "cache");
 export const BLOCKLIST_SOURCES_FILE = path.join(BLOCKLIST_DIR, "sources.json");
-export const INDEX_PAGE_HTML = path.join(__dirname, "public", "index.html");
+export const INDEX_PAGE_HTML = path.join(rootDir, "public", "index.html");
 
 // ── Threat Categories & Domain Feed URLs ──────────────────────────────────────
 

@@ -149,7 +149,7 @@ export async function loadDomainThreats() {
 
   // 5. Load Manual Threats from extra.json
   try {
-    const extraPath = path.join(__dirname, 'extra.json');
+    const extraPath = path.join(__dirname, '../../data/extra.json');
     if (fs.existsSync(extraPath)) {
       const extraRaw = fs.readFileSync(extraPath, 'utf8');
       const extraArr = JSON.parse(extraRaw);

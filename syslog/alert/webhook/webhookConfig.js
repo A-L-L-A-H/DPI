@@ -51,7 +51,7 @@
 
 import fs from "fs";
 import path from "path";
-import { WEBHOOK_FILE } from "../../config.js";
+import { WEBHOOK_FILE } from "../../src/modules/config.js";
 
 const WEBHOOKS_FILE = WEBHOOK_FILE;
 

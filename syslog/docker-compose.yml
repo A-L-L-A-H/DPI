@@ -1,0 +1,77 @@
+version: '3.8'
+
+services:
+  # Main application service
+  syslog-app:
+    build: .
+    container_name: syslog-dns-analyzer
+    ports:
+      - "3000:3000"     # HTTP API port
+      - "514:514/udp"   # UDP syslog port
+    environment:
+      - NODE_ENV=production
+      - API_PORT=3000
+      - API_HOST=0.0.0.0
+      - UDP_PORT=514
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      # Mount data directory for persistent storage
+      - ./data:/app/data
+      # Mount blocklists cache for persistent storage
+      - ./blocklists/cache:/app/blocklists/cache
+      # Optional: Mount logs directory
+      - ./logs:/app/logs
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - syslog-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Redis service for caching and data persistence
+  redis:
+    image: redis:7-alpine
+    container_name: syslog-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+      - ./redis.conf:/usr/local/etc/redis/redis.conf
+    command: redis-server /usr/local/etc/redis/redis.conf
+    restart: unless-stopped
+    networks:
+      - syslog-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Optional: Redis Commander for Redis management UI
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: syslog-redis-ui
+    ports:
+      - "8081:8081"
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - syslog-network
+    profiles:
+      - tools
+
+volumes:
+  redis-data:
+    driver: local
+
+networks:
+  syslog-network:
+    driver: bridge

@@ -68,8 +68,8 @@ import {
   validateFingerprints,
   loadManualFingerprints,
   manualDomainStore,
-} from "./fingerprints.js";
-import { buildStatsPayload } from "./statsBuilder.js";
+} from "./src/modules/fingerprints.js";
+import { buildStatsPayload } from "./src/modules/statsBuilder.js";
 import {
   pendingQueries,
   realtimeSummary,
@@ -84,7 +84,7 @@ import {
   globalCounters,
   startTime,
   cachedSizes,
-} from "./state.js";
+} from "./src/modules/state.js";
 import {
   senderHosts,
   loadSenderHosts,
@@ -94,12 +94,12 @@ import {
   saveIgnoredDomains,
   isDomainIgnored,
   formatUptime,
-} from "./senderHosts.js";
+} from "./src/modules/senderHosts.js";
 import {
   tickTimeSeries,
   tickThreatTimeSeries,
   tickCategoryTimeSeries,
-} from "./timeseries.js";
+} from "./src/modules/timeseries.js";
 import {
   API_PORT,
   API_HOST,
@@ -117,14 +117,14 @@ import {
   DETECT_APP_CACHE_MAX_SIZE,
   DETECT_APP_CACHE_EVICT_COUNT,
   REDIS_SUMMARY_TTL_SECONDS,
-} from "./config.js";
+} from "./src/modules/config.js";
 
 import {
   loadDomainThreats,
   checkDomain,
   getDomainSummary,
   getDomainThreatSnapshot,
-} from "./domainThreats.js";
+} from "./src/modules/domainThreats.js";
 
 // Global system state
 let isSystemReady = false;
@@ -224,7 +224,7 @@ export function clearDetectAppCache() {
   console.log("[server] detectApp cache cleared.");
 }
 
-function detectAppCached(domain) {
+export function detectAppCached(domain) {
   let result = _detectAppCache.get(domain);
   if (!result) {
     result = detectApp(domain);
@@ -642,13 +642,13 @@ import {
   checkThreat,
   getBlocklistSummary,
   getBlocklistsSnapshot,
-} from "./utils.js";
+} from "./src/modules/utils.js";
 import redis, {
   saveToHash,
   saveToHashWithTTL,
   loadFromHash,
   incrHashField,
-} from "./redis.js";
+} from "./src/modules/redis.js";
 
 fastify = Fastify({ logger: true });
 

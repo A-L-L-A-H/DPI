@@ -9,7 +9,7 @@ export let manualDomainStore = new Map();
 
 export function loadManualFingerprints() {
   try {
-    const extraPath = path.join(__dirname, 'extra.json');
+    const extraPath = path.join(__dirname, '../../data/extra.json');
     if (fs.existsSync(extraPath)) {
       const extraRaw = fs.readFileSync(extraPath, 'utf8');
       const extraArr = JSON.parse(extraRaw);
