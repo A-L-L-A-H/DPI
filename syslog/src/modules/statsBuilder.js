@@ -70,8 +70,7 @@
  */
 
 import { lookupGeo, formatBytes, getBlocklistSummary } from "./utils.js";
-import { getAsnInfo } from "./fingerprints.js";
-import { detectAppCached } from "../../server.js";
+import { getAsnInfo, detectAppCached } from "./fingerprints.js";
 import { getDomainSummary } from "./domainThreats.js";
 import { formatUptime } from "./senderHosts.js";
 

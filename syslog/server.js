@@ -68,6 +68,9 @@ import {
   validateFingerprints,
   loadManualFingerprints,
   manualDomainStore,
+  detectAppCached,
+  clearDetectAppCache,
+  getDetectAppCacheSize,
 } from "./src/modules/fingerprints.js";
 import { buildStatsPayload } from "./src/modules/statsBuilder.js";
 import {
@@ -179,8 +182,8 @@ function emergencyCleanup() {
   }
   
   // Clear detect app cache
-  if (_detectAppCache.size > 1000) {
-    _detectAppCache.clear();
+  if (getDetectAppCacheSize() > 1000) {
+    clearDetectAppCache();
     console.warn('[memory] Emergency: Cleared detect app cache');
   }
   
@@ -213,77 +216,6 @@ function checkUDPRateLimit(srcIP) {
   }
   
   return record.count <= UDP_RATE_LIMIT;
-}
-// so we can safely cache results for the lifetime of the process.
-// This eliminates repeated fingerprint scanning for the same domain across all
-// hot-path processing and every stats request.
-const _detectAppCache = new Map(); // domain -> { app, category }
-
-export function clearDetectAppCache() {
-  _detectAppCache.clear();
-  console.log("[server] detectApp cache cleared.");
-}
-
-export function detectAppCached(domain) {
-  let result = _detectAppCache.get(domain);
-  if (!result) {
-    result = detectApp(domain);
-
-    // If native fingerprint leaves app as null, check if it's a known threat
-    if (!result.app) {
-      const threats = checkDomain(domain);
-      if (threats && threats.length > 0) {
-        const topThreat = threats[0];
-        let appName = "Threats (Feed)";
-        let catName = "Threats";
-
-        // Mapping feed keys to friendly identities
-        if (topThreat === "adult_content") {
-          appName = "Pornography (Feed Match)";
-          catName = "Threats";
-        } else if (
-          ["malware_domain", "c2_botnet", "ransomware"].includes(topThreat)
-        ) {
-          appName = "Malware (Feed)";
-          catName = "Threats";
-        } else if (
-          ["phishing_domain", "openphish", "scam"].includes(topThreat)
-        ) {
-          appName = "Phishing/Scam (Feed)";
-          catName = "Threats";
-        } else if (topThreat === "cryptomining") {
-          appName = "Cryptomining (Feed)";
-          catName = "Threats";
-        } else if (topThreat === "stalkerware") {
-          appName = "Spyware (Feed)";
-          catName = "Threats";
-        } else if (topThreat === "spam_domain") {
-          appName = "Spam (Feed)";
-          catName = "Threats";
-        } else if (
-          ["tracking_ads", "easyprivacy", "onehosts_xtra"].includes(topThreat)
-        ) {
-          appName = "Ads/Tracking (Feed)";
-          catName = "Advertising & Analytics";
-        }
-
-        result = {
-          app: appName,
-          category: catName,
-        };
-      }
-    }
-
-    if (_detectAppCache.size >= DETECT_APP_CACHE_MAX_SIZE) {
-      let evicted = 0;
-      for (const key of _detectAppCache.keys()) {
-        _detectAppCache.delete(key);
-        if (++evicted >= DETECT_APP_CACHE_EVICT_COUNT) break;
-      }
-    }
-    _detectAppCache.set(domain, result);
-  }
-  return result;
 }
 
 function buildWeightedMap(keys, defaultWeight, overrides) {
@@ -766,14 +698,14 @@ fastify.post("/api/v1/system/emergency-cleanup", async (req, reply) => {
     const beforeMem = process.memoryUsage();
     const beforePending = pendingQueries.size;
     const beforePatterns = collectiveThreatPatterns.size;
-    const beforeDetectCache = _detectAppCache.size;
+    const beforeDetectCache = getDetectAppCacheSize();
     
     emergencyCleanup();
     
     const afterMem = process.memoryUsage();
     const afterPending = pendingQueries.size;
     const afterPatterns = collectiveThreatPatterns.size;
-    const afterDetectCache = _detectAppCache.size;
+    const afterDetectCache = getDetectAppCacheSize();
     
     return {
       ok: true,
@@ -2076,7 +2008,7 @@ fastify.get("/health", (request, reply) => {
     },
     redis: redisHealth,
     caches: {
-      detectApp: _detectAppCache.size,
+      detectApp: getDetectAppCacheSize(),
       geoCache: geoCache ? geoCache.size : 0
     }
   });

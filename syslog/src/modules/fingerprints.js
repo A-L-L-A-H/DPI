@@ -1,11 +1,87 @@
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { checkDomain } from './domainThreats.js';
+import { DETECT_APP_CACHE_MAX_SIZE, DETECT_APP_CACHE_EVICT_COUNT } from './config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Memory to hold manual overrides from extra.json: domain -> { app, category }
 export let manualDomainStore = new Map();
+
+// Cache for detectApp results to avoid repeated fingerprint scanning
+const _detectAppCache = new Map(); // domain -> { app, category }
+
+export function clearDetectAppCache() {
+  _detectAppCache.clear();
+  console.log("[fingerprints] detectApp cache cleared.");
+}
+
+export function getDetectAppCacheSize() {
+  return _detectAppCache.size;
+}
+
+export function detectAppCached(domain) {
+  let result = _detectAppCache.get(domain);
+  if (!result) {
+    result = detectApp(domain);
+
+    // If native fingerprint leaves app as null, check if it's a known threat
+    if (!result.app) {
+      const threats = checkDomain(domain);
+      if (threats && threats.length > 0) {
+        const topThreat = threats[0];
+        let appName = "Threats (Feed)";
+        let catName = "Threats";
+
+        // Mapping feed keys to friendly identities
+        if (topThreat === "adult_content") {
+          appName = "Pornography (Feed Match)";
+          catName = "Threats";
+        } else if (
+          ["malware_domain", "c2_botnet", "ransomware"].includes(topThreat)
+        ) {
+          appName = "Malware (Feed)";
+          catName = "Threats";
+        } else if (
+          ["phishing_domain", "openphish", "scam"].includes(topThreat)
+        ) {
+          appName = "Phishing/Scam (Feed)";
+          catName = "Threats";
+        } else if (topThreat === "cryptomining") {
+          appName = "Cryptomining (Feed)";
+          catName = "Threats";
+        } else if (topThreat === "stalkerware") {
+          appName = "Spyware (Feed)";
+          catName = "Threats";
+        } else if (topThreat === "spam_domain") {
+          appName = "Spam (Feed)";
+          catName = "Threats";
+        } else if (
+          ["tracking_ads", "easyprivacy", "onehosts_xtra"].includes(topThreat)
+        ) {
+          appName = "Ads/Tracking (Feed)";
+          catName = "Advertising & Analytics";
+        }
+
+        result = {
+          app: appName,
+          category: catName,
+        };
+      }
+    }
+
+    if (_detectAppCache.size >= DETECT_APP_CACHE_MAX_SIZE) {
+      let evicted = 0;
+      for (const key of _detectAppCache.keys()) {
+        _detectAppCache.delete(key);
+        if (++evicted >= DETECT_APP_CACHE_EVICT_COUNT) break;
+      }
+    }
+    _detectAppCache.set(domain, result);
+  }
+  return result;
+}
 
 export function loadManualFingerprints() {
   try {
