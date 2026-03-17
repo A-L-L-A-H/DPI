@@ -8,6 +8,14 @@ services:
       - "514:514/udp"
     volumes:
       - syslog_data:/app/data
+    environment:
+      - NODE_OPTIONS=--max-old-space-size=1024
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G
+        reservations:
+          memory: 512M
     command: pnpm start
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
