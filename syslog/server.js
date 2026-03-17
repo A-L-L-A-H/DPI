@@ -2921,15 +2921,17 @@ fastify.get("/api/v1/category/:category/domains", async (request, reply) => {
 // ── Webhook management routes ──────────────────────────────────────────────────
 registerWebhookRoutes(fastify);
 
-console.log("[startup] Starting Fastify server...");
-
-// Start Fastify with proper error handling
-try {
-  await fastify.listen({ port: API_PORT, host: API_HOST });
-  console.log(`[startup] Fastify API running at http://${API_HOST}:${API_PORT}`);
-  isSystemReady = true;
-  console.log(`[startup] System is now ready and healthy!`);
-} catch (err) {
-  console.error('[HTTP] Failed to start Fastify server:', err);
-  gracefulShutdown('FASTIFY_START_ERROR');
-}
+// Wrap startup in async IIFE to ensure proper execution
+(async () => {
+  try {
+    console.log("[startup] Starting Fastify server...");
+    
+    await fastify.listen({ port: API_PORT, host: API_HOST });
+    console.log(`[startup] Fastify API running at http://${API_HOST}:${API_PORT}`);
+    isSystemReady = true;
+    console.log(`[startup] System is now ready and healthy!`);
+  } catch (err) {
+    console.error('[HTTP] Failed to start Fastify server:', err);
+    gracefulShutdown('FASTIFY_START_ERROR');
+  }
+})();
