@@ -1291,64 +1291,78 @@ loadWebhookRules();
 // Load global counters from Redis
 if (redis) {
   try {
-    const globalStats = (await redis.hgetall("stats:global")) || {};
-    globalCounters.totalQueriesAllTime = parseInt(
-      globalStats.totalQueries || 0,
-    );
-    globalCounters.totalThreatsAllTime = parseInt(
-      globalStats.totalThreats || 0,
-    );
-    globalCounters.totalThreatenedQueriesAllTime = parseInt(
-      globalStats.totalThreatenedQueries || 0,
-    );
-    console.log(
-      `[redis] loaded global stats: queries=${globalCounters.totalQueriesAllTime}, threats=${globalCounters.totalThreatsAllTime}, threatenedQueries=${globalCounters.totalThreatenedQueriesAllTime}`,
-    );
+    // Clear Redis on startup if configured
+    if (process.env.CLEAR_REDIS_ON_START === 'true') {
+      console.log('[redis] CLEAR_REDIS_ON_START=true, clearing Redis database...');
+      await redis.flushdb();
+      console.log('[redis] Redis database cleared successfully');
+      
+      // Reset in-memory counters
+      globalCounters.totalQueriesAllTime = 0;
+      globalCounters.totalThreatsAllTime = 0;
+      globalCounters.totalThreatenedQueriesAllTime = 0;
+      console.log('[redis] In-memory counters reset');
+    } else {
+      // Load existing data from Redis
+      const globalStats = (await redis.hgetall("stats:global")) || {};
+      globalCounters.totalQueriesAllTime = parseInt(
+        globalStats.totalQueries || 0,
+      );
+      globalCounters.totalThreatsAllTime = parseInt(
+        globalStats.totalThreats || 0,
+      );
+      globalCounters.totalThreatenedQueriesAllTime = parseInt(
+        globalStats.totalThreatenedQueries || 0,
+      );
+      console.log(
+        `[redis] loaded global stats: queries=${globalCounters.totalQueriesAllTime}, threats=${globalCounters.totalThreatsAllTime}, threatenedQueries=${globalCounters.totalThreatenedQueriesAllTime}`,
+      );
 
-    // Load realtimeSummary from Redis using SCAN (non-blocking)
-    let cursor = "0";
-    const match = "summary:sender:*";
-    do {
-      const res = await redis.scan(cursor, "MATCH", match, "COUNT", 500);
-      cursor = res[0];
-      const keys = res[1] || [];
-      for (const key of keys) {
-        const senderIP = String(key).replace("summary:sender:", "");
-        const data = await loadFromHash(key);
-        if (data) {
-          if (data.srcIPThreats) {
-            for (const st of Object.values(data.srcIPThreats)) {
-              if (!(st.domains instanceof Set)) {
-                try {
-                  if (st.domains && typeof st.domains[Symbol.iterator] === "function") {
-                    st.domains = new Set(st.domains);
-                  } else {
+      // Load realtimeSummary from Redis using SCAN (non-blocking)
+      let cursor = "0";
+      const match = "summary:sender:*";
+      do {
+        const res = await redis.scan(cursor, "MATCH", match, "COUNT", 500);
+        cursor = res[0];
+        const keys = res[1] || [];
+        for (const key of keys) {
+          const senderIP = String(key).replace("summary:sender:", "");
+          const data = await loadFromHash(key);
+          if (data) {
+            if (data.srcIPThreats) {
+              for (const st of Object.values(data.srcIPThreats)) {
+                if (!(st.domains instanceof Set)) {
+                  try {
+                    if (st.domains && typeof st.domains[Symbol.iterator] === "function") {
+                      st.domains = new Set(st.domains);
+                    } else {
+                      st.domains = new Set();
+                    }
+                  } catch {
                     st.domains = new Set();
                   }
-                } catch {
-                  st.domains = new Set();
                 }
-              }
-              if (!(st.ips instanceof Set)) {
-                try {
-                  if (st.ips && typeof st.ips[Symbol.iterator] === "function") {
-                    st.ips = new Set(st.ips);
-                  } else {
+                if (!(st.ips instanceof Set)) {
+                  try {
+                    if (st.ips && typeof st.ips[Symbol.iterator] === "function") {
+                      st.ips = new Set(st.ips);
+                    } else {
+                      st.ips = new Set();
+                    }
+                  } catch {
                     st.ips = new Set();
                   }
-                } catch {
-                  st.ips = new Set();
                 }
               }
             }
+            realtimeSummary[senderIP] = data;
           }
-          realtimeSummary[senderIP] = data;
         }
-      }
-    } while (cursor !== "0");
-    console.log(
-      `[redis] loaded ${Object.keys(realtimeSummary).length} sender summaries`,
-    );
+      } while (cursor !== "0");
+      console.log(
+        `[redis] loaded ${Object.keys(realtimeSummary).length} sender summaries`,
+      );
+    }
   } catch (e) {
     console.error("[redis] failed to load data from redis:", e.message);
   }
