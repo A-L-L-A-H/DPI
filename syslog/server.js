@@ -1983,6 +1983,8 @@ setInterval(() => {
 
 // Health check endpoint for monitoring & readiness probes
 fastify.get("/health", (request, reply) => {
+  console.log(`[health] Check requested - isSystemReady: ${isSystemReady}`);
+  
   if (!isSystemReady) {
     return reply.code(503).send({
       status: "starting",
@@ -2919,13 +2921,12 @@ registerWebhookRoutes(fastify);
 console.log("[startup] Starting Fastify server...");
 
 // Start Fastify with proper error handling
-fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
-  if (err) {
-    console.error('[HTTP] Failed to start Fastify server:', err);
-    gracefulShutdown('FASTIFY_START_ERROR');
-    return;
-  }
-  console.log(`[startup] Fastify API running at ${address}`);
+try {
+  await fastify.listen({ port: API_PORT, host: API_HOST });
+  console.log(`[startup] Fastify API running at http://${API_HOST}:${API_PORT}`);
   isSystemReady = true;
   console.log(`[startup] System is now ready and healthy!`);
-});
+} catch (err) {
+  console.error('[HTTP] Failed to start Fastify server:', err);
+  gracefulShutdown('FASTIFY_START_ERROR');
+}
