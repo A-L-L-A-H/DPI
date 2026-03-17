@@ -182,7 +182,8 @@ export function tickThreatTimeSeries(threatCategories, senderIP) {
     sHour.count += hitCount;
   }
 
-  // ── Redis persistence ──
+  // ── Redis persistence + in-memory global counter ──
+  globalCounters.totalThreatsAllTime += hitCount;
   if (redis) {
     redis.hincrby("stats:global", "totalThreats", hitCount).catch(() => {});
   }

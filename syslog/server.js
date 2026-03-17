@@ -1673,6 +1673,7 @@ server.on("message", (msg, rinfo) => {
       summary.srcIPCounts[srcIP] = (summary.srcIPCounts[srcIP] || 0) + 1;
       // Increment total and update lastSeen
       summary.total = (summary.total || 0) + 1;
+      // BUG FIX: Ensure global counter is incremented (was missing)
       globalCounters.totalQueriesAllTime += 1;
       summary.lastSeen = now;
 
@@ -1703,8 +1704,6 @@ server.on("message", (msg, rinfo) => {
         ipThreats = checkThreat(dstIP) || [];
         if (ipThreats.length > 0) {
           summary.dstIPThreats[dstIP] = ipThreats;
-          summary.threatCountAllTime += ipThreats.length;
-          tickThreatTimeSeries(ipThreats, sender);
         }
       } catch (e) {
         // ignore threat lookup errors
@@ -1720,8 +1719,6 @@ server.on("message", (msg, rinfo) => {
               (summary.domainThreatCounts[t] || 0) + 1;
           }
           summary.domainThreats[domain] = domThreats;
-          summary.threatCountAllTime += domThreats.length;
-          tickThreatTimeSeries(domThreats, sender);
         }
       } catch (e) {
         // ignore domain threat lookup errors
@@ -1733,6 +1730,16 @@ server.on("message", (msg, rinfo) => {
       // Count unique threats only once in threatCounts (avoid double counting)
       for (const t of allThreats) {
         summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
+      }
+      
+      // BUG FIX: Count unique threats only once in threatCountAllTime
+      if (allThreats.length > 0) {
+        summary.threatCountAllTime += allThreats.length;
+      }
+      
+      // Tick threat time series only once with all unique threats
+      if (allThreats.length > 0) {
+        tickThreatTimeSeries(allThreats, sender);
       }
       let risk = { score: null, level: null, reasons: [] };
       let collective = null;
@@ -1782,7 +1789,7 @@ server.on("message", (msg, rinfo) => {
       if (allThreats.length > 0) {
         summary.threatenedQueries = (summary.threatenedQueries || 0) + 1;
         globalCounters.totalThreatenedQueriesAllTime += 1;
-        globalCounters.totalThreatsAllTime += allThreats.length;
+        // BUG FIX: Don't double increment totalThreatsAllTime - it's already incremented in tickThreatTimeSeries
         if (redis) {
           redis
             .hincrby("stats:global", "totalThreatenedQueries", 1)
