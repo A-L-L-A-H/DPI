@@ -9,13 +9,13 @@ services:
     volumes:
       - syslog_data:/app/data
     environment:
-      - NODE_OPTIONS=--max-old-space-size=1024
+      - NODE_OPTIONS=--max-old-space-size=6144
     deploy:
       resources:
         limits:
-          memory: 1.5G
+          memory: 8G
         reservations:
-          memory: 512M
+          memory: 1G
     command: pnpm start
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
