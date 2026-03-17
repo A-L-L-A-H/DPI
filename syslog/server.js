@@ -1673,8 +1673,7 @@ server.on("message", (msg, rinfo) => {
       summary.srcIPCounts[srcIP] = (summary.srcIPCounts[srcIP] || 0) + 1;
       // Increment total and update lastSeen
       summary.total = (summary.total || 0) + 1;
-      // BUG FIX: Ensure global counter is incremented (was missing)
-      globalCounters.totalQueriesAllTime += 1;
+      // BUG FIX: Don't increment here - it's incremented in tickTimeSeries to avoid double counting
       summary.lastSeen = now;
 
       // Pre-aggregate country & ASN

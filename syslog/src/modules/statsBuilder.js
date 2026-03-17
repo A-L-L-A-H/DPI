@@ -772,10 +772,14 @@ export function buildStatsPayload(opts) {
         threatAgg[cat] = (threatAgg[cat] || 0) + cnt;
     }
     
-    // BUG FIX: Use threatCountAllTime from summary instead of double counting
-    // The summary.threatCountAllTime already contains unique threat counts
-    totalDomainThreatEvents += s.threatCountAllTime || 0;
-    // Don't double count IP threats - they're already included in threatCountAllTime
+    // Calculate domain and IP threat events separately for breakdown
+    // But avoid double counting by using the raw threat data
+    for (const cats of Object.values(s.domainThreats || {})) {
+      totalDomainThreatEvents += Array.isArray(cats) ? cats.length : 0;
+    }
+    for (const cats of Object.values(s.dstIPThreats || {})) {
+      totalIpThreatEvents += Array.isArray(cats) ? cats.length : 0;
+    }
     
     mergeRiskBreakdownAccumulator(
       riskBreakdownAllTimeAgg,
