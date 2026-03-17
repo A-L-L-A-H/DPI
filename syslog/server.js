@@ -1705,7 +1705,6 @@ server.on("message", (msg, rinfo) => {
             summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
           summary.dstIPThreats[dstIP] = ipThreats;
-          globalCounters.totalThreatsAllTime += ipThreats.length;
           summary.threatCountAllTime += ipThreats.length;
           tickThreatTimeSeries(ipThreats, sender);
         }
@@ -1725,7 +1724,6 @@ server.on("message", (msg, rinfo) => {
             summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
           summary.domainThreats[domain] = domThreats;
-          globalCounters.totalThreatsAllTime += domThreats.length;
           summary.threatCountAllTime += domThreats.length;
           tickThreatTimeSeries(domThreats, sender);
         }
@@ -1783,6 +1781,7 @@ server.on("message", (msg, rinfo) => {
       if (allThreats.length > 0) {
         summary.threatenedQueries = (summary.threatenedQueries || 0) + 1;
         globalCounters.totalThreatenedQueriesAllTime += 1;
+        globalCounters.totalThreatsAllTime += allThreats.length;
         if (redis) {
           redis
             .hincrby("stats:global", "totalThreatenedQueries", 1)
