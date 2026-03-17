@@ -27,8 +27,8 @@ RUN mkdir -p logs
 EXPOSE 3000
 EXPOSE 514/udp
 
-# Add healthcheck
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+# Add healthcheck with longer timeout for startup
+HEALTHCHECK --interval=30s --timeout=30s --start-period=120s --retries=5 \
   CMD curl -f http://localhost:3000/health || exit 1
 
 # Command to run the application
