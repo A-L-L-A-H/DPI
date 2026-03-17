@@ -1671,11 +1671,6 @@ server.on("message", (msg, rinfo) => {
       summary.domainToDstIP[domain] = dstIP;
       // Track DNS query source IPs (srcIP from the log, i.e. who made the DNS query)
       summary.srcIPCounts[srcIP] = (summary.srcIPCounts[srcIP] || 0) + 1;
-      // Increment total and update lastSeen
-      summary.total = (summary.total || 0) + 1;
-      // BUG FIX: Don't increment here - it's incremented in tickTimeSeries to avoid double counting
-      summary.lastSeen = now;
-
       // Pre-aggregate country & ASN
       const geo = lookupGeo(dstIP);
       const country = geo.country || "Unknown";
@@ -1693,9 +1688,15 @@ server.on("message", (msg, rinfo) => {
       summary.categoryCounts[category] =
         (summary.categoryCounts[category] || 0) + 1;
 
-      // Tick time-series counters (keyed by syslog sender)
+      // Tick time-series counters (keyed by syslog sender) BEFORE updating summary.total
+      // to ensure consistency between time series and summary totals
       tickTimeSeries(sender);
       tickCategoryTimeSeries(category, sender);
+
+      // Increment total and update lastSeen AFTER time series update
+      summary.total = (summary.total || 0) + 1;
+      // BUG FIX: Don't increment globalCounters here - it's incremented in tickTimeSeries to avoid double counting
+      summary.lastSeen = now;
 
       // Check blocklists / threats for dstIP
       let ipThreats = [];

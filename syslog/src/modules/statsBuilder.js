@@ -766,7 +766,9 @@ export function buildStatsPayload(opts) {
         threatenedQueries: s.threatenedQueries || 0,
         threats: tcounts,
       });
-      totalThreatEvents += clientThreatTotal;
+      // BUG FIX: Use threatCountAllTime instead of clientThreatTotal for consistency with time series
+      // threatCountAllTime contains unique threat counts per query, matching tickThreatTimeSeries logic
+      totalThreatEvents += s.threatCountAllTime || 0;
       totalThreatenedQueries += s.threatenedQueries || 0;
       for (const [cat, cnt] of Object.entries(tcounts))
         threatAgg[cat] = (threatAgg[cat] || 0) + cnt;
