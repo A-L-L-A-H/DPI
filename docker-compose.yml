@@ -57,9 +57,9 @@ services:
       - BGP_ROUTER_ID=10.10.10.1
     volumes:
       - ./bgp-data:/app/data
-    depends_on:
-      syslog:
-        condition: service_healthy
+    # depends_on:
+    #   syslog:
+    #     condition: service_healthy
 
 volumes:
   syslog_data:
