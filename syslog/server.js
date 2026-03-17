@@ -1997,16 +1997,6 @@ setInterval(() => {
 
 // Health check endpoint for monitoring & readiness probes
 fastify.get("/health", (request, reply) => {
-  console.log(`[health] Check requested - isSystemReady: ${isSystemReady}`);
-  
-  if (!isSystemReady) {
-    return reply.code(503).send({
-      status: "starting",
-      uptime: formatUptime(process.uptime()),
-      timestamp: new Date().toISOString(),
-    });
-  }
-  
   const mem = process.memoryUsage();
   const heapUsageRatio = mem.heapUsed / mem.heapTotal;
   const memoryPressure = heapUsageRatio > MEMORY_PRESSURE_THRESHOLD;
@@ -2022,11 +2012,20 @@ fastify.get("/health", (request, reply) => {
     redisHealth = global.getRedisHealth();
   }
   
+  // Log health check details for debugging
+  console.log(`[health] isSystemReady: ${isSystemReady}, memPressure: ${memoryPressure}, pending: ${pendingSize}, patterns: ${collectivePatternsSize}`);
+  
+  if (!isSystemReady) {
+    return reply.code(503).send({
+      status: "starting",
+      uptime: formatUptime(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  }
+  
   // For Docker health check: if system is ready, return 200
   // Detailed health status is in the response body
   const isHealthy = pendingHealthy && collectivePatternsHealthy && !memoryPressure && (redisHealth.healthy || !redis);
-  
-  console.log(`[health] pendingHealthy: ${pendingHealthy}, collectivePatternsHealthy: ${collectivePatternsHealthy}, memoryPressure: ${memoryPressure}, redisHealthy: ${redisHealth.healthy}, isHealthy: ${isHealthy}`);
   
   // Always return 200 if system is ready (for Docker health check)
   reply.code(200).send({
@@ -2845,23 +2844,63 @@ fastify.get("/api/v1/collective-patterns", async (request, reply) => {
 });
 
 // Memory & stats endpoint — comprehensive dashboard data
+// Cache the result to avoid expensive computation on every request
+let statsCache = null;
+let statsCacheTime = 0;
+const STATS_CACHE_TTL = 10000; // 10 seconds cache (increased for production)
+
 fastify.get("/api/v1/stats", async (request, reply) => {
-  return buildStatsPayload({
-    summaryMap: realtimeSummary,
-    pendingQueries,
-    srcIPSummary,
-    queryTimeSeries,
-    threatTimeSeries,
-    senderThreatTimeSeries,
-    categoryTimeSeries,
-    senderCategoryTimeSeries,
-    globalCounters,
-    senderHosts,
-    startTime,
-    cachedSizes: getCachedSizes(),
-    geoCache,
-    senderIP: null, // global mode — pass globalCounters from state.js
-  });
+  const now = Date.now();
+  
+  // Return cached result if still fresh
+  if (statsCache && (now - statsCacheTime) < STATS_CACHE_TTL) {
+    console.log('[stats] Returning cached stats');
+    return statsCache;
+  }
+  
+  console.log('[stats] Generating fresh stats...');
+  
+  try {
+    // Set timeout for stats generation
+    const statsPromise = Promise.resolve(buildStatsPayload({
+      summaryMap: realtimeSummary,
+      pendingQueries,
+      srcIPSummary,
+      queryTimeSeries,
+      threatTimeSeries,
+      senderThreatTimeSeries,
+      categoryTimeSeries,
+      senderCategoryTimeSeries,
+      globalCounters,
+      senderHosts,
+      startTime,
+      cachedSizes: getCachedSizes(),
+      geoCache,
+      senderIP: null, // global mode — pass globalCounters from state.js
+    }));
+    
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Stats generation timeout after 15 seconds')), 15000)
+    );
+    
+    const result = await Promise.race([statsPromise, timeoutPromise]);
+    
+    // Cache the result
+    statsCache = result;
+    statsCacheTime = now;
+    
+    console.log('[stats] Stats generated successfully');
+    return result;
+  } catch (error) {
+    console.error('[stats] Error generating stats:', error.message);
+    reply.code(503);
+    return { 
+      error: 'Stats generation failed or timed out',
+      message: error.message,
+      hint: 'Try again in a few seconds. Stats are cached for 10 seconds.',
+      timestamp: new Date().toISOString()
+    };
+  }
 });
 
 // ====== Per-sender stats endpoint (scoped by syslog sender device) ======
@@ -2873,22 +2912,39 @@ fastify.get("/api/v1/stats/:senderIP", async (request, reply) => {
     return { senderIP, message: "No data yet for this sender" };
   }
 
-  return buildStatsPayload({
-    summaryMap: { [senderIP]: s },
-    pendingQueries,
-    srcIPSummary,
-    queryTimeSeries,
-    threatTimeSeries,
-    senderThreatTimeSeries,
-    categoryTimeSeries,
-    senderCategoryTimeSeries,
-    globalCounters,
-    senderHosts,
-    startTime,
-    cachedSizes: getCachedSizes(),
-    geoCache,
-    senderIP, // per-sender mode
-  });
+  try {
+    const statsPromise = Promise.resolve(buildStatsPayload({
+      summaryMap: { [senderIP]: s },
+      pendingQueries,
+      srcIPSummary,
+      queryTimeSeries,
+      threatTimeSeries,
+      senderThreatTimeSeries,
+      categoryTimeSeries,
+      senderCategoryTimeSeries,
+      globalCounters,
+      senderHosts,
+      startTime,
+      cachedSizes: getCachedSizes(),
+      geoCache,
+      senderIP, // per-sender mode
+    }));
+    
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Stats generation timeout')), 10000)
+    );
+    
+    return await Promise.race([statsPromise, timeoutPromise]);
+  } catch (error) {
+    console.error(`[stats] Error generating stats for ${senderIP}:`, error.message);
+    reply.code(503);
+    return { 
+      error: 'Stats generation failed or timed out',
+      senderIP,
+      message: error.message,
+      timestamp: new Date().toISOString()
+    };
+  }
 });
 
 // ====== Specific Category Domain List ======
