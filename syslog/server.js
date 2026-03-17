@@ -131,7 +131,89 @@ let isSystemReady = false;
 let fastify = null;
 let server = null;
 
-// Persistent cache for detectApp — the function is pure (same domain → same result)
+// ── Memory Management & Rate Limiting ─────────────────────────────────────────
+const udpRateLimit = new Map(); // srcIP -> { count, resetTime }
+const UDP_RATE_LIMIT = 1000; // max messages per minute per IP
+const MEMORY_PRESSURE_THRESHOLD = 0.85; // 85% heap usage
+let lastMemoryCheck = 0;
+const MEMORY_CHECK_INTERVAL = 5000; // Check every 5 seconds
+
+// ── Memory Monitoring Functions ──────────────────────────────────────────────
+function checkMemoryPressure() {
+  const now = Date.now();
+  if (now - lastMemoryCheck < MEMORY_CHECK_INTERVAL) return false;
+  
+  lastMemoryCheck = now;
+  const mem = process.memoryUsage();
+  const heapUsageRatio = mem.heapUsed / mem.heapTotal;
+  
+  if (heapUsageRatio > MEMORY_PRESSURE_THRESHOLD) {
+    console.warn(`[memory] High memory usage: ${(heapUsageRatio * 100).toFixed(1)}% (${formatBytes(mem.heapUsed)}/${formatBytes(mem.heapTotal)})`);
+    return true;
+  }
+  return false;
+}
+
+function emergencyCleanup() {
+  console.warn('[memory] EMERGENCY CLEANUP triggered');
+  
+  // Aggressive cleanup of pending queries
+  const pendingSize = pendingQueries.size;
+  if (pendingSize > 1000) {
+    const entries = Array.from(pendingQueries.entries());
+    entries.sort((a, b) => a[1].ts - b[1].ts); // Sort by timestamp (oldest first)
+    const toRemove = Math.floor(pendingSize * 0.5); // Remove 50%
+    
+    for (let i = 0; i < toRemove; i++) {
+      pendingQueries.delete(entries[i][0]);
+    }
+    console.warn(`[memory] Emergency: Removed ${toRemove} pending queries`);
+  }
+  
+  // Aggressive cleanup of collective patterns
+  const patternsSize = collectiveThreatPatterns.size;
+  if (patternsSize > 5000) {
+    const toRemove = Math.floor(patternsSize * 0.3); // Remove 30%
+    evictOldestCollectivePatterns();
+    console.warn(`[memory] Emergency: Cleaned collective patterns`);
+  }
+  
+  // Clear detect app cache
+  if (_detectAppCache.size > 1000) {
+    _detectAppCache.clear();
+    console.warn('[memory] Emergency: Cleared detect app cache');
+  }
+  
+  // Force garbage collection if available
+  if (global.gc) {
+    global.gc();
+    console.warn('[memory] Emergency: Forced garbage collection');
+  }
+}
+
+function checkUDPRateLimit(srcIP) {
+  const now = Date.now();
+  const resetTime = Math.floor(now / 60000) * 60000; // Reset every minute
+  
+  let record = udpRateLimit.get(srcIP);
+  if (!record || record.resetTime < resetTime) {
+    record = { count: 0, resetTime: resetTime + 60000 };
+    udpRateLimit.set(srcIP, record);
+  }
+  
+  record.count++;
+  
+  // Cleanup old entries periodically
+  if (udpRateLimit.size > 10000) {
+    for (const [ip, data] of udpRateLimit.entries()) {
+      if (data.resetTime < now) {
+        udpRateLimit.delete(ip);
+      }
+    }
+  }
+  
+  return record.count <= UDP_RATE_LIMIT;
+}
 // so we can safely cache results for the lifetime of the process.
 // This eliminates repeated fingerprint scanning for the same domain across all
 // hot-path processing and every stats request.
@@ -570,11 +652,29 @@ import redis, {
 
 fastify = Fastify({ logger: true });
 
-// Add Fastify error handler
+// Add Fastify error handler with rate limiting
+let errorCount = 0;
+let lastErrorReset = Date.now();
+
 fastify.setErrorHandler((error, request, reply) => {
-  console.error('[HTTP] Request error:', error);
-  console.error('Request URL:', request.url);
-  console.error('Request method:', request.method);
+  const now = Date.now();
+  
+  // Reset error count every minute
+  if (now - lastErrorReset > 60000) {
+    errorCount = 0;
+    lastErrorReset = now;
+  }
+  
+  errorCount++;
+  
+  // Only log first 10 errors per minute to prevent log flooding
+  if (errorCount <= 10) {
+    console.error('[HTTP] Request error:', error.message);
+    console.error('Request URL:', request.url);
+    console.error('Request method:', request.method);
+  } else if (errorCount === 11) {
+    console.error('[HTTP] Error rate limit reached, suppressing further error logs for this minute');
+  }
   
   // Send appropriate error response
   const statusCode = error.statusCode || 500;
@@ -600,9 +700,13 @@ if (!validateFingerprints()) {
 await updateBlocklists();
 // refresh blocklists every 6 hours
 setInterval(() => {
-  updateBlocklists().catch((e) =>
-    console.error("[blocklist] update failed", e),
-  );
+  try {
+    updateBlocklists().catch((e) =>
+      console.error("[blocklist] update failed", e),
+    );
+  } catch (error) {
+    console.error("[blocklist] interval error", error);
+  }
 }, BLOCKLIST_REFRESH_INTERVAL_MS); // 6 hours
 
 // Load manual fingerprints from extra.json
@@ -617,9 +721,13 @@ console.log(
 await loadDomainThreats();
 
 setInterval(() => {
-  loadManualFingerprints();
-  clearDetectAppCache();
-  loadDomainThreats().catch((e) => console.error("[domain] update failed", e));
+  try {
+    loadManualFingerprints();
+    clearDetectAppCache();
+    loadDomainThreats().catch((e) => console.error("[domain] update failed", e));
+  } catch (error) {
+    console.error("[domain] interval error", error);
+  }
 }, DOMAIN_THREAT_REFRESH_INTERVAL_MS); // 6 hours
 
 // Blocklist endpoints
@@ -646,6 +754,49 @@ fastify.post("/api/v1/domain-threats/reload", async (req, reply) => {
   try {
     await loadDomainThreats();
     return { ok: true, summary: getDomainSummary() };
+  } catch (e) {
+    reply.code(500);
+    return { ok: false, error: e.message };
+  }
+});
+
+// Emergency cleanup endpoint for manual memory management
+fastify.post("/api/v1/system/emergency-cleanup", async (req, reply) => {
+  try {
+    const beforeMem = process.memoryUsage();
+    const beforePending = pendingQueries.size;
+    const beforePatterns = collectiveThreatPatterns.size;
+    const beforeDetectCache = _detectAppCache.size;
+    
+    emergencyCleanup();
+    
+    const afterMem = process.memoryUsage();
+    const afterPending = pendingQueries.size;
+    const afterPatterns = collectiveThreatPatterns.size;
+    const afterDetectCache = _detectAppCache.size;
+    
+    return {
+      ok: true,
+      message: "Emergency cleanup completed",
+      before: {
+        heapUsed: formatBytes(beforeMem.heapUsed),
+        pendingQueries: beforePending,
+        collectivePatterns: beforePatterns,
+        detectAppCache: beforeDetectCache
+      },
+      after: {
+        heapUsed: formatBytes(afterMem.heapUsed),
+        pendingQueries: afterPending,
+        collectivePatterns: afterPatterns,
+        detectAppCache: afterDetectCache
+      },
+      freed: {
+        heapBytes: beforeMem.heapUsed - afterMem.heapUsed,
+        pendingQueries: beforePending - afterPending,
+        collectivePatterns: beforePatterns - afterPatterns,
+        detectAppCache: beforeDetectCache - afterDetectCache
+      }
+    };
   } catch (e) {
     reply.code(500);
     return { ok: false, error: e.message };
@@ -1244,70 +1395,79 @@ function getCachedSizes() {
 // Cleanup stale sender/src summaries to bound memory growth
 
 setInterval(() => {
-  const now = Date.now();
-  let removedSenders = 0;
-  let removedSrcIPs = 0;
-  let senderHostsModified = false;
+  try {
+    const now = Date.now();
+    let removedSenders = 0;
+    let removedSrcIPs = 0;
+    let senderHostsModified = false;
 
-  for (const senderIP of Object.keys(realtimeSummary)) {
-    const s = realtimeSummary[senderIP];
-    const lastSeenMs = s?.lastSeen ? Date.parse(s.lastSeen) : NaN;
-    if (
-      !Number.isFinite(lastSeenMs) ||
-      now - lastSeenMs > SUMMARY_STALE_TTL_MS
-    ) {
-      delete realtimeSummary[senderIP];
-      delete queryTimeSeries.clientPerMinute[senderIP];
-      delete queryTimeSeries.clientPerMinuteIndex[senderIP];
-      delete senderCategoryTimeSeries[senderIP];
-      delete senderCategoryTimeSeriesIndex[senderIP];
-      delete senderThreatTimeSeries[senderIP];
-      // Remove auto-created senderHosts entries that have gone stale.
-      // Manually configured entries are preserved so user config is not lost.
-      if (senderHosts[senderIP]?.isAutoCreated) {
-        delete senderHosts[senderIP];
-        senderHostsModified = true;
+    // Check memory pressure and trigger emergency cleanup if needed
+    if (checkMemoryPressure()) {
+      emergencyCleanup();
+    }
+
+    for (const senderIP of Object.keys(realtimeSummary)) {
+      const s = realtimeSummary[senderIP];
+      const lastSeenMs = s?.lastSeen ? Date.parse(s.lastSeen) : NaN;
+      if (
+        !Number.isFinite(lastSeenMs) ||
+        now - lastSeenMs > SUMMARY_STALE_TTL_MS
+      ) {
+        delete realtimeSummary[senderIP];
+        delete queryTimeSeries.clientPerMinute[senderIP];
+        delete queryTimeSeries.clientPerMinuteIndex[senderIP];
+        delete senderCategoryTimeSeries[senderIP];
+        delete senderCategoryTimeSeriesIndex[senderIP];
+        delete senderThreatTimeSeries[senderIP];
+        // Remove auto-created senderHosts entries that have gone stale.
+        // Manually configured entries are preserved so user config is not lost.
+        if (senderHosts[senderIP]?.isAutoCreated) {
+          delete senderHosts[senderIP];
+          senderHostsModified = true;
+        }
+        removedSenders++;
       }
-      removedSenders++;
     }
-  }
 
-  // Persist senderHosts to disk only when auto-created entries were pruned
-  if (senderHostsModified) {
-    saveSenderHosts();
-  }
-
-  for (const srcIP of Object.keys(srcIPSummary)) {
-    const src = srcIPSummary[srcIP];
-    const lastSeenMs = src?.lastSeen ? Date.parse(src.lastSeen) : NaN;
-    if (
-      !Number.isFinite(lastSeenMs) ||
-      now - lastSeenMs > SUMMARY_STALE_TTL_MS
-    ) {
-      delete srcIPSummary[srcIP];
-      removedSrcIPs++;
+    // Persist senderHosts to disk only when auto-created entries were pruned
+    if (senderHostsModified) {
+      saveSenderHosts();
     }
-  }
 
-  let removedCollectivePatterns = 0;
-  for (const [patternKey, record] of collectiveThreatPatterns.entries()) {
-    const lastSeenMs = record?.lastSeen ? Date.parse(record.lastSeen) : NaN;
-    if (
-      !Number.isFinite(lastSeenMs) ||
-      now - lastSeenMs > SUMMARY_STALE_TTL_MS
-    ) {
-      collectiveThreatPatterns.delete(patternKey);
-      removedCollectivePatterns++;
+    for (const srcIP of Object.keys(srcIPSummary)) {
+      const src = srcIPSummary[srcIP];
+      const lastSeenMs = src?.lastSeen ? Date.parse(src.lastSeen) : NaN;
+      if (
+        !Number.isFinite(lastSeenMs) ||
+        now - lastSeenMs > SUMMARY_STALE_TTL_MS
+      ) {
+        delete srcIPSummary[srcIP];
+        removedSrcIPs++;
+      }
     }
-  }
 
-  if (removedSenders > 0 || removedSrcIPs > 0 || removedCollectivePatterns > 0) {
-    console.log(
-      `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}, collectivePatterns=${removedCollectivePatterns}`,
-    );
-    console.log(
-      `[memory] Current sizes: realtimeSummary=${Object.keys(realtimeSummary).length}, srcIPSummary=${Object.keys(srcIPSummary).length}, collectivePatterns=${collectiveThreatPatterns.size}`,
-    );
+    let removedCollectivePatterns = 0;
+    for (const [patternKey, record] of collectiveThreatPatterns.entries()) {
+      const lastSeenMs = record?.lastSeen ? Date.parse(record.lastSeen) : NaN;
+      if (
+        !Number.isFinite(lastSeenMs) ||
+        now - lastSeenMs > SUMMARY_STALE_TTL_MS
+      ) {
+        collectiveThreatPatterns.delete(patternKey);
+        removedCollectivePatterns++;
+      }
+    }
+
+    if (removedSenders > 0 || removedSrcIPs > 0 || removedCollectivePatterns > 0) {
+      console.log(
+        `[cleanup] Removed stale summaries: senders=${removedSenders}, srcIPs=${removedSrcIPs}, collectivePatterns=${removedCollectivePatterns}`,
+      );
+      console.log(
+        `[memory] Current sizes: realtimeSummary=${Object.keys(realtimeSummary).length}, srcIPSummary=${Object.keys(srcIPSummary).length}, collectivePatterns=${collectiveThreatPatterns.size}`,
+      );
+    }
+  } catch (error) {
+    console.error("[cleanup] interval error", error);
   }
 }, SUMMARY_CLEANUP_INTERVAL_MS); // every 10 minutes
 
@@ -1382,7 +1542,11 @@ if (redis) {
   // Periodic sync with retry
   setInterval(
     async () => {
-      await syncToRedisWithRetry(3);
+      try {
+        await syncToRedisWithRetry(3);
+      } catch (error) {
+        console.error("[redis] sync interval error", error);
+      }
     },
     5 * 60 * 1000,
   ); // every 5 minutes
@@ -1405,12 +1569,27 @@ server.on("error", (err) => {
 });
 
 server.on("message", (msg, rinfo) => {
-  const log = msg.toString().trim();
-  // rinfo.address = the actual syslog sender (device/router/DNS server sending syslog)
-  const syslogSender = rinfo.address;
+  try {
+    const log = msg.toString().trim();
+    // rinfo.address = the actual syslog sender (device/router/DNS server sending syslog)
+    const syslogSender = rinfo.address;
 
-  // Enforce sender permit flag (default allow if not configured yet)
-  if (senderHosts[syslogSender]?.permit === false) return;
+    // Check UDP rate limiting
+    if (!checkUDPRateLimit(syslogSender)) {
+      // Silently drop messages that exceed rate limit
+      return;
+    }
+
+    // Check system readiness and memory pressure
+    if (!isSystemReady) return;
+    
+    if (checkMemoryPressure()) {
+      // Under memory pressure, drop non-critical messages
+      return;
+    }
+
+    // Enforce sender permit flag (default allow if not configured yet)
+    if (senderHosts[syslogSender]?.permit === false) return;
 
   // --- query ---
   const queryMatch = log.match(/query from ([\d.]+): #(\d+) ([\w\.-]+)\. A/);
@@ -1767,6 +1946,10 @@ server.on("message", (msg, rinfo) => {
     }
     return;
   }
+  } catch (error) {
+    console.error('[UDP] Message processing error:', error);
+    // Continue processing other messages
+  }
 });
 
 await new Promise((resolve, reject) => {
@@ -1790,43 +1973,47 @@ const PENDING_QUERIES_WARN_SIZE = 40000; // Warning threshold at 80%
 // Enhanced with size monitoring and aggressive cleanup under pressure
 
 setInterval(() => {
-  const now = Date.now();
-  let cleaned = 0;
-  const currentSize = pendingQueries.size;
-  
-  // Aggressive cleanup if approaching size limit
-  const isUnderPressure = currentSize > PENDING_QUERIES_WARN_SIZE;
-  const cleanupThreshold = isUnderPressure ? PENDING_TTL_MS / 2 : PENDING_TTL_MS;
-  
-  for (const [id, data] of pendingQueries.entries()) {
-    if (now - data.ts > cleanupThreshold) {
-      pendingQueries.delete(id);
-      cleaned++;
-    }
-  }
-  
-  // Emergency cleanup: remove oldest entries if still over limit
-  if (pendingQueries.size > PENDING_QUERIES_MAX_SIZE) {
-    const entries = Array.from(pendingQueries.entries());
-    entries.sort((a, b) => a[1].ts - b[1].ts); // Sort by timestamp (oldest first)
+  try {
+    const now = Date.now();
+    let cleaned = 0;
+    const currentSize = pendingQueries.size;
     
-    const toRemove = pendingQueries.size - PENDING_QUERIES_WARN_SIZE;
-    for (let i = 0; i < toRemove && i < entries.length; i++) {
-      pendingQueries.delete(entries[i][0]);
-      cleaned++;
+    // More aggressive cleanup - reduce interval threshold
+    const isUnderPressure = currentSize > PENDING_QUERIES_WARN_SIZE;
+    const cleanupThreshold = isUnderPressure ? PENDING_TTL_MS / 4 : PENDING_TTL_MS / 2; // More aggressive
+    
+    for (const [id, data] of pendingQueries.entries()) {
+      if (now - data.ts > cleanupThreshold) {
+        pendingQueries.delete(id);
+        cleaned++;
+      }
     }
-    console.warn(`[cleanup] EMERGENCY: Removed ${toRemove} oldest pending queries (size was ${currentSize})`);
+    
+    // Emergency cleanup: remove oldest entries if still over limit
+    if (pendingQueries.size > PENDING_QUERIES_MAX_SIZE) {
+      const entries = Array.from(pendingQueries.entries());
+      entries.sort((a, b) => a[1].ts - b[1].ts); // Sort by timestamp (oldest first)
+      
+      const toRemove = pendingQueries.size - PENDING_QUERIES_WARN_SIZE;
+      for (let i = 0; i < toRemove && i < entries.length; i++) {
+        pendingQueries.delete(entries[i][0]);
+        cleaned++;
+      }
+      console.warn(`[cleanup] EMERGENCY: Removed ${toRemove} oldest pending queries (size was ${currentSize})`);
+    }
+    
+    if (cleaned > 0) {
+      console.log(`[cleanup] Removed ${cleaned} stale pending queries (size: ${currentSize} -> ${pendingQueries.size})`);
+    }
+    
+    // Warning if still high
+    if (pendingQueries.size > PENDING_QUERIES_WARN_SIZE) {
+      console.warn(`[cleanup] WARNING: Pending queries size is high: ${pendingQueries.size}/${PENDING_QUERIES_MAX_SIZE}`);
+    }
+  } catch (error) {
+    console.error("[cleanup] pending queries interval error", error);
   }
-  
-  if (cleaned > 0) {
-    console.log(`[cleanup] Removed ${cleaned} stale pending queries (size: ${currentSize} -> ${pendingQueries.size})`);
-  }
-  
-  // Warning if still high
-  if (pendingQueries.size > PENDING_QUERIES_WARN_SIZE) {
-    console.warn(`[cleanup] WARNING: Pending queries size is high: ${pendingQueries.size}/${PENDING_QUERIES_MAX_SIZE}`);
-  }
-}, PENDING_CLEANUP_INTERVAL_MS); // run every 30 seconds
+}, 10000); // run every 10 seconds instead of 30
 
 // ====== Fastify API ======
 
@@ -1841,6 +2028,9 @@ fastify.get("/health", (request, reply) => {
   }
   
   const mem = process.memoryUsage();
+  const heapUsageRatio = mem.heapUsed / mem.heapTotal;
+  const memoryPressure = heapUsageRatio > MEMORY_PRESSURE_THRESHOLD;
+  
   const pendingSize = pendingQueries.size;
   const pendingHealthy = pendingSize < PENDING_QUERIES_WARN_SIZE;
   const collectivePatternsSize = collectiveThreatPatterns.size;
@@ -1853,7 +2043,7 @@ fastify.get("/health", (request, reply) => {
   }
   
   // Overall health status
-  const isHealthy = pendingHealthy && collectivePatternsHealthy && (redisHealth.healthy || !redis);
+  const isHealthy = pendingHealthy && collectivePatternsHealthy && !memoryPressure && (redisHealth.healthy || !redis);
   const statusCode = isHealthy ? 200 : 503;
   
   reply.code(statusCode).send({
@@ -1863,8 +2053,10 @@ fastify.get("/health", (request, reply) => {
     memory: {
       heapUsed: formatBytes(mem.heapUsed),
       heapTotal: formatBytes(mem.heapTotal),
-      heapUsedPercent: ((mem.heapUsed / mem.heapTotal) * 100).toFixed(1) + '%',
-      rss: formatBytes(mem.rss)
+      heapUsedPercent: (heapUsageRatio * 100).toFixed(1) + '%',
+      rss: formatBytes(mem.rss),
+      pressure: memoryPressure,
+      pressureThreshold: (MEMORY_PRESSURE_THRESHOLD * 100).toFixed(1) + '%'
     },
     pendingQueries: {
       size: pendingSize,
@@ -1878,17 +2070,14 @@ fastify.get("/health", (request, reply) => {
       healthy: collectivePatternsHealthy,
       utilizationPercent: ((collectivePatternsSize / COLLECTIVE_PATTERNS_MAX_SIZE) * 100).toFixed(1) + '%'
     },
-    redis: redis ? {
-      enabled: true,
-      healthy: redisHealth.healthy,
-      connected: redisHealth.connected,
-      consecutiveFailures: redisHealth.consecutiveFailures
-    } : {
-      enabled: false
+    udpRateLimit: {
+      activeIPs: udpRateLimit.size,
+      rateLimitPerMinute: UDP_RATE_LIMIT
     },
-    summaries: {
-      senders: Object.keys(realtimeSummary).length,
-      srcIPs: Object.keys(srcIPSummary).length
+    redis: redisHealth,
+    caches: {
+      detectApp: _detectAppCache.size,
+      geoCache: geoCache ? geoCache.size : 0
     }
   });
 });
@@ -2174,7 +2363,8 @@ async function fetchExternalIpIntel(ip, providerInput) {
   const provider = String(providerInput || "ipwhois")
     .trim()
     .toLowerCase();
-  const timeoutMs = 1500;
+  // Timeout diperbesar menjadi 10 detik
+  const timeoutMs = 10000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

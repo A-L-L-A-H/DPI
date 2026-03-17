@@ -94,7 +94,7 @@ export const DOMAIN_THREAT_FEEDS = {
 
 // ── HTTP Fetch Settings ───────────────────────────────────────────────────────
 
-export const FETCH_TIMEOUT_MS = 30_000; // Dinaikkan ke 30s karena file besar butuh waktu download
+export const FETCH_TIMEOUT_MS = 60_000; // Dinaikkan ke 60s agar API tidak cepat timeout
 
 export const BLOCKLIST_MAX_PAYLOAD_BYTES = 5 * 1024 * 1024; // 5 MB untuk IP Blocklist
 
