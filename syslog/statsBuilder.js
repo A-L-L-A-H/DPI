@@ -63,7 +63,7 @@
  * Dependencies:
  *   utils.js        : lookupGeo, formatBytes
  *   fingerprints.js : getAsnInfo
- *   appCache.js     : detectAppCached
+ *   server.js       : detectAppCached
  *   domainThreats.js: getDomainSummary
  *   utils.js        : getBlocklistSummary
  *   senderHosts.js  : formatUptime
@@ -71,7 +71,7 @@
 
 import { lookupGeo, formatBytes, getBlocklistSummary } from "./utils.js";
 import { getAsnInfo } from "./fingerprints.js";
-import { detectAppCached } from "./appCache.js";
+import { detectAppCached } from "./server.js";
 import { getDomainSummary } from "./domainThreats.js";
 import { formatUptime } from "./senderHosts.js";
 
