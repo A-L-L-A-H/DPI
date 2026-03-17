@@ -75,10 +75,20 @@ export async function loadDomainThreats() {
   const newstore = {};
   const allDomains = new Set();
   let totalDeduplicated = 0;
+  
+  // Skip heavy feeds if configured (for production with limited memory)
+  const skipHeavyFeeds = process.env.SKIP_HEAVY_FEEDS === 'true';
+  const heavyFeeds = ['nrd_7d', 'nrd_14d', '1hosts_xtra', 'threat_intel'];
 
   // 1. Group categories by URL to avoid redundant fetches and memory
   const urlGroups = new Map(); // url -> category[]
   for (const [category, url] of Object.entries(FEEDS)) {
+    // Skip heavy feeds if configured
+    if (skipHeavyFeeds && heavyFeeds.includes(category)) {
+      console.log(`[domain] Skipping heavy feed: ${category}`);
+      continue;
+    }
+    
     if (!urlGroups.has(url)) urlGroups.set(url, []);
     urlGroups.get(url).push(category);
   }

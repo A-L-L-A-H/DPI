@@ -582,7 +582,14 @@ import redis, {
   incrHashField,
 } from "./src/modules/redis.js";
 
-fastify = Fastify({ logger: true });
+fastify = Fastify({ 
+  logger: true,
+  requestTimeout: 30000, // 30 second timeout
+  connectionTimeout: 60000, // 60 second connection timeout
+  keepAliveTimeout: 5000, // 5 second keep-alive
+  maxParamLength: 500, // Limit param length
+  bodyLimit: 1048576, // 1MB body limit
+});
 
 // Add Fastify error handler with rate limiting
 let errorCount = 0;
@@ -672,6 +679,13 @@ console.log(
 // Load domain-based threat feeds with timeout
 try {
   console.log("[startup] Loading domain threat feeds...");
+  
+  // Skip heavy feeds in production if memory is limited
+  const skipHeavyFeeds = process.env.SKIP_HEAVY_FEEDS === 'true';
+  if (skipHeavyFeeds) {
+    console.log("[startup] Skipping heavy domain feeds (SKIP_HEAVY_FEEDS=true)");
+  }
+  
   await Promise.race([
     loadDomainThreats(),
     new Promise((_, reject) => 
