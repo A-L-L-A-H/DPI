@@ -619,7 +619,13 @@ fastify.setErrorHandler((error, request, reply) => {
 });
 
 // Initialize MaxMind databases & helpers (moved to ./utils.js)
-await initMaxMind();
+try {
+  await initMaxMind();
+  console.log("[startup] MaxMind databases initialized");
+} catch (error) {
+  console.error("[startup] MaxMind initialization failed:", error.message);
+  // Continue anyway - geo lookup will just return empty results
+}
 
 // Validate fingerprints before serving
 if (!validateFingerprints()) {
@@ -628,8 +634,22 @@ if (!validateFingerprints()) {
   );
   process.exit(1);
 }
-// Load blocklists from configured sources
-await updateBlocklists();
+
+// Load blocklists from configured sources with timeout
+try {
+  console.log("[startup] Loading blocklists...");
+  await Promise.race([
+    updateBlocklists(),
+    new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Blocklist loading timeout')), 30000)
+    )
+  ]);
+  console.log("[startup] Blocklists loaded successfully");
+} catch (error) {
+  console.error("[startup] Blocklist loading failed:", error.message);
+  // Continue anyway - threat detection will work with empty blocklists
+}
+
 // refresh blocklists every 6 hours
 setInterval(() => {
   try {
@@ -649,8 +669,20 @@ console.log(
   `[fingerprints] Initialized with ${manualDomainStore.size} manual classifications.`,
 );
 
-// Load domain-based threat feeds
-await loadDomainThreats();
+// Load domain-based threat feeds with timeout
+try {
+  console.log("[startup] Loading domain threat feeds...");
+  await Promise.race([
+    loadDomainThreats(),
+    new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Domain threats loading timeout')), 60000)
+    )
+  ]);
+  console.log("[startup] Domain threat feeds loaded successfully");
+} catch (error) {
+  console.error("[startup] Domain threat feeds loading failed:", error.message);
+  // Continue anyway - domain threat detection will work with empty feeds
+}
 
 setInterval(() => {
   try {
@@ -2884,6 +2916,8 @@ fastify.get("/api/v1/category/:category/domains", async (request, reply) => {
 // ── Webhook management routes ──────────────────────────────────────────────────
 registerWebhookRoutes(fastify);
 
+console.log("[startup] Starting Fastify server...");
+
 // Start Fastify with proper error handling
 fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
   if (err) {
@@ -2891,7 +2925,7 @@ fastify.listen({ port: API_PORT, host: API_HOST }, (err, address) => {
     gracefulShutdown('FASTIFY_START_ERROR');
     return;
   }
-  console.log(`Fastify API running at ${address}`);
+  console.log(`[startup] Fastify API running at ${address}`);
   isSystemReady = true;
-  console.log(`[system] All processes finished. System is ready.`);
+  console.log(`[startup] System is now ready and healthy!`);
 });
