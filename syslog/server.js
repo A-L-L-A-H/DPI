@@ -1673,6 +1673,7 @@ server.on("message", (msg, rinfo) => {
       summary.srcIPCounts[srcIP] = (summary.srcIPCounts[srcIP] || 0) + 1;
       // Increment total and update lastSeen
       summary.total = (summary.total || 0) + 1;
+      globalCounters.totalQueriesAllTime += 1;
       summary.lastSeen = now;
 
       // Pre-aggregate country & ASN
@@ -1701,9 +1702,6 @@ server.on("message", (msg, rinfo) => {
       try {
         ipThreats = checkThreat(dstIP) || [];
         if (ipThreats.length > 0) {
-          for (const t of ipThreats) {
-            summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
-          }
           summary.dstIPThreats[dstIP] = ipThreats;
           summary.threatCountAllTime += ipThreats.length;
           tickThreatTimeSeries(ipThreats, sender);
@@ -1720,8 +1718,6 @@ server.on("message", (msg, rinfo) => {
           for (const t of domThreats) {
             summary.domainThreatCounts[t] =
               (summary.domainThreatCounts[t] || 0) + 1;
-            // also include in global threatCounts for combined agg
-            summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
           }
           summary.domainThreats[domain] = domThreats;
           summary.threatCountAllTime += domThreats.length;
@@ -1733,6 +1729,11 @@ server.on("message", (msg, rinfo) => {
 
       // Track threats per srcIP (client-level threat tracking)
       const allThreats = Array.from(new Set([...ipThreats, ...domThreats]));
+      
+      // Count unique threats only once in threatCounts (avoid double counting)
+      for (const t of allThreats) {
+        summary.threatCounts[t] = (summary.threatCounts[t] || 0) + 1;
+      }
       let risk = { score: null, level: null, reasons: [] };
       let collective = null;
       if (allThreats.length > 0) {
@@ -1907,16 +1908,19 @@ server.on("message", (msg, rinfo) => {
       }
       src.lastSeen = now;
       src.senders.add(sender);
-      // threats per srcIP
+      
+      // Count unique threats only once in threatCounts (avoid double counting)
+      for (const t of allThreats) {
+        src.threatCounts[t] = (src.threatCounts[t] || 0) + 1;
+      }
+      
+      // Store specific threat sources separately
       if (ipThreats.length > 0) {
-        for (const t of ipThreats)
-          src.threatCounts[t] = (src.threatCounts[t] || 0) + 1;
         src.dstIPThreats[dstIP] = ipThreats;
       }
       if (domThreats.length > 0) {
         for (const t of domThreats) {
           src.domainThreatCounts[t] = (src.domainThreatCounts[t] || 0) + 1;
-          src.threatCounts[t] = (src.threatCounts[t] || 0) + 1;
         }
         src.domainThreats[domain] = domThreats;
       }
