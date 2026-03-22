@@ -264,7 +264,7 @@ const DOMAIN_THREAT_WEIGHTS = Object.freeze(
     proxy_bypass: 5,
     url_shortener: 8,
     popup_ads: 12,
-    "1hosts_xtra": 8,
+    // "1hosts_xtra": 8, // DISABLED: too sensitive/noisy
     adult_content: 12,
     gambling: 12,
     piracy: 12,

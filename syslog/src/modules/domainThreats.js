@@ -78,7 +78,7 @@ export async function loadDomainThreats() {
   
   // Skip heavy feeds if configured (for production with limited memory)
   const skipHeavyFeeds = process.env.SKIP_HEAVY_FEEDS === 'true';
-  const heavyFeeds = ['nrd_7d', 'nrd_14d', '1hosts_xtra', 'threat_intel'];
+  const heavyFeeds = ['nrd_7d', 'nrd_14d', /*'1hosts_xtra',*/ 'threat_intel']; // '1hosts_xtra' DISABLED
 
   // 1. Group categories by URL to avoid redundant fetches and memory
   const urlGroups = new Map(); // url -> category[]
