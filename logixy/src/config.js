@@ -25,7 +25,9 @@ export const config = {
     password: process.env.CLICKHOUSE_PASSWORD || 'ch_6f8e2Aq9vT1p',
     database: process.env.CLICKHOUSE_DATABASE || 'default',
     // Table name for storing syslog messages
-    table: 'syslog_logs'
+    table: 'syslog_logs',
+    // Retention: auto-delete logs older than this many days (0 = disabled)
+    retentionDays: 90
   }
 };
 

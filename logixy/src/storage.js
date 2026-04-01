@@ -53,7 +53,7 @@ async function createTable() {
     ) ENGINE = MergeTree()
     ORDER BY (timestamp, hostname)
     PARTITION BY toYYYYMM(timestamp)
-    TTL timestamp + INTERVAL 30 DAY
+    TTL timestamp + INTERVAL ${config.clickhouse.retentionDays || 30} DAY
   `;
 
   try {
