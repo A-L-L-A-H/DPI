@@ -90,7 +90,7 @@ export async function insertLog(log) {
         message: log.message,
         sourceIP: log.sourceIP || '',
         sourcePort: log.sourcePort || 0,
-        receivedAt: new Date(log.receivedAt)
+        receivedAt: new Date(log.receivedAt).toISOString().replace('T', ' ').replace('Z', '')
       }],
       format: 'JSONEachRow'
     });
