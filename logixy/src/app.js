@@ -93,14 +93,15 @@ async function main() {
 ║  API Endpoints:                                      ║
 ║    GET  /health           - Health check              ║
 ║    GET  /api/logs         - Get all logs              ║
-║    GET  /api/logs/live    - Get live/recent logs     ║
-║    GET  /api/logs/:id     - Get single log           ║
-║    GET  /api/stats        - Get statistics            ║
-║    GET  /api/hosts        - Get available hosts      ║
-║    GET  /api/info         - Server info              ║
-║    DELETE /api/logs       - Clear in-memory cache    ║
-║    DELETE /api/cache      - Clear in-memory cache     ║
-║    DELETE /api/cleanup    - Cleanup old CH data       ║
+║    GET  /api/logs/live   - Get live/recent logs     ║
+║    GET  /api/logs/stream - SSE real-time stream      ║
+║    GET  /api/logs/:id    - Get single log           ║
+║    GET  /api/stats       - Get statistics            ║
+║    GET  /api/hosts       - Get available hosts      ║
+║    GET  /api/info        - Server info              ║
+║    DELETE /api/logs      - Clear in-memory cache    ║
+║    DELETE /api/cache     - Clear in-memory cache     ║
+║    DELETE /api/cleanup   - Cleanup old CH data       ║
 ╠════════════════════════════════════════════════════════╣
 ║  Query Parameters (/api/logs):                        ║
 ║    ?limit=100        - Limit results                 ║

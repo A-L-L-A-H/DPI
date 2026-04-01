@@ -11,6 +11,41 @@ import storage from './storage.js';
 const logsCache = [];
 const CACHE_SIZE = 1000;
 
+// SSE clients registry
+const sseClients = new Set();
+
+/**
+ * Register SSE callback for real-time log streaming
+ * @param {Function} callback - Function to call with new logs
+ */
+export function registerSSEClient(callback) {
+  sseClients.add(callback);
+  console.log(`[Syslog] SSE client registered. Total: ${sseClients.size}`);
+}
+
+/**
+ * Remove SSE callback
+ * @param {Function} callback - Function to remove
+ */
+export function unregisterSSEClient(callback) {
+  sseClients.delete(callback);
+  console.log(`[Syslog] SSE client removed. Total: ${sseClients.size}`);
+}
+
+/**
+ * Broadcast log to all SSE clients
+ * @param {Object} log - Log entry to broadcast
+ */
+function broadcastLog(log) {
+  sseClients.forEach(callback => {
+    try {
+      callback(log);
+    } catch (err) {
+      console.error('[Syslog] SSE broadcast error:', err.message);
+    }
+  });
+}
+
 /**
  * Parse syslog message (RFC 3164 format)
  * @param {Buffer} message - Raw syslog message
@@ -92,6 +127,9 @@ export async function startSyslogServer() {
           logsCache.shift();
         }
         logsCache.push(logEntry);
+
+        // Broadcast to SSE clients (non-blocking)
+        broadcastLog(logEntry);
 
         // Persist to ClickHouse asynchronously
         try {

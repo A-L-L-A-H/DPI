@@ -15,6 +15,49 @@ export async function registerRoutes(app) {
     };
   });
 
+  // SSE endpoint for real-time log streaming
+  app.get('/api/logs/stream', async (request, reply) => {
+    // Set SSE headers
+    reply.header('Content-Type', 'text/event-stream');
+    reply.header('Cache-Control', 'no-cache');
+    reply.header('Connection', 'keep-alive');
+    reply.header('Access-Control-Allow-Origin', '*');
+
+    // Create client callback for sending logs
+    const clientId = Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
+    
+    const sendLog = (log) => {
+      reply.raw.write(`data: ${JSON.stringify(log)}\n\n`);
+    };
+
+    // Register with syslog module
+    syslog.registerSSEClient(sendLog);
+
+    // Send initial connection message
+    reply.raw.write(`data: ${JSON.stringify({ type: 'connected', clientId })}\n\n`);
+
+    // Handle disconnect
+    request.raw.on('close', () => {
+      syslog.unregisterSSEClient(sendLog);
+    });
+
+    // Keep connection alive with heartbeat
+    const heartbeat = setInterval(() => {
+      try {
+        reply.raw.write(`: heartbeat\n\n`);
+      } catch (e) {
+        clearInterval(heartbeat);
+      }
+    }, 30000);
+
+    request.raw.on('close', () => {
+      clearInterval(heartbeat);
+    });
+
+    // Don't close the connection
+    return reply;
+  });
+
   // Get all logs (from ClickHouse + cache)
   // Query params: limit, search, severity, facility, hostname, startTime, endTime
   app.get('/api/logs', {
