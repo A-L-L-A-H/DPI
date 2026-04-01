@@ -1,0 +1,23 @@
+{
+  "name": "logixy",
+  "version": "1.0.0",
+  "description": "Syslog server and Fastify API for log management",
+  "main": "src/app.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/app.js",
+    "dev": "node --watch src/app.js"
+  },
+  "keywords": ["syslog", "logging", "fastify", "api"],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.9.0",
+  "dependencies": {
+    "fastify": "^4.28.0",
+    "@fastify/cors": "^9.0.1",
+    "@clickhouse/client": "^1.7.0"
+  },
+  "devDependencies": {
+    "pino-pretty": "^11.0.0"
+  }
+}
