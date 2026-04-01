@@ -5,6 +5,8 @@
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import { config } from './config.js';
 import { startSyslogServer } from './syslog.js';
 import { registerRoutes } from './route.js';
@@ -25,6 +27,34 @@ const app = Fastify({
   }
 });
 
+// Register Swagger for API documentation
+await app.register(swagger, {
+  openapi: {
+    info: {
+      title: 'Logixy API',
+      description: 'Syslog Server & Fastify API with ClickHouse',
+      version: '1.0.0'
+    },
+    servers: [
+      {
+        url: 'http://localhost:3001',
+        description: 'Development server'
+      }
+    ]
+  }
+});
+
+// Register Swagger UI
+await app.register(swaggerUi, {
+  routePrefix: '/docs',
+  uiConfig: {
+    docExpansion: 'list',
+    deepLinking: false
+  },
+  staticCSP: true,
+  transformSpecification: (swaggerObject) => swaggerObject
+});
+
 // Register routes
 await registerRoutes(app);
 
@@ -33,6 +63,11 @@ await app.register(cors, {
   origin: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
+});
+
+// Add route to download OpenAPI JSON
+app.get('/openapi.json', async (request, reply) => {
+  return app.swagger();
 });
 
 // Start Fastify API server
@@ -102,6 +137,10 @@ async function main() {
 ║    DELETE /api/logs      - Clear in-memory cache    ║
 ║    DELETE /api/cache     - Clear in-memory cache     ║
 ║    DELETE /api/cleanup   - Cleanup old CH data       ║
+╠════════════════════════════════════════════════════════╣
+║  Swagger / OpenAPI:                                 ║
+║    GET  /docs            - Swagger UI               ║
+║    GET  /openapi.json    - Download OpenAPI spec    ║
 ╠════════════════════════════════════════════════════════╣
 ║  Query Parameters (/api/logs):                        ║
 ║    ?limit=100        - Limit results                 ║
