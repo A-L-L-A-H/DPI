@@ -82,7 +82,7 @@ export async function insertLog(log) {
       table: config.clickhouse.table,
       values: [{
         id: log.id,
-        timestamp: new Date(log.timestamp),
+        timestamp: new Date(log.timestamp).toISOString().replace('T', ' ').replace('Z', ''),
         hostname: log.hostname,
         facility: log.facility,
         severity: log.severity,
@@ -115,7 +115,7 @@ export async function insertLogsBatch(logs) {
       table: config.clickhouse.table,
       values: logs.map(log => ({
         id: log.id,
-        timestamp: new Date(log.timestamp),
+        timestamp: new Date(log.timestamp).toISOString().replace('T', ' ').replace('Z', ''),
         hostname: log.hostname,
         facility: log.facility,
         severity: log.severity,
@@ -123,7 +123,7 @@ export async function insertLogsBatch(logs) {
         message: log.message,
         sourceIP: log.sourceIP || '',
         sourcePort: log.sourcePort || 0,
-        receivedAt: new Date(log.receivedAt)
+        receivedAt: new Date(log.receivedAt).toISOString().replace('T', ' ').replace('Z', '')
       })),
       format: 'JSONEachRow'
     });
