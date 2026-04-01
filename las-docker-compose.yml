@@ -10,7 +10,7 @@ services:
       - "5150:5150/udp"
     environment:
       - NODE_ENV=production
-      - CLICKHOUSE_URL=http://163.61.134.104::8123
+      - CLICKHOUSE_URL=http://163.61.134.104:8123
       - CLICKHOUSE_USER=default
       - CLICKHOUSE_PASSWORD=ch_6f8e2Aq9vT1p
       - CLICKHOUSE_DATABASE=default
