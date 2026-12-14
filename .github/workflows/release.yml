@@ -41,10 +41,17 @@ jobs:
           target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # A PAT, not the default GITHUB_TOKEN: a PR opened with GITHUB_TOKEN
+          # does not start a pull_request workflow run, so the release PR would
+          # sit with zero checks and never be mergeable.
+          token: ${{ secrets.PAT_TOKEN }}
 
       - name: Enable auto-merge on release-please PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A PAT, not GITHUB_TOKEN: the release PR's pull_request CI run is
+          # created by the release-please action with the workflow token, and
+          # merging it with that token keeps the run at zero jobs.
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
