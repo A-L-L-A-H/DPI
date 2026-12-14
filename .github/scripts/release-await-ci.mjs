@@ -12,7 +12,6 @@
  *   2 — invalid args
  */
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
 
 function run(args) {
   try {
@@ -60,7 +59,12 @@ async function main() {
     const runs = json.split('\n').filter(Boolean).map(l => JSON.parse(l));
     const byName = new Map();
     for (const r of runs) {
-      if (!byName.has(r.name) || r.status === 'completed') {
+      const current = byName.get(r.name);
+      // A cancelled run (e.g. superseded by a workflow_dispatch run on the
+      // same SHA) must not hide a later/earlier successful run. Treat any
+      // success as authoritative; otherwise keep the newest completed run.
+      if (!current || r.conclusion === 'success' ||
+          (current.conclusion !== 'success' && r.status === 'completed')) {
         byName.set(r.name, r);
       }
     }
@@ -79,6 +83,14 @@ async function main() {
         anyPending = true;
       } else if (run.conclusion === 'success') {
         console.log(`  ${check}: success`);
+      } else if (run.conclusion === 'skipped') {
+        // A skipped check (e.g. a CI job gated off for dev→main PRs) is not a
+        // failure: the dev SHA already has green checks from its own push CI.
+        // Keep polling so the push's successful run can be found — a skipped
+        // run must never count as a pass, or the gate opens before CI runs.
+        console.log(`  ${check}: skipped (continuing to poll)`);
+        allPassed = false;
+        anyPending = true;
       } else {
         console.log(`  ${check}: ${run.conclusion}`);
         console.error(`Check ${check} failed with conclusion: ${run.conclusion}`);
