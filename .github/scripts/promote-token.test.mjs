@@ -77,7 +77,11 @@ test('promote.yml wait step uses the same PAT for check polling', () => {
     'Wait step must use a secret_ref');
 });
 
-test('promote.yml has secret_ref declarations at workflow level', () => {
-  // The workflow permissions must include secrets access for the token
-  assert.ok(PROMOTE.includes('secrets:'), 'workflow must declare secrets access');
+test('promote.yml job permissions include secrets access', () => {
+  // The job that uses PAT_TOKEN must have secrets: read permission
+  const promoteJob = PROMOTE.match(/jobs:[\s\S]*?promote:[\s\S]*?permissions:[\s\S]*?^ {4}\w/m);
+  assert.ok(promoteJob, 'must have promote job with permissions');
+  const jobPerms = promoteJob[0];
+  assert.ok(jobPerms.includes('secrets: read') || jobPerms.includes('secrets: write'),
+    'promote job must declare secrets access for PAT_TOKEN');
 });
