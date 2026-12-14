@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "1.0.0",
+  "name": "DPI",
+  "role": "monorepo",
+  "managed": true,
+  "branch": "dev",
+  "github": "A-L-L-A-H/DPI",
+  "domains": [],
+  "composeFile": "docker-compose.yml",
+  "consumer": false,
+  "stack": [],
+  "gates": {
+    "contract": true,
+    "lint": true,
+    "format": true,
+    "test": true
+  },
+  "generatedBy": "tools/sync-repo-contracts.mjs",
+  "generatedAt": "2026-12-14T18:21:49.079Z"
+}
