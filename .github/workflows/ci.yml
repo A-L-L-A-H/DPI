@@ -59,6 +59,12 @@ jobs:
   # Build the Vite frontend first (syslog-engine embeds it via go:embed)
   build-frontend:
     name: build frontend
+    # The promotion PR has `dev` as its head branch, and the push event already
+    # verified that same commit on `dev`. Running both would double the demand
+    # on the four shared self-hosted runners, so the duplicate pull_request
+    # run never gets a runner and is cancelled at merge time as a zero-job
+    # failure. Skip the heavy work when the push event already covered it.
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: [self-hosted, linux, X64, default]
     defaults:
       run:
@@ -200,6 +206,9 @@ jobs:
 
   security:
     name: security
+    # Same reasoning as build-frontend: the push event already scanned the
+    # commit that the promotion PR carries.
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: [self-hosted, linux, X64, default]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
