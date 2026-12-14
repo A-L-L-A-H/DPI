@@ -91,6 +91,18 @@ test('release.yml uses a PAT to merge the release PR', () => {
     'release PR merge must use secrets.PAT_TOKEN');
 });
 
+test('release.yml opens the release PR with a PAT', () => {
+  // release-please defaults to GITHUB_TOKEN, which creates a PR whose
+  // pull_request CI run never dispatches.
+  const release = readFileSync(join('.github', 'workflows', 'release.yml'), 'utf8');
+  const action = release.match(/googleapis\/release-please-action@[^\s]*[\s\S]*?(?=\n {6}- name:|\n {6}- uses:|$)/);
+  assert.ok(action, 'must invoke release-please-action');
+  assert.ok(!/token:\s*\$\{\{\s*github\.token\s*\}\}/.test(action[0]),
+    'release-please must not open the PR with GITHUB_TOKEN');
+  assert.ok(/token:\s*\$\{\{\s*secrets\.PAT_TOKEN\s*\}\}/.test(action[0]),
+    'release-please must open the PR with secrets.PAT_TOKEN');
+});
+
 test('promote.yml declares no invalid permission keys', () => {
   // GitHub rejects the whole workflow when an unknown key sits under
   // `permissions:` — `secrets` is not one of them. The workflow then fails to

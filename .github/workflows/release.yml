@@ -41,6 +41,10 @@ jobs:
           target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          # A PAT, not the default GITHUB_TOKEN: a PR opened with GITHUB_TOKEN
+          # does not start a pull_request workflow run, so the release PR would
+          # sit with zero checks and never be mergeable.
+          token: ${{ secrets.PAT_TOKEN }}
 
       - name: Enable auto-merge on release-please PR
         env:
