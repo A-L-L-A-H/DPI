@@ -6,27 +6,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
+
+	"bgp-rtbh/sqlitestore"
 )
 
 // Feed represents a prefix feed (e.g. CDN routes, peering routes, blackhole)
 type Feed struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Prefixes    []string `json:"prefixes"`
-	NextHop     string   `json:"next_hop"`
-	Community   string   `json:"community"`
-	Active      bool     `json:"active"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Prefixes    []string  `json:"prefixes"`
+	NextHop     string    `json:"next_hop"`
+	Community   string    `json:"community"`
+	Active      bool      `json:"active"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// FeedStore manages feed configurations with file persistence
+// FeedStore manages feed configurations with SQLite persistence
 type FeedStore struct {
 	Feeds []Feed `json:"feeds"`
 	mu    sync.RWMutex
 	path  string
+	db    *sqlitestore.DB
 }
 
 // NewFeedStore creates a new FeedStore
@@ -37,35 +41,73 @@ func NewFeedStore(path string) *FeedStore {
 	}
 }
 
-// Load reads feeds from disk
+func (fs *FeedStore) ensureDB() (*sqlitestore.DB, error) {
+	if fs.db != nil {
+		return fs.db, nil
+	}
+	db, err := sqlitestore.Open(filepath.Join(filepath.Dir(fs.path), "bgp.db"))
+	if err != nil {
+		return nil, err
+	}
+	fs.db = db
+	return db, nil
+}
+
+// Close closes the underlying SQLite handle.
+func (fs *FeedStore) Close() error {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if fs.db == nil {
+		return nil
+	}
+	err := fs.db.Close()
+	fs.db = nil
+	return err
+}
+
+// Load reads feeds from SQLite (migrating legacy feeds.json once if empty)
 func (fs *FeedStore) Load() error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
-	data, err := os.ReadFile(fs.path)
+	db, err := fs.ensureDB()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return fs.save()
-		}
 		return err
 	}
+	if raw, ok, err := db.LoadJSON("feeds"); err != nil {
+		return err
+	} else if ok {
+		return json.Unmarshal([]byte(raw), &fs.Feeds)
+	}
 
-	return json.Unmarshal(data, fs)
+	if data, err := os.ReadFile(fs.path); err == nil {
+		if err := json.Unmarshal(data, fs); err != nil {
+			return err
+		}
+		return fs.save()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return fs.save()
 }
 
-// save writes feeds to disk (must be called with lock held)
+// save writes feeds to SQLite (must be called with lock held)
 func (fs *FeedStore) save() error {
-	data, err := json.MarshalIndent(fs, "", "  ")
+	db, err := fs.ensureDB()
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(fs.path, data, 0644)
+	data, err := json.Marshal(fs.Feeds)
+	if err != nil {
+		return err
+	}
+	return db.SaveJSON("feeds", string(data))
 }
 
 // generateID creates a short random hex ID
 func generateID() string {
 	b := make([]byte, 4)
-	rand.Read(b)
+	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
@@ -74,7 +116,6 @@ func (fs *FeedStore) AddFeed(f Feed) (Feed, error) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
-	// Check duplicate name
 	for _, existing := range fs.Feeds {
 		if existing.Name == f.Name {
 			return Feed{}, fmt.Errorf("feed with name %q already exists", f.Name)

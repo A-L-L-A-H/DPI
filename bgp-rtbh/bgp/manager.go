@@ -208,6 +208,15 @@ func (m *BGPManager) Start() error {
 func (m *BGPManager) Stop() {
 	close(m.stopChan)
 	m.server.Stop()
+	if m.PeerStore != nil {
+		_ = m.PeerStore.Close()
+	}
+	if m.ConfigStore != nil {
+		_ = m.ConfigStore.Close()
+	}
+	if m.FeedStore != nil {
+		_ = m.FeedStore.Close()
+	}
 }
 
 // AddLog adds an activity log entry

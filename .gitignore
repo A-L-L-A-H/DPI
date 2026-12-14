@@ -24,3 +24,16 @@ Thumbs.db
 # Build files
 dist/
 build/
+
+# SQLite runtime databases & WAL artifacts
+*.db
+*.db-shm
+*.db-wal
+
+# Duplicate build scratch dir (the shipped binaries stay tracked as installers)
+netflow-engine/tmp/
+
+# Sensitive runtime webhook config (contains bot token secret)
+syslog-engine/data/webhooks.json
+_archive/syslog-js/data/webhooks.json
+_archive/syslog-js/alert/webhook/webhooks.json

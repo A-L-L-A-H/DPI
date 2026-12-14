@@ -1,0 +1,31 @@
+{
+  "name": "syslog",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/modules/*.test.mjs",
+    "start": "node server.js",
+    "dev": "node --inspect=0.0.0.0:9229 server.js",
+    "trigger:alert": "node scripts/trigger-alert.js",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "docker:logs": "docker-compose logs -f syslog-app",
+    "docker:dev": "docker-compose -f docker-compose.yml -f docker-compose.dev.yml up",
+    "redis:flush": "node scripts/flush-redis.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.9.0",
+  "dependencies": {
+    "@maxmind/geoip2-node": "^4.0.0",
+    "axios": "^1.13.6",
+    "dotenv": "^17.3.1",
+    "fastify": "^5.7.4",
+    "ioredis": "^5.10.0",
+    "ip-cidr": "^3.0.0"
+  }
+}
