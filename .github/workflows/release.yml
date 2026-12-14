@@ -1,0 +1,158 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: release-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, X64, default]
+    timeout-minutes: 20
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Optional release state validation
+        run: |
+          if [ -f scripts/ci/check-release-state.mjs ]; then
+            node scripts/ci/check-release-state.mjs
+          fi
+
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Enable auto-merge on release-please PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pr_num="$(gh pr list --repo "$GH_REPO" --base main --head release-please--branches--main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$pr_num" ]; then
+            gh pr merge "$pr_num" --repo "$GH_REPO" --auto --squash || true
+            for _ in $(seq 1 12); do
+              pr_state="$(gh pr view "$pr_num" --repo "$GH_REPO" --json state --jq .state)"
+              if [ "$pr_state" = "MERGED" ]; then
+                gh workflow run ci.yml --repo "$GH_REPO" --ref main || true
+                gh workflow run release.yml --repo "$GH_REPO" --ref main || true
+                break
+              fi
+              sleep 10
+            done
+          fi
+
+  npm-publish:
+    name: publish (npm)
+    needs: release-please
+    if: vars.NPM_PUBLISH == 'true' && needs.release-please.outputs.release_created == 'true'
+    runs-on: [self-hosted, linux, X64, default]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Publish to npm with provenance (OIDC, no long-lived token)
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'
+        run: |
+          set -euo pipefail
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then
+            bun install --frozen-lockfile
+          else
+            bun install
+          fi
+          bun publish --access public --provenance
+
+  deploy:
+    name: deploy (coolify)
+    needs: release-please
+    # Gates on configuration only: with no manual approval step, the audit trail
+    # is the run summary written by the final step below.
+    if: vars.COOLIFY_APP_UUID != '' && vars.COOLIFY_URL != ''
+    runs-on: [self-hosted, linux, X64, default]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Trigger Coolify deploy
+        id: deploy
+        env:
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          DEPLOYED_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$(printf '{"uuid":"%s","force":false}' "$COOLIFY_APP_UUID")"
+          response="$(curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer ${COOLIFY_TOKEN:-}" \
+            --header 'Content-Type: application/json' \
+            --data "$body" \
+            "${COOLIFY_URL%/}/api/v1/deploy")"
+          echo "$response"
+          deployment_uuid="$(printf '%s' "$response" | node -e '
+            let raw = "";
+            process.stdin.setEncoding("utf8");
+            process.stdin.on("data", (c) => { raw += c; });
+            process.stdin.on("end", () => {
+              try {
+                const j = JSON.parse(raw);
+                const d = Array.isArray(j.deployments) ? j.deployments[0] : j;
+                process.stdout.write(String(d?.deployment_uuid ?? ""));
+              } catch { process.stdout.write(""); }
+            });
+          ')"
+          echo "deployment_uuid=$deployment_uuid" >> "$GITHUB_OUTPUT"
+
+      - name: Record deployed SHA and deployment UUID in the run summary
+        if: always()
+        env:
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          DEPLOYED_SHA: ${{ github.sha }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          DEPLOYMENT_UUID: ${{ steps.deploy.outputs.deployment_uuid }}
+        shell: bash
+        run: |
+          {
+            echo "### Coolify deployment"
+            echo ""
+            echo "| field | value |"
+            echo "| --- | --- |"
+            echo "| deployed commit | \`${DEPLOYED_SHA}\` |"
+            echo "| deployment uuid | \`${DEPLOYMENT_UUID:-n/a}\` |"
+            echo "| coolify application | \`${COOLIFY_APP_UUID}\` |"
+            echo "| trigger outcome | \`${DEPLOY_OUTCOME}\` |"
+            echo "| recorded at | \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${DEPLOY_OUTCOME}" != "success" ]; then
+            echo "::error::Coolify deploy trigger did not succeed (${DEPLOY_OUTCOME}); see summary for the attempted commit."
+            exit 1
+          fi
