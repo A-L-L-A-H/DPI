@@ -78,6 +78,51 @@ export interface DNSEventRecord {
   timestamp: string;
 }
 
+export interface DomainAnomaly {
+  domain: string;
+  label: string;
+  length: number;
+  entropy: number;
+  hits: number;
+  threats: number;
+  reason: string;
+  anomalyScore: number;
+}
+
+export interface CollectivePattern {
+  domain: string;
+  patternType: string;
+  category?: string;
+  hits: number;
+  clientCount: number;
+  clients: string[];
+  entropy: number;
+  threat: boolean;
+}
+
+export interface CollectivePatternsResponse {
+  total: number;
+  patterns: CollectivePattern[];
+}
+
+export interface ASNInsight {
+  ip: string;
+  asn: number;
+  org: string;
+  countryCode: string;
+  countryName: string;
+  queries: number;
+  threats: number;
+  mapped: boolean;
+}
+
+export interface UnmappedASNsResponse {
+  total: number;
+  unmappedCount: number;
+  mappedCount: number;
+  asns: ASNInsight[];
+}
+
 export interface AnalyticsResponse {
   summary: {
     window: string;
@@ -95,6 +140,7 @@ export interface AnalyticsResponse {
   topTlds: AnalyticsBucket[];
   topClients: AnalyticsBucket[];
   topSenders: AnalyticsBucket[];
+  anomalies?: DomainAnomaly[];
   recentEvents: DNSEventRecord[];
 }
 
@@ -331,6 +377,29 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new Error(msg || `HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;
+}
+
+// btoa() rejects code points above 255, so encode the UTF-8 bytes first.
+export function encodeBasicAuth(user: string, pass: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(`${user}:${pass}`)) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+export function getBgpAuthHeader(): Record<string, string> {
+  const pass = localStorage.getItem('dpi_bgp_pass') || '';
+  if (!pass) return {};
+  const user = localStorage.getItem('dpi_bgp_user') || 'admin';
+  return { Authorization: `Basic ${encodeBasicAuth(user, pass)}` };
+}
+
+export function formatExpiry(value?: string): string {
+  if (!value) return 'permanent';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime()) || d.getUTCFullYear() < 1970) return 'permanent';
+  return d.toLocaleString();
 }
 
 export function formatUptime(sec: number): string {

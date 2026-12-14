@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestAnalyticsFilterAndGrouping(t *testing.T) {
 	bl := NewBlocklistStore()
@@ -14,11 +17,11 @@ func TestAnalyticsFilterAndGrouping(t *testing.T) {
 	st.IngestLine(`dnsmasq[1]: query[A] clean.google.com from 192.168.1.10`, "10.10.10.1")
 
 	res := st.BuildAnalytics(AnalyticsQuery{
-		Window:   "1h",
-		GroupBy:  "tld",
-		Sender:   "10.10.10.1",
+		Window:     "1h",
+		GroupBy:    "tld",
+		Sender:     "10.10.10.1",
 		ThreatOnly: true,
-		Limit:    10,
+		Limit:      10,
 	})
 
 	if res.Summary.MatchedEvents != 2 {
@@ -38,5 +41,38 @@ func TestAnalyticsFilterAndGrouping(t *testing.T) {
 	}
 	if len(all.TopCategories) != 2 {
 		t.Fatalf("expected 2 threat categories, got %+v", all.TopCategories)
+	}
+
+	// Filtering by category=Benign must match clean events (ev.Category == "")
+	benign := st.BuildAnalytics(AnalyticsQuery{Window: "all", Category: "Benign", Limit: 10})
+	if benign.Summary.MatchedEvents != 1 || benign.Summary.ThreatEvents != 0 {
+		t.Fatalf("expected 1 benign matched event and 0 threats, got %+v", benign.Summary)
+	}
+
+	// Requesting Limit > 100 (e.g. 200 by GeoMap or CSV export) must NOT silently clamp down to 20
+	for i := 0; i < 45; i++ {
+		st.IngestLine(`dnsmasq[1]: query[A] cdn.example.com from 192.168.1.10`, "10.10.10.1")
+	}
+	bulk := st.BuildAnalytics(AnalyticsQuery{Window: "all", Limit: 200})
+	if len(bulk.RecentEvents) <= 20 {
+		t.Fatalf("expected >20 RecentEvents when Limit=200, got %d", len(bulk.RecentEvents))
+	}
+}
+
+func TestAnalyticsCrossDaySeriesBucketsDoNotCollide(t *testing.T) {
+	st := NewState("", NewBlocklistStore())
+	now := time.Now().UTC().Truncate(time.Minute)
+	yesterdaySameClock := now.Add(-24 * time.Hour)
+
+	st.mu.Lock()
+	st.RecentEvents = []DNSEvent{
+		{Time: yesterdaySameClock, Domain: "a.example.com", ClientIP: "10.0.0.1", SenderIP: "10.0.0.1"},
+		{Time: now, Domain: "b.example.com", ClientIP: "10.0.0.2", SenderIP: "10.0.0.1"},
+	}
+	st.mu.Unlock()
+
+	res := st.BuildAnalytics(AnalyticsQuery{Window: "all", Limit: 10})
+	if len(res.Series) != 2 {
+		t.Fatalf("expected 2 distinct date-qualified buckets across days, got %d (%+v)", len(res.Series), res.Series)
 	}
 }

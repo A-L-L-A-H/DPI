@@ -7,6 +7,7 @@ import {
   Filter,
   Play,
   Plus,
+  Radar,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -18,15 +19,20 @@ import {
   formatUptime,
   type AnalyticsResponse,
   type BlocklistEntry,
+  type CollectivePattern,
+  type CollectivePatternsResponse,
   type DomainRule,
   type SavedFilter,
   type SenderHost,
   type StatsResponse,
   type StorageSummary,
+  type UnmappedASNsResponse,
   type WebhookRule
 } from '@/api';
+import { EntropyScatterChart } from '@/components/charts/EntropyScatterChart';
 import { RankedBarChart } from '@/components/charts/RankedBarChart';
 import { SeriesPulseChart } from '@/components/charts/SeriesPulseChart';
+import { useDebouncedValue } from '@/lib/useDebouncedValue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,6 +59,8 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
   const [savedFilters, setSavedFilters] = useState<SavedFilter[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [blockSearchHits, setBlockSearchHits] = useState<BlocklistEntry[]>([]);
+  const [patterns, setPatterns] = useState<CollectivePattern[]>([]);
+  const [asnData, setAsnData] = useState<UnmappedASNsResponse | null>(null);
 
   // Custom filter controls
   const [fWindow, setFWindow] = useState('1h');
@@ -61,6 +69,7 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
   const [fCategory, setFCategory] = useState('');
   const [fClient, setFClient] = useState('');
   const [fDomain, setFDomain] = useState('');
+  const [fTld, setFTld] = useState('');
   const [fThreatOnly, setFThreatOnly] = useState(false);
   const [presetName, setPresetName] = useState('');
 
@@ -72,21 +81,28 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
   const [whName, setWhName] = useState('');
   const [whUrl, setWhUrl] = useState('');
 
+  // Debounce free-text filters so each keystroke doesn't refire the analytics query.
+  const debouncedClient = useDebouncedValue(fClient);
+  const debouncedDomain = useDebouncedValue(fDomain);
+
   const buildAnalyticsQS = useCallback(
-    (format?: string) => {
+    (format?: string, raw?: boolean) => {
       const p = new URLSearchParams();
       p.set('window', fWindow);
       p.set('groupBy', fGroupBy);
-      p.set('limit', '20');
+      if (!format) p.set('limit', '20');
       if (fSender) p.set('sender', fSender);
       if (fCategory) p.set('category', fCategory);
-      if (fClient.trim()) p.set('client', fClient.trim());
-      if (fDomain.trim()) p.set('domain', fDomain.trim());
+      const client = (raw ? fClient : debouncedClient).trim();
+      const domain = (raw ? fDomain : debouncedDomain).trim();
+      if (client) p.set('client', client);
+      if (domain) p.set('domain', domain);
+      if (fTld) p.set('tld', fTld);
       if (fThreatOnly) p.set('threatOnly', 'true');
       if (format) p.set('format', format);
       return p.toString();
     },
-    [fWindow, fGroupBy, fSender, fCategory, fClient, fDomain, fThreatOnly]
+    [fWindow, fGroupBy, fSender, fCategory, debouncedClient, debouncedDomain, fClient, fDomain, fTld, fThreatOnly]
   );
 
   const loadAnalytics = useCallback(async () => {
@@ -100,7 +116,7 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
 
   const loadAll = useCallback(async () => {
     try {
-      const [s, stg, snd, wh, bl, ig, dr, flt] = await Promise.all([
+      const [s, stg, snd, wh, bl, ig, dr, flt, cp, asn] = await Promise.all([
         apiJson<StatsResponse>('/api/v1/stats'),
         apiJson<StorageSummary>('/api/v1/storage').catch(() => ({ backend: 'sqlite' })),
         apiJson<{ senders: SenderHost[] }>('/api/v1/senders/hosts'),
@@ -108,7 +124,9 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
         apiJson<{ summary: Record<string, number> }>('/api/v1/blocklists'),
         apiJson<{ domains: string[] }>('/api/v1/ignored-domains'),
         apiJson<{ rules: DomainRule[] }>('/api/v1/domain-threats/rules'),
-        apiJson<{ filters: SavedFilter[] }>('/api/v1/filters')
+        apiJson<{ filters: SavedFilter[] }>('/api/v1/filters'),
+        apiJson<CollectivePatternsResponse>('/api/v1/collective-patterns?limit=12').catch(() => ({ total: 0, patterns: [] })),
+        apiJson<UnmappedASNsResponse>('/api/v1/unmapped-asns?limit=10').catch(() => null)
       ]);
       setStats(s);
       setStorage(stg);
@@ -118,6 +136,8 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
       setIgnoredDomains(ig.domains || []);
       setDomainRules(dr.rules || []);
       setSavedFilters(flt.filters || []);
+      setPatterns(cp.patterns || []);
+      setAsnData(asn);
       onServiceDot('syslog', 'ok');
     } catch {
       onServiceDot('syslog', 'err');
@@ -156,6 +176,7 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
             category: fCategory,
             client: fClient.trim(),
             domain: fDomain.trim(),
+            tld: fTld,
             threatOnly: fThreatOnly
           }
         })
@@ -175,6 +196,7 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
     setFCategory(p.query.category || '');
     setFClient(p.query.client || '');
     setFDomain(p.query.domain || '');
+    setFTld(p.query.tld || '');
     setFThreatOnly(!!p.query.threatOnly);
     onNotify(`Loaded preset: ${p.name}`);
   }
@@ -346,7 +368,9 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
   const ov = stats?.overview;
   const qr = stats?.queryRate;
   const blockSum = Object.values(blockSummary).reduce((a, b) => a + b, 0);
-  const categories = analytics?.topCategories?.map((c) => c.key) || ['Malware', 'Phishing', 'Spam', 'Tor', 'Botnet/Spam'];
+  const categories = analytics?.topCategories?.length
+    ? analytics.topCategories.map((c) => c.key)
+    : ['Malware', 'Phishing', 'Spam', 'Tor', 'Botnet/Spam'];
 
   return (
     <div className="space-y-5">
@@ -426,8 +450,18 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {fTld && (
+              <button
+                type="button"
+                onClick={() => setFTld('')}
+                className="inline-flex h-7 items-center gap-1 rounded-[4px] border-2 border-[#9B72F2] bg-[#211A36] px-2 text-[11px] font-bold uppercase text-[#DFD1FF] cursor-pointer"
+                aria-label={`Clear TLD filter .${fTld}`}
+              >
+                TLD .{fTld} ×
+              </button>
+            )}
             <a
-              href={`/api/v1/analytics?${buildAnalyticsQS('csv')}`}
+              href={`/api/v1/analytics?${buildAnalyticsQS('csv', true)}`}
               download="dpi-analytics.csv"
               className="inline-flex h-7 items-center gap-1.5 rounded-[5px] border-2 border-[#323644] bg-[#16181F] px-2.5 text-[11px] font-extrabold uppercase tracking-wider text-[#F4F1EA] hover:border-[#C8FF2E] hover:text-[#C8FF2E]"
             >
@@ -444,6 +478,7 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
                 setFCategory('');
                 setFClient('');
                 setFDomain('');
+                setFTld('');
                 setFThreatOnly(false);
               }}
             >
@@ -617,6 +652,11 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
                 subtitle: b.threats > 0 ? `${b.threats} threat` : undefined
               }))}
               emptyMessage="No domain TLDs seen yet."
+              activeLabel={fTld ? `.${fTld}` : undefined}
+              onSelectItem={(label) => {
+                const key = label.replace(/^\./, '');
+                setFTld(fTld === key ? '' : key);
+              }}
             />
           </div>
 
@@ -652,6 +692,84 @@ export function OverviewTab({ refreshToken, onNotify, onServiceDot, onEditSender
           </div>
         </div>
       </Card>
+
+      {/* Threat Intelligence Radar */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3" aria-label="Threat Intelligence Radar">
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Radar className="h-4 w-4 text-[#9B72F2]" />
+              <div>
+                <CardTitle>Domain Entropy Radar</CardTitle>
+                <CardDescription>DGA and tunnelling candidates: label entropy vs hit volume.</CardDescription>
+              </div>
+            </div>
+            <Badge variant="violet">{(analytics?.anomalies || []).length} flagged</Badge>
+          </CardHeader>
+          <EntropyScatterChart points={analytics?.anomalies || []} title="Domain entropy versus hit volume" />
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Collective Patterns</CardTitle>
+              <CardDescription>Domain labels shared across multiple clients — click to filter.</CardDescription>
+            </div>
+            <Badge variant="cyan">{patterns.length}</Badge>
+          </CardHeader>
+          <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+            {patterns.length === 0 ? (
+              <div className="flex h-44 items-center justify-center rounded-[5px] border-2 border-dashed border-[#2C2F3A] bg-[#0D0E12] px-4 text-center text-xs text-[#9E9A8E]">
+                No cross-client patterns yet — needs traffic from two or more clients.
+              </div>
+            ) : (
+              patterns.map((p) => (
+                <button
+                  key={`${p.patternType}-${p.domain}`}
+                  type="button"
+                  onClick={() => setFDomain(fDomain === p.domain ? '' : p.domain)}
+                  className={`w-full rounded-[4px] border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                    fDomain === p.domain
+                      ? 'border-[#C8FF2E] bg-[#1B1E14]'
+                      : 'border-[#222530] bg-[#0D0E12] hover:border-[#323644]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-mono-tech text-xs font-bold text-[#F4F1EA]">{p.domain}</span>
+                    <span className="shrink-0 font-mono-tech text-[10px] text-[#9E9A8E]">{p.hits.toLocaleString()} hits</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[#9E9A8E]">
+                    <Badge variant={p.threat ? 'danger' : 'default'}>{p.patternType}</Badge>
+                    <span>{p.clientCount} clients</span>
+                    <span>· entropy {p.entropy.toFixed(2)}</span>
+                    {p.category && <span>· {p.category}</span>}
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Client ASN Origins</CardTitle>
+              <CardDescription>Query volume by originating ASN; unmapped rows need a MaxMind refresh.</CardDescription>
+            </div>
+            <Badge variant={asnData && asnData.unmappedCount > 0 ? 'danger' : 'ok'}>
+              {asnData ? `${asnData.mappedCount} mapped · ${asnData.unmappedCount} unmapped` : '--'}
+            </Badge>
+          </CardHeader>
+          <RankedBarChart
+            items={(asnData?.asns || []).map((a) => ({
+              label: a.asn ? `AS${a.asn} · ${a.org || a.countryCode || 'unknown'}` : `${a.ip} (unmapped)`,
+              value: a.queries,
+              subtitle: a.threats > 0 ? `${a.threats} threats` : undefined
+            }))}
+            emptyMessage="No client ASN telemetry yet."
+          />
+        </Card>
+      </section>
 
       {/* Operations: Senders + Blocklist / Rules */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Activity, Crosshair, GlobeLock, Plus, Radio, RefreshCw, Shield, Trash2, Zap } from 'lucide-react';
-import { apiJson, type SenderHost } from '@/api';
+import { apiJson, getBgpAuthHeader, type SenderHost } from '@/api';
 import { BgpTab } from '@/components/BgpTab';
 import { LogixyTab } from '@/components/LogixyTab';
 import { NetflowTab } from '@/components/NetflowTab';
@@ -40,9 +40,9 @@ export function App() {
   const [fLocation, setFLocation] = useState('');
   const [fPermit, setFPermit] = useState(true);
 
-  function notify(msg: string, kind: 'ok' | 'err' = 'ok') {
+  const notify = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => {
     setToast({ msg, kind });
-  }
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -50,9 +50,9 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  function setServiceDot(id: ServiceID, state: 'ok' | 'warn' | 'err') {
+  const setServiceDot = useCallback((id: ServiceID, state: 'ok' | 'warn' | 'err') => {
     setDots((prev) => (prev[id] === state ? prev : { ...prev, [id]: state }));
-  }
+  }, []);
 
   // Probe all engines in background on load so status pills stay truthful across tabs
   useEffect(() => {
@@ -60,14 +60,16 @@ export function App() {
       await Promise.all([
         fetch('/health').then((r) => setServiceDot('syslog', r.ok ? 'ok' : 'err')).catch(() => setServiceDot('syslog', 'err')),
         fetch('/api/netflow/stats?limit=1').then((r) => setServiceDot('netflow', r.ok ? 'ok' : 'err')).catch(() => setServiceDot('netflow', 'err')),
-        fetch('/api/bgp/status').then((r) => setServiceDot('bgp', r.ok ? 'ok' : r.status === 401 ? 'warn' : 'err')).catch(() => setServiceDot('bgp', 'err')),
+        fetch('/api/bgp/status', { headers: getBgpAuthHeader() })
+          .then((r) => setServiceDot('bgp', r.ok ? 'ok' : r.status === 401 ? 'warn' : 'err'))
+          .catch(() => setServiceDot('bgp', 'err')),
         fetch('/api/logixy/health').then((r) => setServiceDot('logixy', r.ok ? 'ok' : 'err')).catch(() => setServiceDot('logixy', 'err'))
       ]);
     };
     void probe();
     const id = window.setInterval(() => void probe(), 15000);
     return () => window.clearInterval(id);
-  }, [refreshToken]);
+  }, [refreshToken, setServiceDot]);
 
   function openSenderModal(s?: SenderHost) {
     setEditingSenderIP(s ? s.senderIP : null);

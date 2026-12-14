@@ -126,3 +126,64 @@ func buildNetFlowV9DataPacket(sourceID uint32, templateID uint16) []byte {
 
 	return packet
 }
+
+func TestParseNetFlowV9PreservesUnixTimestampOverSysUptime(t *testing.T) {
+	sourceID := uint32(999)
+	templateID := uint16(260)
+	fields := []struct {
+		typ uint16
+		len uint16
+	}{
+		{netflowV9TypeIPv4SrcAddr, 4},
+		{netflowV9TypeIPv4DstAddr, 4},
+		{netflowV9TypeFirstSwitched, 4},
+		{netflowV9TypeLastSwitched, 4},
+	}
+
+	tmplRecLen := 4 + len(fields)*4
+	tmplFlowSetLen := 4 + tmplRecLen
+	tmplPkt := make([]byte, netflowV9HeaderSize+tmplFlowSetLen)
+	binary.BigEndian.PutUint16(tmplPkt[0:2], 9)
+	binary.BigEndian.PutUint16(tmplPkt[2:4], 1)
+	binary.BigEndian.PutUint32(tmplPkt[8:12], 1700000055)
+	binary.BigEndian.PutUint32(tmplPkt[16:20], sourceID)
+	binary.BigEndian.PutUint16(tmplPkt[netflowV9HeaderSize:netflowV9HeaderSize+2], netflowV9TemplateFlowSetID)
+	binary.BigEndian.PutUint16(tmplPkt[netflowV9HeaderSize+2:netflowV9HeaderSize+4], uint16(tmplFlowSetLen))
+	off := netflowV9HeaderSize + 4
+	binary.BigEndian.PutUint16(tmplPkt[off:off+2], templateID)
+	binary.BigEndian.PutUint16(tmplPkt[off+2:off+4], uint16(len(fields)))
+	off += 4
+	for _, f := range fields {
+		binary.BigEndian.PutUint16(tmplPkt[off:off+2], f.typ)
+		binary.BigEndian.PutUint16(tmplPkt[off+2:off+4], f.len)
+		off += 4
+	}
+	if _, err := ParsePacket(tmplPkt); err != nil {
+		t.Fatalf("template parse failed: %v", err)
+	}
+
+	dataFlowSetLen := 4 + 16
+	dataPkt := make([]byte, netflowV9HeaderSize+dataFlowSetLen)
+	binary.BigEndian.PutUint16(dataPkt[0:2], 9)
+	binary.BigEndian.PutUint16(dataPkt[2:4], 1)
+	binary.BigEndian.PutUint32(dataPkt[8:12], 1700000055)
+	binary.BigEndian.PutUint32(dataPkt[16:20], sourceID)
+	binary.BigEndian.PutUint16(dataPkt[netflowV9HeaderSize:netflowV9HeaderSize+2], templateID)
+	binary.BigEndian.PutUint16(dataPkt[netflowV9HeaderSize+2:netflowV9HeaderSize+4], uint16(dataFlowSetLen))
+	rec := dataPkt[netflowV9HeaderSize+4:]
+	binary.BigEndian.PutUint32(rec[0:4], 0xcb007105)
+	binary.BigEndian.PutUint32(rec[4:8], 0x0a000001)
+	binary.BigEndian.PutUint32(rec[8:12], 410000)
+	binary.BigEndian.PutUint32(rec[12:16], 420000)
+
+	flows, err := ParsePacket(dataPkt)
+	if err != nil {
+		t.Fatalf("data parse failed: %v", err)
+	}
+	if len(flows) != 1 {
+		t.Fatalf("expected 1 flow, got %d", len(flows))
+	}
+	if flows[0].Timestamp != 1700000055 {
+		t.Fatalf("expected Unix timestamp 1700000055 preserved, got %d (sysUptime overwrote unixSecs)", flows[0].Timestamp)
+	}
+}

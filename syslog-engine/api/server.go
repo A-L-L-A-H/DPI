@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -18,15 +17,21 @@ import (
 )
 
 type Server struct {
-	cfg    config.Config
-	state  *engine.State
-	geo    *engine.GeoIPResolver
-	webFS  fs.FS
-	mux    *http.ServeMux
-	client *http.Client
+	cfg      config.Config
+	state    *engine.State
+	geo      *engine.GeoIPResolver
+	webhooks *engine.WebhookDispatcher
+	webFS    fs.FS
+	mux      *http.ServeMux
+	client   *http.Client
 }
 
 func NewServer(cfg config.Config, state *engine.State, webFS fs.FS) *Server {
+	client := &http.Client{Timeout: 8 * time.Second}
+	wh := engine.NewWebhookDispatcher(state, client)
+	if state != nil && state.OnThreatHook == nil {
+		state.OnThreatHook = wh.HandleThreat
+	}
 	s := &Server{
 		cfg:   cfg,
 		state: state,
@@ -38,12 +43,19 @@ func NewServer(cfg config.Config, state *engine.State, webFS fs.FS) *Server {
 			HomeLat:     cfg.GeoHomeLat,
 			HomeLon:     cfg.GeoHomeLon,
 		}),
-		webFS:  webFS,
-		mux:    http.NewServeMux(),
-		client: &http.Client{Timeout: 8 * time.Second},
+		webhooks: wh,
+		webFS:    webFS,
+		mux:      http.NewServeMux(),
+		client:   client,
 	}
 	s.routes()
 	return s
+}
+
+func (s *Server) SetTelegramAPIBase(base string) {
+	if s.webhooks != nil {
+		s.webhooks.SetTelegramAPIBase(base)
+	}
 }
 
 func (s *Server) Close() error {
@@ -175,6 +187,9 @@ func (s *Server) handleStorageStats(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
+	if strings.EqualFold(q.Get("format"), "csv") && limit <= 0 {
+		limit = 2000
+	}
 	query := engine.AnalyticsQuery{
 		Window:     q.Get("window"),
 		Sender:     q.Get("sender"),
@@ -348,13 +363,13 @@ func (s *Server) buildStatsPayload(filterSender string) map[string]any {
 
 	return map[string]any{
 		"overview": map[string]any{
-			"uptime":                  map[string]any{"seconds": int(uptimeSec)},
-			"totalQueries":            totalQueries,
-			"totalThreatenedQueries":  threatQueries,
-			"threatRate":              threatRate,
-			"activeSenders":           activeSenders,
-			"totalSenders":            len(senders),
-			"clientsWithThreats":      clientsWithThreats,
+			"uptime":                 map[string]any{"seconds": int(uptimeSec)},
+			"totalQueries":           totalQueries,
+			"totalThreatenedQueries": threatQueries,
+			"threatRate":             threatRate,
+			"activeSenders":          activeSenders,
+			"totalSenders":           len(senders),
+			"clientsWithThreats":     clientsWithThreats,
 		},
 		"queryRate": map[string]any{
 			"averageQps":  float64(totalQueries) / uptimeSec,
@@ -500,24 +515,19 @@ func (s *Server) handleTestWebhook(w http.ResponseWriter, r *http.Request) {
 		if rule.ID != id {
 			continue
 		}
-		if rule.Type == "url" && rule.URL != nil && rule.URL.Endpoint != "" {
-			method := rule.URL.Method
-			if method == "" {
-				method = http.MethodPost
+		code, err := s.webhooks.SendRule(r.Context(), rule, map[string]any{
+			"event":  "test",
+			"source": "syslog-engine",
+			"rule":   rule.Name,
+		})
+		if err != nil {
+			if code < 400 {
+				code = http.StatusBadGateway
 			}
-			payload := []byte(`{"event":"test","source":"syslog-engine"}`)
-			req, _ := http.NewRequestWithContext(r.Context(), method, rule.URL.Endpoint, bytes.NewReader(payload))
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := s.client.Do(req)
-			if err != nil {
-				writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
-				return
-			}
-			resp.Body.Close()
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": resp.StatusCode})
+			writeJSON(w, code, map[string]any{"ok": false, "status": code, "error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "simulated", "rule": rule.Name})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": code, "rule": rule.Name})
 		return
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "webhook not found"})
@@ -604,15 +614,26 @@ func (s *Server) handleDeleteIgnoredDomain(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleUnmappedASNs(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"total": 0, "asns": []any{}})
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	entries, unmapped := s.state.ASNInsights(s.geo, limit)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":         len(entries),
+		"unmappedCount": unmapped,
+		"mappedCount":   len(entries) - unmapped,
+		"asns":          entries,
+	})
 }
 
 func (s *Server) handleCollectivePatterns(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"total": 0, "patterns": []any{}})
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	patterns := s.state.CollectivePatterns(limit)
+	writeJSON(w, http.StatusOK, map[string]any{"total": len(patterns), "patterns": patterns})
 }
 
 func (s *Server) handleCategoryDomains(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"category": r.PathValue("category"), "domains": []any{}})
+	cat := r.PathValue("category")
+	domains := s.state.CategoryDomains(cat, 200)
+	writeJSON(w, http.StatusOK, map[string]any{"category": cat, "total": len(domains), "domains": domains})
 }
 
 func (s *Server) handleBlacklistJSON(w http.ResponseWriter, r *http.Request) {
@@ -655,7 +676,8 @@ func (s *Server) handleBlacklistTxt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDomainDataset(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "endpoint": r.URL.Path, "data": []any{}})
+	domains := s.state.CategoryDomains("", 500)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "endpoint": r.URL.Path, "total": len(domains), "data": domains})
 }
 
 func (s *Server) handleDatasetDocs(w http.ResponseWriter, r *http.Request) {

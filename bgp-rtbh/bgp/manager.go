@@ -266,6 +266,13 @@ func (m *BGPManager) RouteCount() int {
 	return len(m.blacklisted)
 }
 
+// IsBlacklisted reports whether cidr is currently active in the blackhole map.
+func (m *BGPManager) IsBlacklisted(cidr string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.blacklisted[cidr]
+}
+
 // GetRoutes returns all current routes with their type and expiry
 func (m *BGPManager) GetRoutes() []models.RouteInfo {
 	m.mu.RLock()
@@ -289,8 +296,9 @@ func (m *BGPManager) GetRoutes() []models.RouteInfo {
 			Source: "static",
 		}
 		if expireTime, ok := dynamicMap[prefix]; ok {
+			exp := expireTime
 			info.Source = "dynamic"
-			info.ExpiresAt = expireTime
+			info.ExpiresAt = &exp
 		}
 		result = append(result, info)
 	}
@@ -323,22 +331,20 @@ func (m *BGPManager) RemoveDynamicRoute(cidr string) {
 // scheduleWithdrawal schedules a goroutine to withdraw a route after duration
 func (m *BGPManager) scheduleWithdrawal(cidr string, duration time.Duration) {
 	m.dynamicMu.Lock()
+	m.scheduleWithdrawalLocked(cidr, duration)
+	m.dynamicMu.Unlock()
+}
+
+// scheduleWithdrawalLocked assumes m.dynamicMu is held by the caller.
+func (m *BGPManager) scheduleWithdrawalLocked(cidr string, duration time.Duration) {
 	if oldCancel, ok := m.withdrawalCancels[cidr]; ok {
 		oldCancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.withdrawalCancels[cidr] = cancel
-	m.dynamicMu.Unlock()
 
 	go func() {
-		defer func() {
-			m.dynamicMu.Lock()
-			if _, ok := m.withdrawalCancels[cidr]; ok {
-				// We can't safely check if it's the SAME func easily without more complex tracking,
-				// but ctx.Done() handles the logic correctly anyway.
-			}
-			m.dynamicMu.Unlock()
-		}()
+		defer cancel()
 
 		select {
 		case <-time.After(duration):
@@ -361,10 +367,8 @@ func (m *BGPManager) scheduleWithdrawal(cidr string, duration time.Duration) {
 
 			m.AddLog(fmt.Sprintf("Blackhole expired for %s", cidr), "info")
 		case <-ctx.Done():
-			// Cancelled by a newer update or manual remove
 			return
 		case <-m.stopChan:
-			// Service shutting down
 			return
 		}
 	}()
@@ -396,7 +400,7 @@ func (m *BGPManager) loadDynamicRoutes() {
 		count++
 
 		duration := expiry.Sub(now)
-		m.scheduleWithdrawal(cidr, duration)
+		m.scheduleWithdrawalLocked(cidr, duration)
 	}
 	log.Printf("[Dynamic] Restored %d active routes", count)
 }
@@ -420,34 +424,48 @@ func (m *BGPManager) saveDynamicRoutes() {
 	}
 }
 
-// IsWhitelisted checks if an IP is in the user-defined Whitelist.
-// Supports both direct IP matching and CIDR subnet checking.
+func parseIPOrCIDRNet(s string) (*net.IPNet, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, false
+	}
+	if strings.Contains(s, "/") {
+		_, ipNet, err := net.ParseCIDR(s)
+		if err != nil {
+			return nil, false
+		}
+		return ipNet, true
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return nil, false
+	}
+	suffix := "/128"
+	if ip4 := ip.To4(); ip4 != nil {
+		suffix = "/32"
+	}
+	_, ipNet, err := net.ParseCIDR(ip.String() + suffix)
+	if err != nil {
+		return nil, false
+	}
+	return ipNet, true
+}
+
+// IsWhitelisted checks if an IP or CIDR overlaps any user-defined Whitelist entry.
 func (m *BGPManager) IsWhitelisted(ipStr string) bool {
-	// Clean the input, strip /32 if we added it during normalization
-	cleanIPStr := strings.Split(ipStr, "/")[0]
-	parsedIP := net.ParseIP(cleanIPStr)
-	if parsedIP == nil {
+	targetNet, ok := parseIPOrCIDRNet(ipStr)
+	if !ok {
 		return false
 	}
 
 	wl := m.ConfigStore.GetGlobal().Whitelist
 	for _, entry := range wl {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
+		entryNet, ok := parseIPOrCIDRNet(entry)
+		if !ok {
 			continue
 		}
-		
-		// If entry is a CIDR network
-		if strings.Contains(entry, "/") {
-			_, network, err := net.ParseCIDR(entry)
-			if err == nil && network.Contains(parsedIP) {
-				return true
-			}
-		} else {
-			// If entry is a single IP
-			if entry == cleanIPStr {
-				return true
-			}
+		if entryNet.Contains(targetNet.IP) || targetNet.Contains(entryNet.IP) {
+			return true
 		}
 	}
 

@@ -40,6 +40,20 @@ func TestParseSyslogDNS(t *testing.T) {
 	}
 }
 
+func TestParseSyslogDNSGenericLinePicksDomainOverIP(t *testing.T) {
+	// A generic syslog line puts the client IP before the queried domain; the
+	// domain must still win over the IPv4-shaped token.
+	msg := `<134>1 2026-12-14T10:00:00Z host dns - - - client 203.0.113.9 evil-c2-domain-xyz7k3p9.ru A 192.0.2.10`
+
+	ev := ParseDNSLine(msg, "10.10.10.5")
+	if ev.Domain != "evil-c2-domain-xyz7k3p9.ru" {
+		t.Fatalf("got domain %q, want %q", ev.Domain, "evil-c2-domain-xyz7k3p9.ru")
+	}
+	if ev.ClientIP != "203.0.113.9" {
+		t.Fatalf("got client %q, want %q", ev.ClientIP, "203.0.113.9")
+	}
+}
+
 func TestBlocklistMatchCIDR(t *testing.T) {
 	bl := NewBlocklistStore()
 	bl.AddCIDR("Malware", "203.0.113.0/24")
@@ -82,3 +96,28 @@ func TestBlocklistLoadFromDirJSON(t *testing.T) {
 	}
 }
 
+func TestDeniedSenderDoesNotRecordQueriesOrThreats(t *testing.T) {
+	bl := NewBlocklistStore()
+	bl.AddIP("Malware", "203.0.113.9")
+	st := NewState("", bl)
+	st.UpsertSender(SenderHost{
+		SenderIP: "10.10.10.99",
+		Hostname: "blocked-fwd",
+		Permit:   false,
+	})
+
+	ev := st.IngestLine(`dnsmasq[1]: query[A] bad.evil.ru from 203.0.113.9`, "10.10.10.99")
+	if ev.SenderIP != "10.10.10.99" {
+		t.Fatalf("expected parsed event sender, got %q", ev.SenderIP)
+	}
+	if got := st.TotalQueries.Load(); got != 0 {
+		t.Fatalf("denied sender incremented TotalQueries to %d, want 0", got)
+	}
+	if got := st.TotalThreats.Load(); got != 0 {
+		t.Fatalf("denied sender incremented TotalThreats to %d, want 0", got)
+	}
+	an := st.BuildAnalytics(AnalyticsQuery{Window: "all", Limit: 10})
+	if an.Summary.MatchedEvents != 0 {
+		t.Fatalf("denied sender polluted RecentEvents: %d events", an.Summary.MatchedEvents)
+	}
+}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"netflow-engine/analyzer"
 	"netflow-engine/collector"
@@ -12,7 +13,6 @@ import (
 	"os"
 	"strconv"
 	"time"
-	"context"
 
 	"github.com/gin-gonic/gin"
 )
@@ -75,8 +75,8 @@ func (s *Server) setupRoutes() {
 	{
 		mitigationGroup.POST("/mikrotik", s.configureMikroTik)
 		mitigationGroup.GET("/script", s.getGenericBlockScript)
-		mitigationGroup.GET("/script/:ip", s.getBlockScript)
 		mitigationGroup.GET("/script/batch", s.getBatchBlockScript)
+		mitigationGroup.GET("/script/:ip", s.getBlockScript)
 	}
 }
 
@@ -91,7 +91,7 @@ func (s *Server) Run(addr string) error {
 	} else if s.httpServer.Addr == "" {
 		s.httpServer.Addr = addr
 	}
-	
+
 	return s.httpServer.ListenAndServe()
 }
 
@@ -243,6 +243,9 @@ func (s *Server) getTopPorts(c *gin.Context) {
 
 func (s *Server) getAttacks(c *gin.Context) {
 	attacks := s.detector.GetAttacks()
+	if attacks == nil {
+		attacks = []types.AttackEvent{}
+	}
 	c.JSON(http.StatusOK, attacks)
 }
 
@@ -261,15 +264,15 @@ func (s *Server) getIPFIXDiagnostics(c *gin.Context) {
 
 func (s *Server) getPipelineDiagnostics(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"collector":          collector.GetDiagnostics(),
-		"collector_queue":    s.collector.GetQueueMetrics(),
-		"parser":             parser.GetParserDiagnostics(),
-		"parser_queue":       parser.GetFlowQueueMetrics(),
-		"netflow_v5":         parser.GetNetFlowV5Diagnostics(),
-		"netflow_v9":         parser.GetNetFlowV9Diagnostics(),
-		"ipfix":              parser.GetIPFIXDiagnostics(),
-		"analyzer":           s.analyzer.GetDiagnostics(),
-		"detector":           s.detector.GetDiagnostics(),
+		"collector":       collector.GetDiagnostics(),
+		"collector_queue": s.collector.GetQueueMetrics(),
+		"parser":          parser.GetParserDiagnostics(),
+		"parser_queue":    parser.GetFlowQueueMetrics(),
+		"netflow_v5":      parser.GetNetFlowV5Diagnostics(),
+		"netflow_v9":      parser.GetNetFlowV9Diagnostics(),
+		"ipfix":           parser.GetIPFIXDiagnostics(),
+		"analyzer":        s.analyzer.GetDiagnostics(),
+		"detector":        s.detector.GetDiagnostics(),
 	})
 }
 
@@ -353,9 +356,20 @@ func (s *Server) getBatchBlockScript(c *gin.Context) {
 	var ipList []uint32
 
 	for _, attack := range attacks {
-		if _, exists := uniqueIPs[attack.IP]; !exists {
-			uniqueIPs[attack.IP] = struct{}{}
-			ipList = append(ipList, attack.IP)
+		ip := attack.IP
+		if ip == 0 {
+			if parsed := utils.ParseIP(attack.SourceIP); parsed != 0 {
+				ip = parsed
+			} else if parsed := utils.ParseIP(attack.TargetIP); parsed != 0 {
+				ip = parsed
+			}
+		}
+		if ip == 0 {
+			continue
+		}
+		if _, exists := uniqueIPs[ip]; !exists {
+			uniqueIPs[ip] = struct{}{}
+			ipList = append(ipList, ip)
 		}
 	}
 

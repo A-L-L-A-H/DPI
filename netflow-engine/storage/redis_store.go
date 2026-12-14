@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"netflow-engine/internal/types"
+	"netflow-engine/internal/utils"
 	"sync"
 	"time"
 
@@ -39,7 +40,7 @@ func NewRedisStore(connectionString string) (*RedisStore, error) {
 
 	client := redis.NewClient(opts)
 	ctx := context.Background()
-	
+
 	// Test connection
 	_, err = client.Ping(ctx).Result()
 	if err != nil {
@@ -76,7 +77,7 @@ func (r *RedisStore) SaveAttackEvent(event types.AttackEvent) error {
 	if err != nil {
 		return err
 	}
-	
+
 	key := "attacks:history"
 	pipe := r.client.Pipeline()
 	pipe.LPush(r.ctx, key, data)
@@ -88,7 +89,7 @@ func (r *RedisStore) SaveAttackEvent(event types.AttackEvent) error {
 
 func (r *RedisStore) processQueue() {
 	defer r.wg.Done()
-	
+
 	const batchSize = 100
 	batch := make([]interface{}, 0, batchSize)
 	ticker := time.NewTicker(1 * time.Second)
@@ -104,17 +105,17 @@ func (r *RedisStore) processQueue() {
 				}
 				return
 			}
-			
+
 			data, err := json.Marshal(event)
 			if err == nil {
 				batch = append(batch, data)
 			}
-			
+
 			if len(batch) >= batchSize {
 				r.flushBatch(batch)
 				batch = batch[:0]
 			}
-			
+
 		case <-ticker.C:
 			if len(batch) > 0 {
 				r.flushBatch(batch)
@@ -126,20 +127,20 @@ func (r *RedisStore) processQueue() {
 
 func (r *RedisStore) flushBatch(data []interface{}) {
 	key := "attacks:history"
-	
+
 	pipe := r.client.Pipeline()
-	
+
 	// 1. Push all events to list
 	pipe.LPush(r.ctx, key, data...)
-	
+
 	// 2. Trim list (once per batch)
 	pipe.LTrim(r.ctx, key, 0, 999)
-	
+
 	// 3. Publish latest event (only the most recent one to avoid flooding sub)
 	if len(data) > 0 {
 		pipe.Publish(r.ctx, "attacks:live", data[len(data)-1])
 	}
-	
+
 	_, err := pipe.Exec(r.ctx)
 	if err != nil {
 		log.Printf("[Redis] Failed to flush batch: %v", err)
@@ -149,23 +150,33 @@ func (r *RedisStore) flushBatch(data []interface{}) {
 // GetRecentAttacks retrieves recent attacks
 func (r *RedisStore) GetRecentAttacks(limit int64) ([]types.AttackEvent, error) {
 	key := "attacks:history"
-	
+
 	val, err := r.client.LRange(r.ctx, key, 0, limit-1).Result()
 	if err != nil {
 		return nil, err
 	}
 
-	var attacks []types.AttackEvent
+	return decodeAttackEvents(val), nil
+}
+
+func decodeAttackEvents(val []string) []types.AttackEvent {
+	attacks := make([]types.AttackEvent, 0, len(val))
 	for _, v := range val {
 		var event types.AttackEvent
 		if err := json.Unmarshal([]byte(v), &event); err != nil {
 			log.Printf("Error unmarshaling attack event: %v", err)
 			continue
 		}
+		if event.IP == 0 {
+			if ip := utils.ParseIP(event.SourceIP); ip != 0 {
+				event.IP = ip
+			} else if ip := utils.ParseIP(event.TargetIP); ip != 0 {
+				event.IP = ip
+			}
+		}
 		attacks = append(attacks, event)
 	}
-
-	return attacks, nil
+	return attacks
 }
 
 // Close closes the Redis connection

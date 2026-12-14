@@ -37,8 +37,8 @@ type ClickHouseClient struct {
 	connected atomic.Bool
 	insertCh  chan LogEntry
 	wg        sync.WaitGroup
-	closeOnce sync.Once
-	closed    atomic.Bool
+	closeMu   sync.RWMutex
+	closed    bool
 }
 
 func NewClickHouseClient(cfg Config) *ClickHouseClient {
@@ -98,7 +98,12 @@ func (c *ClickHouseClient) Init(ctx context.Context) error {
 }
 
 func (c *ClickHouseClient) InsertAsync(entry LogEntry) {
-	if c.closed.Load() || !c.connected.Load() {
+	if !c.connected.Load() {
+		return
+	}
+	c.closeMu.RLock()
+	defer c.closeMu.RUnlock()
+	if c.closed {
 		return
 	}
 	select {
@@ -318,11 +323,15 @@ func (c *ClickHouseClient) CleanupOldLogs(days int) error {
 }
 
 func (c *ClickHouseClient) Close() {
-	c.closeOnce.Do(func() {
-		c.closed.Store(true)
-		close(c.insertCh)
-		c.wg.Wait()
-	})
+	c.closeMu.Lock()
+	if c.closed {
+		c.closeMu.Unlock()
+		return
+	}
+	c.closed = true
+	close(c.insertCh)
+	c.closeMu.Unlock()
+	c.wg.Wait()
 }
 
 func (c *ClickHouseClient) execSQL(ctx context.Context, queryParam string, bodySQL string, rawBody []byte) ([]byte, error) {

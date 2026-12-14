@@ -18,38 +18,38 @@ import (
 
 // AttackThresholds defines configurable thresholds for detection
 type AttackThresholds struct {
-	UDPFloodPPS         uint64
-	TCPFloodPPS         uint64
-	SYNFloodPPS         uint64
-	RSTFloodPPS         uint64
-	ACKFloodPPS         uint64
-	FINFloodPPS         uint64
-	DNSAmplificationPPS uint64
-	NTPAmplificationPPS uint64
-	SSDPAmplificationPPS uint64
-	SNMPAmplificationPPS uint64
+	UDPFloodPPS               uint64
+	TCPFloodPPS               uint64
+	SYNFloodPPS               uint64
+	RSTFloodPPS               uint64
+	ACKFloodPPS               uint64
+	FINFloodPPS               uint64
+	DNSAmplificationPPS       uint64
+	NTPAmplificationPPS       uint64
+	SSDPAmplificationPPS      uint64
+	SNMPAmplificationPPS      uint64
 	MemcachedAmplificationPPS uint64
 	ChargenAmplificationPPS   uint64
-	ICMPFloodPPS        uint64
-	HTTPFloodPPS        uint64
-	SmallPacketFloodPPS uint64
+	ICMPFloodPPS              uint64
+	HTTPFloodPPS              uint64
+	SmallPacketFloodPPS       uint64
 }
 
 type DetectionTuning struct {
-	MinPPSForDecision    uint64
-	BaselineAlpha        float64
-	BaselineMultiplier   float64
-	BurstPPSMultiplier   float64
-	BurstBPSMultiplier   float64
-	ReflectionRatioMin   float64
-	TCPSynRatioMax       float64
-	MultiVectorSignals   uint8
-	MinSamplesBeforeEval int
-	MinAttackStreak      int
+	MinPPSForDecision     uint64
+	BaselineAlpha         float64
+	BaselineMultiplier    float64
+	BurstPPSMultiplier    float64
+	BurstBPSMultiplier    float64
+	ReflectionRatioMin    float64
+	TCPSynRatioMax        float64
+	MultiVectorSignals    uint8
+	MinSamplesBeforeEval  int
+	MinAttackStreak       int
 	HighVolumeBaselinePPS uint64
-	ScoreToTrigger       uint8
-	CleanCyclesToRecover int
-	AlertCooldown        time.Duration
+	ScoreToTrigger        uint8
+	CleanCyclesToRecover  int
+	AlertCooldown         time.Duration
 }
 
 // DefaultThresholds returns default values
@@ -75,20 +75,20 @@ func DefaultThresholds() AttackThresholds {
 
 func DefaultTuning() DetectionTuning {
 	return DetectionTuning{
-		MinPPSForDecision:    10000,
-		BaselineAlpha:        0.2,
-		BaselineMultiplier:   2.5,
-		BurstPPSMultiplier:   4.0,
-		BurstBPSMultiplier:   4.0,
-		ReflectionRatioMin:   0.6,
-		TCPSynRatioMax:       0.35,
-		MultiVectorSignals:   2,
-		MinSamplesBeforeEval: 3,
-		MinAttackStreak:      2,
+		MinPPSForDecision:     10000,
+		BaselineAlpha:         0.2,
+		BaselineMultiplier:    2.5,
+		BurstPPSMultiplier:    4.0,
+		BurstBPSMultiplier:    4.0,
+		ReflectionRatioMin:    0.6,
+		TCPSynRatioMax:        0.35,
+		MultiVectorSignals:    2,
+		MinSamplesBeforeEval:  3,
+		MinAttackStreak:       2,
 		HighVolumeBaselinePPS: 250000,
-		ScoreToTrigger:       2,
-		CleanCyclesToRecover: 3,
-		AlertCooldown:        30 * time.Second,
+		ScoreToTrigger:        2,
+		CleanCyclesToRecover:  3,
+		AlertCooldown:         30 * time.Second,
 	}
 }
 
@@ -102,18 +102,18 @@ type attackState struct {
 
 // DetectionEngine handles attack detection
 type DetectionEngine struct {
-	analyzer          *analyzer.Analyzer
-	attacks           []types.AttackEvent
-	mu                sync.RWMutex
-	lastStats         map[uint32]types.TrafficStats
-	baselinePPS       map[uint32]float64
-	baselineBPS       map[uint32]float64
-	sampleCounts      map[uint32]int
-	
-	dstLastStats      map[uint32]types.TrafficStats
-	dstBaselinePPS    map[uint32]float64
-	dstBaselineBPS    map[uint32]float64
-	dstSampleCounts   map[uint32]int
+	analyzer     *analyzer.Analyzer
+	attacks      []types.AttackEvent
+	mu           sync.RWMutex
+	lastStats    map[uint32]types.TrafficStats
+	baselinePPS  map[uint32]float64
+	baselineBPS  map[uint32]float64
+	sampleCounts map[uint32]int
+
+	dstLastStats    map[uint32]types.TrafficStats
+	dstBaselinePPS  map[uint32]float64
+	dstBaselineBPS  map[uint32]float64
+	dstSampleCounts map[uint32]int
 
 	profileHits       map[string]uint64
 	attackStates      map[uint32]*attackState
@@ -226,7 +226,7 @@ func (d *DetectionEngine) detect() {
 		}
 
 		event, isAttack, newBasePPS, newBaseBPS := d.evaluateAttack(stat, last, ok, basePPS, baseBPS, samples, now)
-		
+
 		if isAttack {
 			detectedAttacks = append(detectedAttacks, event)
 			detectedIPs[stat.SrcIP] = struct{}{}
@@ -685,13 +685,23 @@ func (d *DetectionEngine) selectProfile(stat *types.TrafficStats, basePPS float6
 }
 
 func scaleThresholds(t AttackThresholds, factor float64) AttackThresholds {
+	scale := func(v uint64) uint64 { return uint64(float64(v) * factor) }
 	return AttackThresholds{
-		UDPFloodPPS:         uint64(float64(t.UDPFloodPPS) * factor),
-		TCPFloodPPS:         uint64(float64(t.TCPFloodPPS) * factor),
-		SYNFloodPPS:         uint64(float64(t.SYNFloodPPS) * factor),
-		DNSAmplificationPPS: uint64(float64(t.DNSAmplificationPPS) * factor),
-		NTPAmplificationPPS: uint64(float64(t.NTPAmplificationPPS) * factor),
-		ICMPFloodPPS:        uint64(float64(t.ICMPFloodPPS) * factor),
+		UDPFloodPPS:               scale(t.UDPFloodPPS),
+		TCPFloodPPS:               scale(t.TCPFloodPPS),
+		SYNFloodPPS:               scale(t.SYNFloodPPS),
+		RSTFloodPPS:               scale(t.RSTFloodPPS),
+		ACKFloodPPS:               scale(t.ACKFloodPPS),
+		FINFloodPPS:               scale(t.FINFloodPPS),
+		DNSAmplificationPPS:       scale(t.DNSAmplificationPPS),
+		NTPAmplificationPPS:       scale(t.NTPAmplificationPPS),
+		SSDPAmplificationPPS:      scale(t.SSDPAmplificationPPS),
+		SNMPAmplificationPPS:      scale(t.SNMPAmplificationPPS),
+		MemcachedAmplificationPPS: scale(t.MemcachedAmplificationPPS),
+		ChargenAmplificationPPS:   scale(t.ChargenAmplificationPPS),
+		ICMPFloodPPS:              scale(t.ICMPFloodPPS),
+		HTTPFloodPPS:              scale(t.HTTPFloodPPS),
+		SmallPacketFloodPPS:       scale(t.SmallPacketFloodPPS),
 	}
 }
 
@@ -733,35 +743,35 @@ func (d *DetectionEngine) GetDiagnostics() map[string]interface{} {
 	}
 	d.mu.RUnlock()
 	return map[string]interface{}{
-		"detect_cycles":            atomic.LoadUint64(&d.detectCycles),
-		"skipped_cycles":           atomic.LoadUint64(&d.skippedCycles),
-		"last_detect_unix":         atomic.LoadInt64(&d.lastDetectUnix),
-		"last_detect_duration_ms":  atomic.LoadInt64(&d.lastDetectDurNs) / int64(time.Millisecond),
-		"active_attack_states":     attackStates,
-		"buffered_attacks_in_mem":  bufferedAttacks,
+		"detect_cycles":           atomic.LoadUint64(&d.detectCycles),
+		"skipped_cycles":          atomic.LoadUint64(&d.skippedCycles),
+		"last_detect_unix":        atomic.LoadInt64(&d.lastDetectUnix),
+		"last_detect_duration_ms": atomic.LoadInt64(&d.lastDetectDurNs) / int64(time.Millisecond),
+		"active_attack_states":    attackStates,
+		"buffered_attacks_in_mem": bufferedAttacks,
 		"thresholds": map[string]interface{}{
-			"udp_flood_pps":          d.thresholds.UDPFloodPPS,
-			"tcp_flood_pps":          d.thresholds.TCPFloodPPS,
-			"syn_flood_pps":          d.thresholds.SYNFloodPPS,
-			"dns_amplification_pps":  d.thresholds.DNSAmplificationPPS,
-			"ntp_amplification_pps":  d.thresholds.NTPAmplificationPPS,
-			"icmp_flood_pps":         d.thresholds.ICMPFloodPPS,
+			"udp_flood_pps":         d.thresholds.UDPFloodPPS,
+			"tcp_flood_pps":         d.thresholds.TCPFloodPPS,
+			"syn_flood_pps":         d.thresholds.SYNFloodPPS,
+			"dns_amplification_pps": d.thresholds.DNSAmplificationPPS,
+			"ntp_amplification_pps": d.thresholds.NTPAmplificationPPS,
+			"icmp_flood_pps":        d.thresholds.ICMPFloodPPS,
 		},
 		"tuning": map[string]interface{}{
-			"min_pps_for_decision":   d.tuning.MinPPSForDecision,
-			"baseline_alpha":         d.tuning.BaselineAlpha,
-			"baseline_multiplier":    d.tuning.BaselineMultiplier,
-			"burst_pps_multiplier":   d.tuning.BurstPPSMultiplier,
-			"burst_bps_multiplier":   d.tuning.BurstBPSMultiplier,
-			"reflection_ratio_min":   d.tuning.ReflectionRatioMin,
-			"tcp_syn_ratio_max":      d.tuning.TCPSynRatioMax,
-			"multi_vector_signals":   d.tuning.MultiVectorSignals,
-			"min_samples_before_eval": d.tuning.MinSamplesBeforeEval,
-			"min_attack_streak":      d.tuning.MinAttackStreak,
+			"min_pps_for_decision":     d.tuning.MinPPSForDecision,
+			"baseline_alpha":           d.tuning.BaselineAlpha,
+			"baseline_multiplier":      d.tuning.BaselineMultiplier,
+			"burst_pps_multiplier":     d.tuning.BurstPPSMultiplier,
+			"burst_bps_multiplier":     d.tuning.BurstBPSMultiplier,
+			"reflection_ratio_min":     d.tuning.ReflectionRatioMin,
+			"tcp_syn_ratio_max":        d.tuning.TCPSynRatioMax,
+			"multi_vector_signals":     d.tuning.MultiVectorSignals,
+			"min_samples_before_eval":  d.tuning.MinSamplesBeforeEval,
+			"min_attack_streak":        d.tuning.MinAttackStreak,
 			"high_volume_baseline_pps": d.tuning.HighVolumeBaselinePPS,
-			"score_to_trigger":       d.tuning.ScoreToTrigger,
-			"clean_cycles_recover":   d.tuning.CleanCyclesToRecover,
-			"alert_cooldown_seconds": d.tuning.AlertCooldown.Seconds(),
+			"score_to_trigger":         d.tuning.ScoreToTrigger,
+			"clean_cycles_recover":     d.tuning.CleanCyclesToRecover,
+			"alert_cooldown_seconds":   d.tuning.AlertCooldown.Seconds(),
 		},
 		"profile_hits": profileHits,
 	}
@@ -780,6 +790,28 @@ func (d *DetectionEngine) cleanupDetectorMaps() {
 			delete(d.baselinePPS, ip)
 			delete(d.baselineBPS, ip)
 			delete(d.sampleCounts, ip)
+		}
+	}
+	for ip, stat := range d.dstLastStats {
+		if stat.LastSeen < threshold {
+			delete(d.dstLastStats, ip)
+			delete(d.dstBaselinePPS, ip)
+			delete(d.dstBaselineBPS, ip)
+			delete(d.dstSampleCounts, ip)
+		}
+	}
+	for ip, st := range d.attackStates {
+		if !st.Active && st.AttackStreak == 0 && st.LastAlert < threshold {
+			if _, ok := d.lastStats[ip]; !ok {
+				delete(d.attackStates, ip)
+			}
+		}
+	}
+	for ip, st := range d.dstAttackStates {
+		if !st.Active && st.AttackStreak == 0 && st.LastAlert < threshold {
+			if _, ok := d.dstLastStats[ip]; !ok {
+				delete(d.dstAttackStates, ip)
+			}
 		}
 	}
 }

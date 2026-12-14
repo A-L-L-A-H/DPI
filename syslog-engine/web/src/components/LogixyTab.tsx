@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Radio, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { apiJson, type LogixyRecord } from '@/api';
+import { useDebouncedValue } from '@/lib/useDebouncedValue';
 import { RankedBarChart } from '@/components/charts/RankedBarChart';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -43,27 +44,38 @@ export function LogixyTab({ onNotify, onServiceDot }: LogixyTabProps) {
   const [source, setSource] = useState('cache');
   const [streamOn, setStreamOn] = useState(true);
 
+  const debouncedSearch = useDebouncedValue(search, 350);
+  const abortRef = useRef<AbortController | null>(null);
+  // SSE gate reads the latest filters without reconnecting the stream each keystroke.
+  const filtersRef = useRef({ source, severity, hostname, search });
+  filtersRef.current = { source, severity, hostname, search };
+
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       const qs = new URLSearchParams({ limit: '100', source });
-      if (search.trim()) qs.set('search', search.trim());
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
       if (severity !== '') qs.set('severity', severity);
       if (hostname) qs.set('hostname', hostname);
 
       const [logsRes, statsRes, hostsRes] = await Promise.all([
-        apiJson<{ data?: LogixyRecord[] }>(`/api/logixy/api/logs?${qs.toString()}`),
-        apiJson<LogixyStatsPayload>('/api/logixy/api/stats').catch(() => ({ data: undefined })),
-        apiJson<{ data?: string[] }>('/api/logixy/api/hosts').catch(() => ({ data: [] }))
+        apiJson<{ data?: LogixyRecord[] }>(`/api/logixy/api/logs?${qs.toString()}`, { signal: controller.signal }),
+        apiJson<LogixyStatsPayload>('/api/logixy/api/stats', { signal: controller.signal }).catch(() => ({ data: undefined })),
+        apiJson<{ data?: string[] }>('/api/logixy/api/hosts', { signal: controller.signal }).catch(() => ({ data: [] }))
       ]);
+      if (controller.signal.aborted) return;
 
       setLogs(logsRes.data || []);
       setStats(statsRes.data || null);
       setHosts(hostsRes.data || []);
       onServiceDot('logixy', 'ok');
     } catch {
+      if (controller.signal.aborted) return;
       onServiceDot('logixy', 'err');
     }
-  }, [hostname, onServiceDot, search, severity, source]);
+  }, [debouncedSearch, hostname, onServiceDot, severity, source]);
 
   useEffect(() => {
     void load();
@@ -77,6 +89,9 @@ export function LogixyTab({ onNotify, onServiceDot }: LogixyTabProps) {
       try {
         const parsed = JSON.parse(ev.data) as LogixyRecord & { type?: string };
         if (parsed.type === 'connected' || !parsed.message) return;
+        // A cache entry can't satisfy a ClickHouse/aggregate query or active filters.
+        const f = filtersRef.current;
+        if (f.source !== 'cache' || f.severity !== '' || f.hostname || f.search.trim()) return;
         setLogs((prev) => [parsed, ...prev].slice(0, 120));
       } catch {
         // ignore heartbeat / malformed SSE line

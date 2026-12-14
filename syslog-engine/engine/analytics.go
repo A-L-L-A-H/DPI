@@ -51,6 +51,7 @@ type AnalyticsResponse struct {
 	TopTLDs       []AnalyticsBucket `json:"topTlds"`
 	TopClients    []AnalyticsBucket `json:"topClients"`
 	TopSenders    []AnalyticsBucket `json:"topSenders"`
+	Anomalies     []DomainAnomaly   `json:"anomalies,omitempty"`
 	RecentEvents  []DNSEvent        `json:"recentEvents"`
 }
 
@@ -87,8 +88,14 @@ func (s *State) BuildAnalytics(q AnalyticsQuery) AnalyticsResponse {
 	now := time.Now().UTC()
 	cutoff, normWin := windowCutoff(q.Window, now)
 	limit := q.Limit
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 {
 		limit = 20
+	} else if limit > 5000 {
+		limit = 5000
+	}
+	bucketLimit := limit
+	if bucketLimit > 100 {
+		bucketLimit = 100
 	}
 	groupBy := strings.ToLower(strings.TrimSpace(q.GroupBy))
 	switch groupBy {
@@ -133,8 +140,14 @@ func (s *State) BuildAnalytics(q AnalyticsQuery) AnalyticsResponse {
 		if qSender != "" && ev.SenderIP != qSender {
 			continue
 		}
-		if qCategory != "" && strings.ToLower(ev.Category) != qCategory {
-			continue
+		if qCategory != "" {
+			if qCategory == "benign" {
+				if ev.Threat || (ev.Category != "" && !strings.EqualFold(ev.Category, "benign")) {
+					continue
+				}
+			} else if strings.ToLower(ev.Category) != qCategory {
+				continue
+			}
 		}
 		if qClient != "" && !strings.Contains(ev.ClientIP, qClient) {
 			continue
@@ -162,6 +175,9 @@ func (s *State) BuildAnalytics(q AnalyticsQuery) AnalyticsResponse {
 		}
 
 		bucketKey := ev.Time.UTC().Format("15:04")
+		if normWin == "24h" || normWin == "all" {
+			bucketKey = ev.Time.UTC().Format("01-02 15:04")
+		}
 		sp := seriesMap[bucketKey]
 		if sp == nil {
 			sp = &SeriesPoint{Bucket: bucketKey}
@@ -233,12 +249,13 @@ func (s *State) BuildAnalytics(q AnalyticsQuery) AnalyticsResponse {
 			ThreatRate:    rate,
 		},
 		Series:        series,
-		Grouped:       topBuckets(groupedMap, limit),
-		TopCategories: topBuckets(catMap, limit),
-		TopDomains:    topBuckets(domMap, limit),
-		TopTLDs:       topBuckets(tldMap, limit),
-		TopClients:    topBuckets(cliMap, limit),
-		TopSenders:    topBuckets(sndMap, limit),
+		Grouped:       topBuckets(groupedMap, bucketLimit),
+		TopCategories: topBuckets(catMap, bucketLimit),
+		TopDomains:    topBuckets(domMap, bucketLimit),
+		TopTLDs:       topBuckets(tldMap, bucketLimit),
+		TopClients:    topBuckets(cliMap, bucketLimit),
+		TopSenders:    topBuckets(sndMap, bucketLimit),
+		Anomalies:     computeDomainAnomalies(domMap, 12),
 		RecentEvents:  recent,
 	}
 }

@@ -11,7 +11,11 @@ import (
 	"time"
 )
 
-const maxRecentEvents = 20000
+const (
+	maxRecentEvents    = 20000
+	maxPerSenderKeys   = 10000
+	maxClientThreatIPs = 10000
+)
 
 type DNSEvent struct {
 	SenderIP string    `json:"senderIP"`
@@ -178,11 +182,17 @@ func ParseDNSLine(line, senderIP string) DNSEvent {
 			ev.ClientIP = addr.String()
 		}
 	}
-	if domMatch := reDomain.FindStringSubmatch(line); len(domMatch) == 2 {
-		cand := strings.ToLower(domMatch[1])
-		if _, err := netip.ParseAddr(cand); err != nil {
-			ev.Domain = cand
+	// Skip IPv4-shaped tokens: the client address often precedes the queried name.
+	for _, domMatch := range reDomain.FindAllStringSubmatch(line, -1) {
+		if len(domMatch) != 2 {
+			continue
 		}
+		cand := strings.ToLower(domMatch[1])
+		if _, err := netip.ParseAddr(cand); err == nil {
+			continue
+		}
+		ev.Domain = cand
+		break
 	}
 	return ev
 }
@@ -190,14 +200,21 @@ func ParseDNSLine(line, senderIP string) DNSEvent {
 // IngestLine records a syslog packet, checks blocklists/domain rules, and returns the parsed event.
 func (s *State) IngestLine(line, senderIP string) DNSEvent {
 	ev := ParseDNSLine(line, senderIP)
-	s.TotalQueries.Add(1)
 
 	now := time.Now().UTC()
 	ev.Time = now
 	var triggered *ThreatDetection
 
 	s.mu.Lock()
-	if _, ok := s.Senders[senderIP]; !ok && senderIP != "" {
+	if sh, ok := s.Senders[senderIP]; ok {
+		if !sh.Permit {
+			if live, lok := s.LiveSenders[senderIP]; lok {
+				live.LastSeen = now
+			}
+			s.mu.Unlock()
+			return ev
+		}
+	} else if senderIP != "" {
 		sh := &SenderHost{
 			SenderIP:      senderIP,
 			Hostname:      senderIP,
@@ -208,6 +225,8 @@ func (s *State) IngestLine(line, senderIP string) DNSEvent {
 		s.Senders[senderIP] = sh
 		_ = s.db.upsertSender(*sh)
 	}
+
+	s.TotalQueries.Add(1)
 
 	live, ok := s.LiveSenders[senderIP]
 	if !ok {
@@ -222,11 +241,15 @@ func (s *State) IngestLine(line, senderIP string) DNSEvent {
 	live.Total++
 	live.LastSeen = now
 	if ev.ClientIP != "" {
-		live.ClientHits[ev.ClientIP]++
+		if _, exists := live.ClientHits[ev.ClientIP]; exists || len(live.ClientHits) < maxPerSenderKeys {
+			live.ClientHits[ev.ClientIP]++
+		}
 	}
 	ignored := isDomainIgnoredLocked(s.IgnoredDomains, ev.Domain)
 	if ev.Domain != "" && !ignored {
-		live.DomainHits[ev.Domain]++
+		if _, exists := live.DomainHits[ev.Domain]; exists || len(live.DomainHits) < maxPerSenderKeys {
+			live.DomainHits[ev.Domain]++
+		}
 		if len(s.UniqueDomains) < 50000 {
 			s.UniqueDomains[ev.Domain] = struct{}{}
 		}
@@ -263,10 +286,12 @@ func (s *State) IngestLine(line, senderIP string) DNSEvent {
 		live.CatHits[ev.Category]++
 		s.CatCounts[ev.Category]++
 		if ev.ClientIP != "" {
-			if s.ClientThreats[ev.ClientIP] == nil {
-				s.ClientThreats[ev.ClientIP] = make(map[string]int64)
+			if s.ClientThreats[ev.ClientIP] != nil || len(s.ClientThreats) < maxClientThreatIPs {
+				if s.ClientThreats[ev.ClientIP] == nil {
+					s.ClientThreats[ev.ClientIP] = make(map[string]int64)
+				}
+				s.ClientThreats[ev.ClientIP][ev.Category]++
 			}
-			s.ClientThreats[ev.ClientIP][ev.Category]++
 		}
 		det := ThreatDetection{
 			IP:        ev.ClientIP,

@@ -24,11 +24,11 @@ type ipfixTemplate struct {
 }
 
 var (
-	ipfixTemplates        = make(map[uint64]ipfixTemplate)
-	ipfixTemplatesMu      sync.RWMutex
-	ipfixExporterVendors  = make(map[uint32]string)
-	ipfixVendorHints      = make(map[uint32]string)
-	ipfixGlobalVendorHint string
+	ipfixTemplates         = make(map[uint64]ipfixTemplate)
+	ipfixTemplatesMu       sync.RWMutex
+	ipfixExporterVendors   = make(map[uint32]string)
+	ipfixVendorHints       = make(map[uint32]string)
+	ipfixGlobalVendorHint  string
 	ipfixPacketsTotal      uint64
 	ipfixPacketsInvalid    uint64
 	ipfixTemplateSetsTotal uint64
@@ -40,31 +40,31 @@ var (
 const (
 	ipfixHeaderSize = 16
 
-	ipfixSetTemplateID       = 2
+	ipfixSetTemplateID        = 2
 	ipfixSetOptionsTemplateID = 3
 
-	ipfixTypeOctetDeltaCount     = 1
-	ipfixTypePacketDeltaCount    = 2
-	ipfixTypeProtocolIdentifier  = 4
-	ipfixTypeTCPControlBits      = 6
-	ipfixTypeSourceTransportPort = 7
-	ipfixTypeIngressInterface    = 10
-	ipfixTypeSourceIPv4Address   = 8
-	ipfixTypeDestinationTransportPort = 11
-	ipfixTypeEgressInterface          = 14
-	ipfixTypeDestinationIPv4Address   = 12
-	ipfixTypeIPClassOfService         = 5
-	ipfixTypeFlowStartSeconds         = 150
-	ipfixTypeFlowEndSeconds           = 151
-	ipfixTypeFlowStartMilliseconds    = 152
-	ipfixTypeFlowEndMilliseconds      = 153
-	ipfixTypeICMPTypeCodeIPv4         = 32
-	ipfixTypePostNATSourceIPv4Address = 225
-	ipfixTypePostNATDestinationIPv4Address = 226
-	ipfixTypePostNAPTSourceTransportPort   = 227
+	ipfixTypeOctetDeltaCount                  = 1
+	ipfixTypePacketDeltaCount                 = 2
+	ipfixTypeProtocolIdentifier               = 4
+	ipfixTypeTCPControlBits                   = 6
+	ipfixTypeSourceTransportPort              = 7
+	ipfixTypeIngressInterface                 = 10
+	ipfixTypeSourceIPv4Address                = 8
+	ipfixTypeDestinationTransportPort         = 11
+	ipfixTypeEgressInterface                  = 14
+	ipfixTypeDestinationIPv4Address           = 12
+	ipfixTypeIPClassOfService                 = 5
+	ipfixTypeFlowStartSeconds                 = 150
+	ipfixTypeFlowEndSeconds                   = 151
+	ipfixTypeFlowStartMilliseconds            = 152
+	ipfixTypeFlowEndMilliseconds              = 153
+	ipfixTypeICMPTypeCodeIPv4                 = 32
+	ipfixTypePostNATSourceIPv4Address         = 225
+	ipfixTypePostNATDestinationIPv4Address    = 226
+	ipfixTypePostNAPTSourceTransportPort      = 227
 	ipfixTypePostNAPTDestinationTransportPort = 228
-	ipfixTypeNATEvent = 230
-	ipfixMikroTikEnterpriseID = 14988
+	ipfixTypeNATEvent                         = 230
+	ipfixMikroTikEnterpriseID                 = 14988
 )
 
 func ipfixTemplateKey(observationDomainID uint32, templateID uint16) uint64 {
@@ -166,6 +166,7 @@ func parseIPFIXTemplateSet(observationDomainID uint32, data []byte) {
 
 		fields := make([]ipfixTemplateField, 0, fieldCount)
 		recordLen := 0
+		unsupported := false
 		for i := 0; i < fieldCount; i++ {
 			if offset+4 > len(data) {
 				return
@@ -184,6 +185,9 @@ func parseIPFIXTemplateSet(observationDomainID uint32, data []byte) {
 				offset += 4
 			}
 
+			if fieldLen == 0 || fieldLen == 0xFFFF {
+				unsupported = true
+			}
 			fields = append(fields, ipfixTemplateField{
 				FieldType:    fieldType,
 				FieldLen:     fieldLen,
@@ -192,7 +196,7 @@ func parseIPFIXTemplateSet(observationDomainID uint32, data []byte) {
 			recordLen += int(fieldLen)
 		}
 
-		if templateID < 256 || recordLen <= 0 {
+		if unsupported || templateID < 256 || recordLen <= 0 {
 			continue
 		}
 
@@ -226,7 +230,7 @@ func parseUnsignedBE(b []byte) uint64 {
 func parseIPFIXDataSet(observationDomainID uint32, setID uint16, exportTime uint32, data []byte) []types.FlowRecord {
 	atomic.AddUint64(&ipfixDataSetsTotal, 1)
 	key := ipfixTemplateKey(observationDomainID, setID)
-	
+
 	ipfixTemplatesMu.Lock()
 	tmpl, ok := ipfixTemplates[key]
 	if ok && tmpl.RecordLen > 0 {

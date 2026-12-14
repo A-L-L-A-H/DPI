@@ -124,13 +124,11 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 		stats.SmallPackets += uint64(flow.Packets)
 	}
 
-
-	now := time.Now().Unix()
+	lastSeen := time.Now().Unix()
 	if flow.Timestamp > 0 {
-		stats.LastSeen = flow.Timestamp
-	} else {
-		stats.LastSeen = now
+		lastSeen = flow.Timestamp
 	}
+	stats.LastSeen = lastSeen
 	s.mu.Unlock()
 
 	// 2. Destination Stats
@@ -149,7 +147,7 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 	dStats.FlowVersion = flow.FlowVersion
 	dStats.ExporterDomainID = flow.ExporterDomainID
 	dStats.ExporterVendor = flow.ExporterVendor
-	
+
 	switch flow.Protocol {
 	case 1: // ICMP
 		dStats.ICMPPackets += uint64(flow.Packets)
@@ -201,7 +199,7 @@ func (a *Analyzer) ProcessFlow(flow types.FlowRecord) {
 		dStats.SmallPackets += uint64(flow.Packets)
 	}
 
-	dStats.LastSeen = stats.LastSeen
+	dStats.LastSeen = lastSeen
 	ds.mu.Unlock()
 
 	// 3. Port Stats
@@ -434,6 +432,28 @@ func (a *Analyzer) GetDiagnostics() map[string]interface{} {
 		destinationCount += len(ds.stats)
 		ds.mu.RUnlock()
 	}
+	var udp, tcp, icmp, syn, ack, rst, fin, dns, ntp, ssdp, snmp, memc, httpPkts, small uint64
+	for i := 0; i < shardCount; i++ {
+		s := a.shards[i]
+		s.mu.RLock()
+		for _, st := range s.stats {
+			udp += st.UDPPackets
+			tcp += st.TCPPackets
+			icmp += st.ICMPPackets
+			syn += st.SYNPackets
+			ack += st.ACKPackets
+			rst += st.RSTPackets
+			fin += st.FINPackets
+			dns += st.DNSPackets
+			ntp += st.NTPPackets
+			ssdp += st.SSDPPackets
+			snmp += st.SNMPPackets
+			memc += st.MemcachedPkts
+			httpPkts += st.HTTPPackets
+			small += st.SmallPackets
+		}
+		s.mu.RUnlock()
+	}
 	a.recentFlowMu.RLock()
 	recentStored := a.recentFlowCount
 	recentCapacity := len(a.recentFlows)
@@ -446,6 +466,22 @@ func (a *Analyzer) GetDiagnostics() map[string]interface{} {
 		"total_bytes":           atomic.LoadUint64(&a.totalBytes),
 		"recent_flows_stored":   recentStored,
 		"recent_flows_capacity": recentCapacity,
+		"protocol_breakdown": map[string]uint64{
+			"udp":       udp,
+			"tcp":       tcp,
+			"icmp":      icmp,
+			"syn":       syn,
+			"ack":       ack,
+			"rst":       rst,
+			"fin":       fin,
+			"dns":       dns,
+			"ntp":       ntp,
+			"ssdp":      ssdp,
+			"snmp":      snmp,
+			"memcached": memc,
+			"http":      httpPkts,
+			"small_pkt": small,
+		},
 	}
 }
 

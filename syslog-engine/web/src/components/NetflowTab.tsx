@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Flame, ShieldBan, Terminal, Zap } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, Flame, ShieldBan, Terminal, Zap } from 'lucide-react';
 import { apiJson, formatCompactBytes, formatNetflowIP, type NetflowAttack, type NetflowFlow, type NetflowTalker } from '@/api';
 import { RankedBarChart } from '@/components/charts/RankedBarChart';
 import { Badge } from '@/components/ui/badge';
@@ -15,19 +15,73 @@ interface NetflowTabProps {
 
 type TalkerView = 'sources' | 'destinations' | 'ports';
 
+interface PipelineDiag {
+  collector?: { packets_received?: number; packets_dropped?: number; read_errors?: number; uptime_seconds?: number };
+  collector_queue?: { queue_len?: number; queue_capacity?: number; queue_fill_pct?: number };
+  parser?: {
+    packets_received?: number;
+    parse_errors?: number;
+    flow_records_enqueued?: number;
+    flow_records_dropped?: number;
+    packets_v9_parsed?: number;
+    packets_v10_parsed?: number;
+  };
+  parser_queue?: { queue_len?: number; queue_capacity?: number; queue_fill_pct?: number } | null;
+  netflow_v5?: { packets_total?: number };
+  netflow_v9?: { template_count?: number; template_misses?: number; packets_invalid?: number };
+  ipfix?: { template_count?: number; template_misses?: number; packets_invalid?: number };
+  analyzer?: {
+    active_sources?: number;
+    active_destinations?: number;
+    protocol_breakdown?: Record<string, number>;
+    recent_flows_stored?: number;
+  };
+  detector?: { active_attack_states?: number; buffered_attacks_in_mem?: number; detect_cycles?: number };
+}
+
+const FLOOD_VECTORS: Array<{ key: string; label: string }> = [
+  { key: 'udp', label: 'UDP volume' },
+  { key: 'tcp', label: 'TCP volume' },
+  { key: 'icmp', label: 'ICMP flood' },
+  { key: 'syn', label: 'SYN flood' },
+  { key: 'ack', label: 'ACK flood' },
+  { key: 'rst', label: 'RST flood' },
+  { key: 'fin', label: 'FIN scan' },
+  { key: 'dns', label: 'DNS amp' },
+  { key: 'ntp', label: 'NTP amp' },
+  { key: 'ssdp', label: 'SSDP amp' },
+  { key: 'snmp', label: 'SNMP amp' },
+  { key: 'memcached', label: 'Memcached amp' },
+  { key: 'http', label: 'HTTP flood' },
+  { key: 'small_pkt', label: 'Small packets' }
+];
+
+// Proxy errors arrive as a JSON body ({"error":"..."}); show the sentence, not the envelope.
+function proxyDetail(raw: string): string {
+  try {
+    return (JSON.parse(raw) as { error?: string }).error || raw;
+  } catch {
+    return raw;
+  }
+}
+
 export function NetflowTab({ onNotify, onServiceDot }: NetflowTabProps) {
   const [view, setView] = useState<TalkerView>('sources');
   const [totalSources, setTotalSources] = useState(0);
   const [talkers, setTalkers] = useState<NetflowTalker[]>([]);
   const [attacks, setAttacks] = useState<NetflowAttack[]>([]);
   const [flows, setFlows] = useState<NetflowFlow[]>([]);
-  const [pipeline, setPipeline] = useState<Record<string, unknown> | null>(null);
+  const [pipeline, setPipeline] = useState<PipelineDiag | null>(null);
   const [flowQuery, setFlowQuery] = useState('');
   const [blockIP, setBlockIP] = useState('');
   const [scriptText, setScriptText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       const topEndpoint =
         view === 'sources'
@@ -37,21 +91,23 @@ export function NetflowTab({ onNotify, onServiceDot }: NetflowTabProps) {
             : '/api/netflow/top/ports?limit=15';
 
       const [st, top, atk, flw, diag] = await Promise.all([
-        apiJson<{ total_active_sources?: number }>('/api/netflow/stats?limit=50'),
-        apiJson<NetflowTalker[] | { data?: NetflowTalker[] }>(topEndpoint),
-        apiJson<NetflowAttack[] | { attacks?: NetflowAttack[] }>('/api/netflow/attacks').catch(() => []),
-        apiJson<{ flows?: NetflowFlow[] }>('/api/netflow/flows?limit=60').catch(() => ({ flows: [] })),
-        apiJson<Record<string, unknown>>('/api/netflow/diagnostics/pipeline').catch(() => null)
+        apiJson<{ total_active_sources?: number }>('/api/netflow/stats?limit=50', { signal: controller.signal }),
+        apiJson<NetflowTalker[] | { data?: NetflowTalker[] }>(topEndpoint, { signal: controller.signal }),
+        apiJson<NetflowAttack[] | { attacks?: NetflowAttack[] } | null>('/api/netflow/attacks', { signal: controller.signal }).catch(() => []),
+        apiJson<{ flows?: NetflowFlow[] } | null>('/api/netflow/flows?limit=60', { signal: controller.signal }).catch(() => ({ flows: [] })),
+        apiJson<PipelineDiag>('/api/netflow/diagnostics/pipeline', { signal: controller.signal }).catch(() => null)
       ]);
+      if (controller.signal.aborted) return;
 
       setTotalSources(st.total_active_sources ?? 0);
-      setTalkers(Array.isArray(top) ? top : top.data || []);
-      setAttacks(Array.isArray(atk) ? atk : atk.attacks || []);
-      setFlows(flw.flows || []);
+      setTalkers(Array.isArray(top) ? top : top?.data || []);
+      setAttacks(Array.isArray(atk) ? atk : atk?.attacks || []);
+      setFlows(flw?.flows || []);
       setPipeline(diag);
       setErrorMsg(null);
       onServiceDot('netflow', 'ok');
     } catch (err) {
+      if (controller.signal.aborted) return;
       setErrorMsg((err as Error).message || 'netflow-engine unreachable');
       onServiceDot('netflow', 'err');
     }
@@ -124,6 +180,58 @@ export function NetflowTab({ onNotify, onServiceDot }: NetflowTabProps) {
     };
   });
 
+  const fmt = (n?: number) => Number(n ?? 0).toLocaleString();
+  const proto = pipeline?.analyzer?.protocol_breakdown || {};
+  const floodBars = FLOOD_VECTORS.map((v) => ({ label: v.label, value: Number(proto[v.key] || 0) }))
+    .filter((v) => v.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const floodTotal = floodBars.reduce((sum, v) => sum + v.value, 0);
+
+  const healthTiles = pipeline
+    ? [
+        {
+          label: 'Packets received',
+          value: fmt(pipeline.collector?.packets_received),
+          hint: `${fmt(pipeline.netflow_v5?.packets_total)} NetFlow v5`
+        },
+        {
+          label: 'Packets dropped',
+          value: fmt(pipeline.collector?.packets_dropped),
+          hint: `${fmt(pipeline.collector?.read_errors)} read errors`
+        },
+        {
+          label: 'Parse errors',
+          value: fmt(pipeline.parser?.parse_errors),
+          hint: `${fmt(pipeline.parser?.flow_records_dropped)} records dropped`
+        },
+        {
+          label: 'Collector queue',
+          value: `${Number(pipeline.collector_queue?.queue_fill_pct ?? 0).toFixed(1)}%`,
+          hint: `${fmt(pipeline.collector_queue?.queue_len)} / ${fmt(pipeline.collector_queue?.queue_capacity)} buffered`
+        },
+        {
+          label: 'Parser queue',
+          value: pipeline.parser_queue ? `${Number(pipeline.parser_queue.queue_fill_pct ?? 0).toFixed(1)}%` : 'sync',
+          hint: pipeline.parser_queue ? `${fmt(pipeline.parser_queue.queue_len)} buffered` : 'inline parse'
+        },
+        {
+          label: 'v9 templates',
+          value: fmt(pipeline.netflow_v9?.template_count),
+          hint: `${fmt(pipeline.netflow_v9?.template_misses)} misses · ${fmt(pipeline.netflow_v9?.packets_invalid)} invalid`
+        },
+        {
+          label: 'IPFIX templates',
+          value: fmt(pipeline.ipfix?.template_count),
+          hint: `${fmt(pipeline.ipfix?.template_misses)} misses · ${fmt(pipeline.ipfix?.packets_invalid)} invalid`
+        },
+        {
+          label: 'Detector states',
+          value: fmt(pipeline.detector?.active_attack_states),
+          hint: `${fmt(pipeline.detector?.buffered_attacks_in_mem)} buffered attacks`
+        }
+      ]
+    : [];
+
   const filteredFlows = flows.filter((f) => {
     if (!flowQuery.trim()) return true;
     const q = flowQuery.trim().toLowerCase();
@@ -141,7 +249,8 @@ export function NetflowTab({ onNotify, onServiceDot }: NetflowTabProps) {
     <div className="space-y-5">
       {errorMsg && (
         <div className="rounded-[5px] border-2 border-[#FF4785] bg-[#2B121C] px-4 py-2.5 text-xs text-[#FFD3E2]">
-          NetFlow Engine proxy status: <span className="font-mono-tech">{errorMsg}</span> (expects <span className="font-mono-tech">NETFLOW_API_URL</span> running on :8080)
+          NetFlow engine unreachable through the proxy — check <span className="font-mono-tech">NETFLOW_API_URL</span> (default :8080).
+          <div className="mt-1 break-all font-mono-tech text-[11px] text-[#FFB2C8]">{proxyDetail(errorMsg)}</div>
         </div>
       )}
 
@@ -269,6 +378,55 @@ export function NetflowTab({ onNotify, onServiceDot }: NetflowTabProps) {
               })
             )}
           </div>
+        </Card>
+      </div>
+
+      {/* Flood Vector Telemetry + Exporter Pipeline Health */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>
+                <Flame className="mr-1 inline h-4 w-4 text-[#FF4785]" />
+                Flood Vector Telemetry
+              </CardTitle>
+              <CardDescription>Protocol signatures counted by the analyzer across active flow windows.</CardDescription>
+            </div>
+            <Badge variant="magenta">{floodTotal.toLocaleString()} hits</Badge>
+          </CardHeader>
+          <RankedBarChart
+            items={floodBars}
+            valueSuffix=" hits"
+            emptyMessage="No flood signatures counted yet — send NetFlow traffic to :2055."
+          />
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-[#16AEC7]" />
+              <div>
+                <CardTitle>Exporter Pipeline Health</CardTitle>
+                <CardDescription>Collector, parser and template caches straight from the live engine.</CardDescription>
+              </div>
+            </div>
+            <Badge variant={pipeline ? 'ok' : 'default'}>{pipeline ? 'LIVE' : 'STANDBY'}</Badge>
+          </CardHeader>
+          {healthTiles.length === 0 ? (
+            <div className="flex h-40 items-center justify-center rounded-[5px] border-2 border-dashed border-[#2C2F3A] bg-[#0D0E12] px-4 text-center text-xs text-[#9E9A8E]">
+              Pipeline diagnostics unavailable — is netflow-engine reachable on :8080?
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {healthTiles.map((tile) => (
+                <div key={tile.label} className="rounded-[4px] border border-[#2C2F3A] bg-[#0D0E12] px-2.5 py-2">
+                  <div className="text-[10px] font-bold uppercase text-[#9E9A8E]">{tile.label}</div>
+                  <div className="font-mono-tech text-base font-extrabold text-[#F4F1EA]">{tile.value}</div>
+                  <div className="text-[10px] text-[#78746B]">{tile.hint}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
 

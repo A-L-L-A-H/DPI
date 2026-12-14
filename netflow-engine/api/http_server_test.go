@@ -10,6 +10,7 @@ import (
 	"netflow-engine/internal/types"
 	"netflow-engine/internal/utils"
 	"netflow-engine/mitigation"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,5 +101,30 @@ func TestRateLimitApplied(t *testing.T) {
 
 	if rec2.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected 429, got %d", rec2.Code)
+	}
+}
+
+func TestGetAttacksEmptyReturnsJSONArrayNotNull(t *testing.T) {
+	s := setupTestServer(t, 100)
+	req := httptest.NewRequest(http.MethodGet, "/attacks", nil)
+	rec := httptest.NewRecorder()
+	s.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if got := rec.Body.String(); got != "[]" {
+		t.Fatalf("expected empty JSON array [], got %s", got)
+	}
+}
+
+func TestGetBatchBlockScriptRouteReachable(t *testing.T) {
+	s := setupTestServer(t, 100)
+	req := httptest.NewRequest(http.MethodGet, "/mitigation/script/batch", nil)
+	rec := httptest.NewRecorder()
+	s.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"count":0`) {
+		t.Fatalf("expected 200 with batch count:0 for /mitigation/script/batch, got %d %s", rec.Code, rec.Body.String())
 	}
 }

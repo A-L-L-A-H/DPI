@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 )
@@ -104,7 +105,12 @@ func NewAPIHandler(cfg Config, cache *RingBuffer, hub *SSEHub, store StorageClie
 			results = cache.Query(filter)
 		case "clickhouse":
 			if store != nil {
-				results, _ = store.QueryLogs(filter)
+				var err error
+				results, err = store.QueryLogs(filter)
+				if err != nil {
+					writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": err.Error()})
+					return
+				}
 			}
 			if results == nil {
 				results = []LogEntry{}
@@ -174,12 +180,26 @@ func NewAPIHandler(cfg Config, cache *RingBuffer, hub *SSEHub, store StorageClie
 	})
 
 	mux.HandleFunc("GET /api/hosts", func(w http.ResponseWriter, r *http.Request) {
-		hosts := []string{}
+		seen := make(map[string]struct{})
 		if store != nil {
-			if h, err := store.GetHostnames(); err == nil && h != nil {
-				hosts = h
+			if h, err := store.GetHostnames(); err == nil {
+				for _, name := range h {
+					if name != "" {
+						seen[name] = struct{}{}
+					}
+				}
 			}
 		}
+		for name := range cache.Stats().ByHostname {
+			if name != "" {
+				seen[name] = struct{}{}
+			}
+		}
+		hosts := make([]string, 0, len(seen))
+		for name := range seen {
+			hosts = append(hosts, name)
+		}
+		sort.Strings(hosts)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"data":    hosts,
@@ -216,7 +236,10 @@ func NewAPIHandler(cfg Config, cache *RingBuffer, hub *SSEHub, store StorageClie
 			days = d
 		}
 		if store != nil {
-			_ = store.CleanupOldLogs(days)
+			if err := store.CleanupOldLogs(days); err != nil {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"success": false, "error": err.Error()})
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": true,
@@ -274,6 +297,8 @@ func parseLogFilter(r *http.Request, maxLimit int) (LogFilter, error) {
 			return filter, fmt.Errorf("limit must be between 1 and %d", maxLimit)
 		}
 		filter.Limit = n
+	} else {
+		filter.Limit = maxLimit
 	}
 	if raw := q.Get("severity"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -294,6 +319,17 @@ func parseLogFilter(r *http.Request, maxLimit int) (LogFilter, error) {
 	filter.Hostname = q.Get("hostname")
 	filter.StartTime = q.Get("startTime")
 	filter.EndTime = q.Get("endTime")
+
+	if raw := q.Get("startTime"); raw != "" {
+		if _, ok := parseFilterTime(raw); !ok {
+			return filter, fmt.Errorf("invalid startTime format")
+		}
+	}
+	if raw := q.Get("endTime"); raw != "" {
+		if _, ok := parseFilterTime(raw); !ok {
+			return filter, fmt.Errorf("invalid endTime format")
+		}
+	}
 	return filter, nil
 }
 

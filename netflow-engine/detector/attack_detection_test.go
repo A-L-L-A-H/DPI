@@ -18,20 +18,20 @@ func TestDetectMultiVectorPattern(t *testing.T) {
 	d.thresholds.NTPAmplificationPPS = 40
 	d.thresholds.ICMPFloodPPS = 60
 	d.tuning = DetectionTuning{
-		MinPPSForDecision:   50,
-		BaselineAlpha:       0.2,
-		BaselineMultiplier:  100,
-		BurstPPSMultiplier:  100,
-		BurstBPSMultiplier:  100,
-		ReflectionRatioMin:  0.5,
-		TCPSynRatioMax:      0.35,
-		MultiVectorSignals:  2,
-		MinSamplesBeforeEval: 1,
-		MinAttackStreak:      1,
+		MinPPSForDecision:     50,
+		BaselineAlpha:         0.2,
+		BaselineMultiplier:    100,
+		BurstPPSMultiplier:    100,
+		BurstBPSMultiplier:    100,
+		ReflectionRatioMin:    0.5,
+		TCPSynRatioMax:        0.35,
+		MultiVectorSignals:    2,
+		MinSamplesBeforeEval:  1,
+		MinAttackStreak:       1,
 		HighVolumeBaselinePPS: 1000000,
-		ScoreToTrigger:      2,
-		CleanCyclesToRecover: 3,
-		AlertCooldown:       0,
+		ScoreToTrigger:        2,
+		CleanCyclesToRecover:  3,
+		AlertCooldown:         0,
 	}
 
 	srcIP := uint32(0x0a000001)
@@ -83,20 +83,20 @@ func TestDetectTCPFloodLowSynRatio(t *testing.T) {
 	d.thresholds.NTPAmplificationPPS = 1000
 	d.thresholds.ICMPFloodPPS = 1000
 	d.tuning = DetectionTuning{
-		MinPPSForDecision:   50,
-		BaselineAlpha:       0.2,
-		BaselineMultiplier:  100,
-		BurstPPSMultiplier:  100,
-		BurstBPSMultiplier:  100,
-		ReflectionRatioMin:  0.8,
-		TCPSynRatioMax:      0.2,
-		MultiVectorSignals:  2,
-		MinSamplesBeforeEval: 1,
-		MinAttackStreak:      1,
+		MinPPSForDecision:     50,
+		BaselineAlpha:         0.2,
+		BaselineMultiplier:    100,
+		BurstPPSMultiplier:    100,
+		BurstBPSMultiplier:    100,
+		ReflectionRatioMin:    0.8,
+		TCPSynRatioMax:        0.2,
+		MultiVectorSignals:    2,
+		MinSamplesBeforeEval:  1,
+		MinAttackStreak:       1,
 		HighVolumeBaselinePPS: 1000000,
-		ScoreToTrigger:      2,
-		CleanCyclesToRecover: 3,
-		AlertCooldown:       0,
+		ScoreToTrigger:        2,
+		CleanCyclesToRecover:  3,
+		AlertCooldown:         0,
 	}
 
 	srcIP := uint32(0x0a000002)
@@ -143,20 +143,20 @@ func TestDetectRequiresWarmupSamples(t *testing.T) {
 	d.thresholds.NTPAmplificationPPS = 1000
 	d.thresholds.ICMPFloodPPS = 1000
 	d.tuning = DetectionTuning{
-		MinPPSForDecision:    10,
-		BaselineAlpha:        0.2,
-		BaselineMultiplier:   100,
-		BurstPPSMultiplier:   100,
-		BurstBPSMultiplier:   100,
-		ReflectionRatioMin:   0.9,
-		TCPSynRatioMax:       0.2,
-		MultiVectorSignals:   2,
-		MinSamplesBeforeEval: 3,
-		MinAttackStreak:      1,
+		MinPPSForDecision:     10,
+		BaselineAlpha:         0.2,
+		BaselineMultiplier:    100,
+		BurstPPSMultiplier:    100,
+		BurstBPSMultiplier:    100,
+		ReflectionRatioMin:    0.9,
+		TCPSynRatioMax:        0.2,
+		MultiVectorSignals:    2,
+		MinSamplesBeforeEval:  3,
+		MinAttackStreak:       1,
 		HighVolumeBaselinePPS: 1000000,
-		ScoreToTrigger:       2,
-		CleanCyclesToRecover: 3,
-		AlertCooldown:        0,
+		ScoreToTrigger:        2,
+		CleanCyclesToRecover:  3,
+		AlertCooldown:         0,
 	}
 
 	srcIP := uint32(0x0a000003)
@@ -182,20 +182,20 @@ func TestDetectRequiresAttackStreak(t *testing.T) {
 	d.thresholds.NTPAmplificationPPS = 1000
 	d.thresholds.ICMPFloodPPS = 1000
 	d.tuning = DetectionTuning{
-		MinPPSForDecision:    10,
-		BaselineAlpha:        0.2,
-		BaselineMultiplier:   100,
-		BurstPPSMultiplier:   100,
-		BurstBPSMultiplier:   100,
-		ReflectionRatioMin:   0.9,
-		TCPSynRatioMax:       0.2,
-		MultiVectorSignals:   2,
-		MinSamplesBeforeEval: 1,
-		MinAttackStreak:      2,
+		MinPPSForDecision:     10,
+		BaselineAlpha:         0.2,
+		BaselineMultiplier:    100,
+		BurstPPSMultiplier:    100,
+		BurstBPSMultiplier:    100,
+		ReflectionRatioMin:    0.9,
+		TCPSynRatioMax:        0.2,
+		MultiVectorSignals:    2,
+		MinSamplesBeforeEval:  1,
+		MinAttackStreak:       2,
 		HighVolumeBaselinePPS: 1000000,
-		ScoreToTrigger:       2,
-		CleanCyclesToRecover: 3,
-		AlertCooldown:        0,
+		ScoreToTrigger:        2,
+		CleanCyclesToRecover:  3,
+		AlertCooldown:         0,
 	}
 
 	srcIP := uint32(0x0a000004)
@@ -212,5 +212,53 @@ func TestDetectRequiresAttackStreak(t *testing.T) {
 	d.detect()
 	if len(d.GetAttacks()) == 0 {
 		t.Fatal("expected alert after consecutive attack streak")
+	}
+}
+
+func TestScaleThresholdsPreservesAllVectors(t *testing.T) {
+	base := DefaultThresholds()
+	scaled := scaleThresholds(base, 1.5)
+
+	if scaled.RSTFloodPPS == 0 || scaled.ACKFloodPPS == 0 || scaled.FINFloodPPS == 0 ||
+		scaled.SSDPAmplificationPPS == 0 || scaled.SNMPAmplificationPPS == 0 ||
+		scaled.MemcachedAmplificationPPS == 0 || scaled.ChargenAmplificationPPS == 0 ||
+		scaled.HTTPFloodPPS == 0 || scaled.SmallPacketFloodPPS == 0 {
+		t.Fatalf("scaleThresholds zeroed extended thresholds: %+v", scaled)
+	}
+	if scaled.HTTPFloodPPS != uint64(float64(base.HTTPFloodPPS)*1.5) {
+		t.Fatalf("expected scaled HTTPFloodPPS=%d, got %d", uint64(float64(base.HTTPFloodPPS)*1.5), scaled.HTTPFloodPPS)
+	}
+}
+
+func TestCleanupDetectorMapsClearsDstAndInactiveStates(t *testing.T) {
+	a := analyzer.NewAnalyzer()
+	d := NewDetectionEngine(a, nil, nil, nil)
+	staleTS := time.Now().Add(-10 * time.Minute).Unix()
+	staleIP := uint32(0x0a000009)
+
+	d.mu.Lock()
+	d.dstLastStats[staleIP] = types.TrafficStats{SrcIP: staleIP, LastSeen: staleTS}
+	d.dstBaselinePPS[staleIP] = 100
+	d.dstBaselineBPS[staleIP] = 5000
+	d.dstSampleCounts[staleIP] = 5
+	d.attackStates[staleIP] = &attackState{Active: false, LastAlert: staleTS}
+	d.dstAttackStates[staleIP] = &attackState{Active: false, LastAlert: staleTS}
+	d.mu.Unlock()
+
+	d.cleanupDetectorMaps()
+
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if _, ok := d.dstLastStats[staleIP]; ok {
+		t.Fatal("expected stale dstLastStats entry to be cleaned up")
+	}
+	if _, ok := d.dstBaselinePPS[staleIP]; ok {
+		t.Fatal("expected stale dstBaselinePPS entry to be cleaned up")
+	}
+	if _, ok := d.attackStates[staleIP]; ok {
+		t.Fatal("expected inactive expired attackStates entry to be cleaned up")
+	}
+	if _, ok := d.dstAttackStates[staleIP]; ok {
+		t.Fatal("expected inactive expired dstAttackStates entry to be cleaned up")
 	}
 }

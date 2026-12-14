@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"bgp-rtbh/config"
@@ -72,9 +73,32 @@ type IPBlacklistRecord struct {
 }
 
 type PBClient struct {
-	Config config.BGPConfig
-	Token  string
-	Client *http.Client
+	Config  config.BGPConfig
+	tokenMu sync.RWMutex
+	Token   string
+	Client  *http.Client
+}
+
+func (c *PBClient) getToken() string {
+	c.tokenMu.RLock()
+	defer c.tokenMu.RUnlock()
+	return c.Token
+}
+
+func (c *PBClient) setToken(tok string) {
+	c.tokenMu.Lock()
+	c.Token = tok
+	c.tokenMu.Unlock()
+}
+
+func (c *PBClient) ensureToken() (string, error) {
+	if tok := c.getToken(); tok != "" {
+		return tok, nil
+	}
+	if err := c.Authenticate(); err != nil {
+		return "", err
+	}
+	return c.getToken(), nil
 }
 
 func NewPBClient(cfg config.BGPConfig) *PBClient {
@@ -103,27 +127,33 @@ func (c *PBClient) Authenticate() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(body))
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.Client.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
 
 	// If 404, try old admin endpoint (PB < v0.22)
 	if resp.StatusCode == http.StatusNotFound {
+		_ = resp.Body.Close()
 		log.Printf("[PocketBase] Superuser endpoint 404, trying legacy Admin endpoint...")
 		url = fmt.Sprintf("%s/api/admins/auth-with-password", c.Config.PBUrl)
 
-		req2, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(body))
+		req2, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(body))
+		if err != nil {
+			return err
+		}
 		req2.Header.Set("Content-Type", "application/json")
 		resp, err = c.Client.Do(req2)
 		if err != nil {
 			return err
 		}
-		defer resp.Body.Close()
 	}
+	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(resp.Body)
@@ -137,25 +167,27 @@ func (c *PBClient) Authenticate() error {
 		return err
 	}
 
-	c.Token = res.Token
+	c.setToken(res.Token)
 	return nil
 }
 
 // CreateRecord adds a new entry to the collection
 func (c *PBClient) CreateRecord(collection string, record interface{}) error {
-	if c.Token == "" {
-		if err := c.Authenticate(); err != nil {
-			return err
-		}
+	tok, err := c.ensureToken()
+	if err != nil {
+		return err
 	}
 
 	body, _ := json.Marshal(record)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	req, _ := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/api/collections/%s/records", c.Config.PBUrl, collection), bytes.NewBuffer(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/api/collections/%s/records", c.Config.PBUrl, collection), bytes.NewBuffer(body))
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", c.Token)
+	req.Header.Set("Authorization", tok)
 
 	resp, err := c.Client.Do(req)
 	if err != nil {
@@ -173,15 +205,17 @@ func (c *PBClient) CreateRecord(collection string, record interface{}) error {
 
 // FindRecordByPrefix searches for a record with the given prefix
 func (c *PBClient) FindRecordByPrefix(collection string, prefix string) (*IPBlacklistRecord, error) {
-	if c.Token == "" {
-		if err := c.Authenticate(); err != nil {
-			return nil, err
-		}
+	tok, err := c.ensureToken()
+	if err != nil {
+		return nil, err
 	}
 
 	url := fmt.Sprintf("%s/api/collections/%s/records?filter=(prefix='%s')", c.Config.PBUrl, collection, prefix)
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("Authorization", c.Token)
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", tok)
 
 	resp, err := c.Client.Do(req)
 	if err != nil {
@@ -215,6 +249,10 @@ func (c *PBClient) UpsertIPBlacklistRecord(collection string, record IPBlacklist
 	}
 
 	if existing != nil {
+		tok, err := c.ensureToken()
+		if err != nil {
+			return err
+		}
 		// Update existing record
 		record.ID = "" // Ensure we don't send the ID in the body if it's there
 		body, _ := json.Marshal(record)
@@ -222,9 +260,12 @@ func (c *PBClient) UpsertIPBlacklistRecord(collection string, record IPBlacklist
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 
-		req, _ := http.NewRequestWithContext(ctx, "PATCH", url, bytes.NewBuffer(body))
+		req, err := http.NewRequestWithContext(ctx, "PATCH", url, bytes.NewBuffer(body))
+		if err != nil {
+			return err
+		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", c.Token)
+		req.Header.Set("Authorization", tok)
 
 		resp, err := c.Client.Do(req)
 		if err != nil {
@@ -245,18 +286,20 @@ func (c *PBClient) UpsertIPBlacklistRecord(collection string, record IPBlacklist
 
 // ListRecords fetches all active records from the collection
 func (c *PBClient) ListRecords(collection string) ([]IPBlacklistRecord, error) {
-	if c.Token == "" {
-		if err := c.Authenticate(); err != nil {
-			return nil, err
-		}
+	tok, err := c.ensureToken()
+	if err != nil {
+		return nil, err
 	}
 
 	url := fmt.Sprintf("%s/api/collections/%s/records?perPage=500&filter=(active=true)", c.Config.PBUrl, collection)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-	req.Header.Set("Authorization", c.Token)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", tok)
 
 	resp, err := c.Client.Do(req)
 	if err != nil {
@@ -280,18 +323,20 @@ func (c *PBClient) ListRecords(collection string) ([]IPBlacklistRecord, error) {
 
 // ListRecordsWithFilter fetches records with a custom filter
 func (c *PBClient) ListRecordsWithFilter(collection, filter string) ([]IPBlacklistRecord, error) {
-	if c.Token == "" {
-		if err := c.Authenticate(); err != nil {
-			return nil, err
-		}
+	tok, err := c.ensureToken()
+	if err != nil {
+		return nil, err
 	}
 
 	url := fmt.Sprintf("%s/api/collections/%s/records?perPage=500&filter=%s", c.Config.PBUrl, collection, strings.ReplaceAll(filter, " ", "%20"))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-	req.Header.Set("Authorization", c.Token)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", tok)
 
 	resp, err := c.Client.Do(req)
 	if err != nil {
@@ -327,7 +372,7 @@ func (c *PBClient) WatchRecords(ctx context.Context, collection string, callback
 
 				select {
 				case <-time.After(5 * time.Second):
-					c.Token = ""
+					c.setToken("")
 				case <-ctx.Done():
 					return ctx.Err()
 				}
@@ -337,15 +382,17 @@ func (c *PBClient) WatchRecords(ctx context.Context, collection string, callback
 }
 
 func (c *PBClient) subscribe(ctx context.Context, collection string, callback func(action string, record IPBlacklistRecord), onConnect func()) error {
-	if c.Token == "" {
-		if err := c.Authenticate(); err != nil {
-			return err
-		}
+	tok, err := c.ensureToken()
+	if err != nil {
+		return err
 	}
 
 	// PocketBase Realtime API: GET /api/realtime
-	req, _ := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/api/realtime", c.Config.PBUrl), nil)
-	req.Header.Set("Authorization", c.Token)
+	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("%s/api/realtime", c.Config.PBUrl), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", tok)
 	req.Header.Set("Accept", "text/event-stream")
 
 	resp, err := c.Client.Do(req)
@@ -397,5 +444,16 @@ func (c *PBClient) sendSubscription(clientId, collection string) {
 		"subscriptions": []string{collection},
 	}
 	body, _ := json.Marshal(subData)
-	c.Client.Post(fmt.Sprintf("%s/api/realtime", c.Config.PBUrl), "application/json", bytes.NewBuffer(body))
+	req, err := http.NewRequest("POST", fmt.Sprintf("%s/api/realtime", c.Config.PBUrl), bytes.NewBuffer(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if tok := c.getToken(); tok != "" {
+		req.Header.Set("Authorization", tok)
+	}
+	resp, err := c.Client.Do(req)
+	if err == nil && resp != nil {
+		_ = resp.Body.Close()
+	}
 }

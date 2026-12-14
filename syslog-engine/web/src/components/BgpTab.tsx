@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GlobeLock, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { apiJson, type BgpPeer, type BgpRoute, type BgpStatus } from '@/api';
+import { apiJson, formatExpiry, getBgpAuthHeader, type BgpPeer, type BgpRoute, type BgpStatus } from '@/api';
 import { RankedBarChart } from '@/components/charts/RankedBarChart';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,10 +24,8 @@ export function BgpTab({ onNotify, onServiceDot }: BgpTabProps) {
   const [authPass, setAuthPass] = useState(() => localStorage.getItem('dpi_bgp_pass') || '');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    if (!authPass) return {};
-    return { Authorization: 'Basic ' + btoa(`${authUser}:${authPass}`) };
-  }, [authPass, authUser]);
+  // Read creds from localStorage so typing never re-creates `load` (and refetches per keystroke).
+  const authHeaders = useCallback((): Record<string, string> => getBgpAuthHeader(), []);
 
   const load = useCallback(async () => {
     try {
@@ -293,7 +291,7 @@ export function BgpTab({ onNotify, onServiceDot }: BgpTabProps) {
                   <TableRow key={r.prefix}>
                     <TableCell className="font-mono-tech font-bold">{r.prefix}</TableCell>
                     <TableCell><Badge variant="violet">{r.source || 'static'}</Badge></TableCell>
-                    <TableCell className="font-mono-tech text-[#9E9A8E]">{r.expires_at ? new Date(r.expires_at).toLocaleString() : 'permanent'}</TableCell>
+                    <TableCell className="font-mono-tech text-[#9E9A8E]">{formatExpiry(r.expires_at)}</TableCell>
                     <TableCell className="text-right">
                       <Button type="button" size="sm" variant="destructive" onClick={() => void withdrawRoute(r.prefix)}>
                         <Trash2 className="h-3.5 w-3.5" /> Withdraw

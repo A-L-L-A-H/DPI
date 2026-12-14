@@ -133,7 +133,8 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodPost {
 		var req struct {
-			Prefix string `json:"prefix"`
+			Prefix   string `json:"prefix"`
+			Duration int    `json:"duration"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -151,10 +152,13 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		global := s.manager.ConfigStore.GetGlobal()
-		duration := global.DynamicDuration
-		if duration < models.DefaultManualMinDuration {
-			duration = models.DefaultManualMinDuration
+		duration := req.Duration
+		if duration <= 0 {
+			global := s.manager.ConfigStore.GetGlobal()
+			duration = global.DynamicDuration
+			if duration < models.DefaultManualMinDuration {
+				duration = models.DefaultManualMinDuration
+			}
 		}
 
 		if s.manager.IsWhitelisted(cidr) {

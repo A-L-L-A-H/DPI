@@ -114,6 +114,10 @@ func (m *BGPManager) WithdrawBlackhole(cidr string) error {
 	delete(m.blacklisted, cidr)
 	m.mu.Unlock()
 
+	if m.feedTracker != nil && m.feedTracker.hasOtherFeed("", cidr) {
+		return nil
+	}
+
 	log.Printf("[GoBGP] Withdrawing blackhole: %s", cidr)
 
 	ip, ipNet, err := net.ParseCIDR(cidr)

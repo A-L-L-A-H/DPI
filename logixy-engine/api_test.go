@@ -20,11 +20,18 @@ type mockStorage struct {
 	stats        ClickHouseStats
 	cleanupCalls []int
 	inserted     []LogEntry
+	lastFilter   LogFilter
+	queryErr     error
+	cleanupErr   error
 }
 
 func (m *mockStorage) QueryLogs(filter LogFilter) ([]LogEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.lastFilter = filter
+	if m.queryErr != nil {
+		return nil, m.queryErr
+	}
 	out := make([]LogEntry, 0, len(m.logs))
 	for _, l := range m.logs {
 		if matchesFilter(l, filter) {
@@ -56,7 +63,7 @@ func (m *mockStorage) CleanupOldLogs(days int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cleanupCalls = append(m.cleanupCalls, days)
-	return nil
+	return m.cleanupErr
 }
 
 func (m *mockStorage) InsertAsync(entry LogEntry) {
@@ -224,6 +231,15 @@ func TestAPI_StatsHostsInfoAndDeletes(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "router1") {
 		t.Fatalf("GET /api/hosts = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// /api/hosts when ClickHouse has no hosts should still include cached hostnames
+	store.hosts = nil
+	req = httptest.NewRequest(http.MethodGet, "/api/hosts", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "web-01") {
+		t.Fatalf("expected /api/hosts to include cached web-01 when ClickHouse empty, got %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// /api/info
@@ -399,4 +415,84 @@ func TestClickHouseClient_HTTP(t *testing.T) {
 	if err != nil || stats.Total != 3 || stats.BySeverity["6"] != 3 {
 		t.Fatalf("GetStats = %+v, err=%v", stats, err)
 	}
+}
+
+func TestAPI_LogsValidationDefaultLimitAndErrorPropagation(t *testing.T) {
+	_, _, store, h := newTestServer(t)
+
+	// 1. Omitted limit must default > 0 (1000) so ClickHouse queries are bounded
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/logs?source=clickhouse", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/logs?source=clickhouse = %d", rec.Code)
+	}
+	store.mu.Lock()
+	gotLimit := store.lastFilter.Limit
+	store.mu.Unlock()
+	if gotLimit <= 0 {
+		t.Fatalf("expected positive default filter.Limit for /api/logs, got %d", gotLimit)
+	}
+
+	// 2. Malformed startTime must return 400
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/logs?startTime=not-a-timestamp", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for malformed startTime, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. ClickHouse query error with source=clickhouse must propagate 502
+	store.mu.Lock()
+	store.queryErr = io.ErrUnexpectedEOF
+	store.mu.Unlock()
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/logs?source=clickhouse", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on ClickHouse query failure, got %d %s", rec.Code, rec.Body.String())
+	}
+	store.mu.Lock()
+	store.queryErr = nil
+	store.mu.Unlock()
+
+	// 4. ClickHouse cleanup error must propagate 502
+	store.mu.Lock()
+	store.cleanupErr = io.ErrUnexpectedEOF
+	store.mu.Unlock()
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/cleanup?days=14", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 on ClickHouse cleanup failure, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestClickHouseClient_InsertAsyncCloseNoPanic(t *testing.T) {
+	chSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ping" {
+			_, _ = w.Write([]byte("Ok.\n"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer chSrv.Close()
+
+	client := NewClickHouseClient(Config{
+		ClickHouseURL:   chSrv.URL,
+		ClickHouseTable: "syslog_logs",
+	})
+	if err := client.Init(context.Background()); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				client.InsertAsync(LogEntry{ID: "x", Hostname: "h", Message: "m"})
+			}
+		}()
+	}
+	time.Sleep(2 * time.Millisecond)
+	client.Close()
+	wg.Wait()
 }

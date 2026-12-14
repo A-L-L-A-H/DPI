@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Crosshair, Globe, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { Crosshair, Globe, Network, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { apiJson, formatCompactBytes, type GeoMapResponse, type GeoPoint } from '@/api';
 import { GeoWarMap } from '@/components/charts/GeoWarMap';
 import { RankedBarChart } from '@/components/charts/RankedBarChart';
@@ -58,6 +58,20 @@ export function WarMapTab({ refreshToken, onNotify }: WarMapTabProps) {
   }
 
   const summary = data?.summary;
+
+  // Aggregate the live arcs by originating ASN so operators can spot hostile networks.
+  const asnRows = Object.values(
+    (data?.arcs || []).reduce<Record<string, { key: string; count: number; packets: number; threats: number }>>((acc, arc) => {
+      const key = arc.src.asn
+        ? `AS${arc.src.asn} · ${arc.src.org || arc.src.countryCode || 'unknown'}`
+        : `${arc.src.countryName || 'Unmapped'} (no ASN)`;
+      const row = acc[key] || (acc[key] = { key, count: 0, packets: 0, threats: 0 });
+      row.count += arc.count || 1;
+      row.packets += arc.packets || 0;
+      if (arc.threat) row.threats += arc.count || 1;
+      return acc;
+    }, {})
+  ).sort((a, b) => (b.packets || b.count) - (a.packets || a.count));
 
   return (
     <div className="space-y-5">
@@ -278,6 +292,27 @@ export function WarMapTab({ refreshToken, onNotify }: WarMapTabProps) {
             }}
             activeLabel={country ? `${country} · ${(data?.topDestCountries || []).find((c) => c.code === country)?.name || ''}` : undefined}
             emptyMessage="No destination countries mapped yet."
+          />
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <Network className="h-4 w-4 text-[#9B72F2]" />
+              <div>
+                <CardTitle>Top Source ASNs &amp; Orgs</CardTitle>
+                <CardDescription>Live-arc volume by originating network (ASN).</CardDescription>
+              </div>
+            </div>
+            <Badge variant="violet">{asnRows.length} origins</Badge>
+          </CardHeader>
+          <RankedBarChart
+            items={asnRows.slice(0, 8).map((r) => ({
+              label: r.key,
+              value: r.packets > 0 ? r.packets : r.count,
+              subtitle: r.threats > 0 ? `${r.threats.toLocaleString()} threat` : undefined
+            }))}
+            emptyMessage="No ASN telemetry in this window yet."
           />
         </Card>
       </div>
