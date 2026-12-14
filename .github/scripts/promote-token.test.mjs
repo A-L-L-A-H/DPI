@@ -77,7 +77,17 @@ test('promote.yml wait step uses the same PAT for check polling', () => {
     'Wait step must use a secret_ref');
 });
 
-test('promote.yml has secret_ref declarations at workflow level', () => {
-  // The workflow permissions must include secrets access for the token
-  assert.ok(PROMOTE.includes('secrets:'), 'workflow must declare secrets access');
+test('promote.yml declares no invalid permission keys', () => {
+  // GitHub rejects the whole workflow when an unknown key sits under
+  // `permissions:` — `secrets` is not one of them. The workflow then fails to
+  // parse and every dispatch returns HTTP 422.
+  const invalid = ['secrets', 'id-token', 'packages', 'pages'];
+  const permBlocks = PROMOTE.match(/^\s*permissions:\n(?:\s{6,}\w[^\n]*\n)+/gm) ?? [];
+  assert.ok(permBlocks.length > 0, 'must declare permissions');
+  for (const block of permBlocks) {
+    for (const key of invalid) {
+      assert.ok(!new RegExp(`^\\s*${key}:`, 'm').test(block),
+        `permissions must not declare "${key}" — GitHub rejects the workflow`);
+    }
+  }
 });
