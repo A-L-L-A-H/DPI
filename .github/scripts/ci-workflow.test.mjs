@@ -22,28 +22,46 @@ function jobBlock(name) {
   return lines.slice(start, end).join('\n');
 }
 
+/** Every job the workflow declares (the jobs live under `jobs:`). */
+function jobNames() {
+  const lines = WORKFLOW.split('\n');
+  const start = lines.findIndex((line) => line === 'jobs:');
+  assert.ok(start >= 0, 'workflow must declare a jobs block');
+  const names = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const m = /^ {2}([a-z-]+):\s*$/.exec(lines[i]);
+    if (m) names.push(m[1]);
+  }
+  return names;
+}
+
 /**
  * The dev->main promotion opens a pull request whose head is `dev`, the very
  * branch the push event already verified. That PR fires a `pull_request`
- * event, so one commit produces two full CI runs.
+ * event, so one commit produces two CI runs.
  *
  * The self-hosted runners are shared across the whole workspace and there are
- * only four of them, so the duplicate run starves: it never gets a runner,
- * and when the promotion merges, GitHub cancels the run that never dispatched
- * a job and reports it as a failure with zero jobs. Every promotion PR
- * therefore carries a red X.
+ * only four of them. The push run's jobs hold all four until it finishes, so
+ * the duplicate pull_request run never gets a runner: it queues for the whole
+ * promotion and is cancelled when the PR merges. GitHub reports a run
+ * cancelled before dispatch as a failure with zero jobs, which puts a red X
+ * on every promotion PR.
  *
- * The push event already covers `dev` and `main`, so the pull_request event
- * must not repeat the heavy work for a head branch the push event covered.
+ * Skipping a few jobs does not help — the run still needs a runner for the
+ * ones that remain. The whole workflow has to stand down for a head branch
+ * the push event already covered.
  */
-test('the heavy jobs skip a pull request whose head the push event already verified', () => {
-  for (const job of ['build-frontend', 'security']) {
+const PUSH_ALREADY_VERIFIED = "github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')";
+
+test('every job stands down for a pull request the push event already verified', () => {
+  for (const job of jobNames()) {
     const block = jobBlock(job);
     assert.ok(block, `workflow must declare job "${job}"`);
+    if (job === 'ci-gate') continue; // the gate must always report a result
     assert.match(
       block,
-      /if: github\.event_name != 'pull_request' \|\| \(github\.head_ref != 'dev' && github\.head_ref != 'main'\)/,
-      `job "${job}" must not repeat work the push event already did for a dev/main head branch`,
+      new RegExp(`if: ${PUSH_ALREADY_VERIFIED.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+      `job "${job}" must not run for a dev/main head branch the push event already verified`,
     );
   }
 });
@@ -62,7 +80,7 @@ test('the pull_request run has its own concurrency group', () => {
 });
 
 test('every ci-gate dependency resolves to a declared job', () => {
-  const jobs = [...WORKFLOW.matchAll(/^ {2}([a-z-]+):\s*$/gm)].map((m) => m[1]);
+  const jobs = jobNames();
   const gate = /needs: \[([^\]]+)\]/.exec(WORKFLOW);
   assert.ok(gate, 'ci-gate must declare its dependencies');
   for (const dep of gate[1].split(',').map((s) => s.trim())) {

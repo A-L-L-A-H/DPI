@@ -23,7 +23,11 @@ jobs:
   commitlint:
     name: commitlint
     runs-on: [self-hosted, linux, X64, default]
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/dev'
+    # A pull request whose head branch the push event already verified must not
+    # claim a runner at all: the push run's jobs hold every shared runner until
+    # it finishes, so the duplicate run queues for the whole promotion and is
+    # cancelled at merge time as a zero-job failure.
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -46,6 +50,7 @@ jobs:
   workflow-contract:
     name: workflow contract
     runs-on: [self-hosted, linux, X64, default]
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -91,6 +96,7 @@ jobs:
   verify-syslog:
     name: verify syslog-engine
     needs: build-frontend
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: [self-hosted, linux, X64, default]
     defaults:
       run:
@@ -116,6 +122,7 @@ jobs:
   verify-netflow:
     name: verify netflow-engine
     needs: build-frontend
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: [self-hosted, linux, X64, default]
     defaults:
       run:
@@ -136,6 +143,7 @@ jobs:
   verify-bgp:
     name: verify bgp-rtbh
     needs: build-frontend
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: [self-hosted, linux, X64, default]
     defaults:
       run:
@@ -156,6 +164,7 @@ jobs:
   verify-logixy:
     name: verify logixy-engine
     needs: build-frontend
+    if: github.event_name != 'pull_request' || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: [self-hosted, linux, X64, default]
     defaults:
       run:
