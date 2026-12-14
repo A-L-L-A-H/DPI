@@ -149,9 +149,9 @@ jobs:
           go test ./...
 
   # Single universal required status check. Green when:
-  #   - nothing changed (verify skipped), or
-  #   - every detected app verified successfully.
-  # Red when detect failed or any matrix leg failed/was cancelled.
+  #   - a job was skipped (e.g. commitlint only runs on dev/PR), or
+  #   - every job verified successfully.
+  # Red when any job failed or was cancelled.
   ci-gate:
     name: ci-gate
     needs: [commitlint, verify-syslog, verify-netflow, verify-bgp, verify-logixy, security]
@@ -159,34 +159,23 @@ jobs:
     runs-on: [self-hosted, linux, X64, default]
     timeout-minutes: 5
     steps:
-      - name: Require a passing verify (skipped counts as passing)
+      - name: Require every job to have succeeded (skipped counts as passing)
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${{ needs.commitlint.result }}" != "success" ]; then
-            echo "::error::commitlint result was '${{ needs.commitlint.result }}', expected success"
-            exit 1
-          fi
-          if [ "${{ needs.verify-syslog.result }}" != "success" ]; then
-            echo "::error::verify-syslog result was '${{ needs.verify-syslog.result }}', expected success"
-            exit 1
-          fi
-          if [ "${{ needs.verify-netflow.result }}" != "success" ]; then
-            echo "::error::verify-netflow result was '${{ needs.verify-netflow.result }}', expected success"
-            exit 1
-          fi
-          if [ "${{ needs.verify-bgp.result }}" != "success" ]; then
-            echo "::error::verify-bgp result was '${{ needs.verify-bgp.result }}', expected success"
-            exit 1
-          fi
-          if [ "${{ needs.verify-logixy.result }}" != "success" ]; then
-            echo "::error::verify-logixy result was '${{ needs.verify-logixy.result }}', expected success"
-            exit 1
-          fi
-          if [ "${{ needs.security.result }}" != "success" ]; then
-            echo "::error::security result was '${{ needs.security.result }}', expected success"
-            exit 1
-          fi
+          check() {
+            result="$1"
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::$2 result was '$result', expected success or skipped"
+              exit 1
+            fi
+          }
+          check "${{ needs.commitlint.result }}" "commitlint"
+          check "${{ needs.verify-syslog.result }}" "verify-syslog"
+          check "${{ needs.verify-netflow.result }}" "verify-netflow"
+          check "${{ needs.verify-bgp.result }}" "verify-bgp"
+          check "${{ needs.verify-logixy.result }}" "verify-logixy"
+          check "${{ needs.security.result }}" "security"
           echo "ci-gate passed" >> "$GITHUB_STEP_SUMMARY"
 
   security:
