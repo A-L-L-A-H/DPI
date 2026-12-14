@@ -14,6 +14,7 @@ permissions:
   contents: read
   pull-requests: write
   actions: write
+  secrets: read
 
 concurrency:
   group: promotion-${{ github.repository }}-${{ github.ref }}
@@ -67,7 +68,7 @@ jobs:
         id: pr
         if: steps.stale.outputs.stale != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -84,7 +85,7 @@ jobs:
         id: ci_gate
         if: steps.stale.outputs.stale != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           EXPECTED_SHA: ${{ github.sha }}
@@ -106,7 +107,7 @@ jobs:
       - name: Enable auto-merge when all checks pass
         if: steps.stale.outputs.stale != 'true' && steps.ci_gate.outputs.pass == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           EXPECTED_SHA: ${{ github.sha }}
@@ -128,7 +129,7 @@ jobs:
       - name: Block promotion if checks fail
         if: steps.stale.outputs.stale != 'true' && steps.ci_gate.outputs.pass != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
@@ -153,7 +154,7 @@ jobs:
 
       - name: Fast-forward dev to main
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           EXPECTED_MAIN_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail

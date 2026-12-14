@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+/**
+ * Test that promote.yml uses a PAT (not GITHUB_TOKEN) for PR creation.
+ * GITHUB_TOKEN cannot trigger pull_request workflow runs; the promotion PR
+ * created with it produces a CI run with 0 jobs that is later escalated to
+ * failure when the PR merges.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const PROMOTE = readFileSync(join('.github', 'workflows', 'promote.yml'), 'utf8');
+
+test('promote.yml uses a secret_ref for PR creation, not github.token', () => {
+  // Find the env block of the PR creation step
+  const lines = PROMOTE.split('\n');
+  let inPrCreate = false;
+  let envLines = [];
+  for (const line of lines) {
+    if (line.includes('Create or update the promotion pull request')) {
+      inPrCreate = true;
+      continue;
+    }
+    if (inPrCreate && line.match(/^ {6}- name:/)) break; // next step
+    if (inPrCreate && line.match(/^ {8}env:/)) {
+      inPrCreate = 'env';
+      continue;
+    }
+    if (inPrCreate === 'env') {
+      if (line.match(/^ {10}\w/)) {
+        envLines.push(line.trim());
+      } else if (line.trim() && !line.match(/^ {10}/)) {
+        break; // end of env block
+      }
+    }
+  }
+  const envBlock = envLines.join('\n');
+  assert.ok(envBlock.length > 0, 'must have "Create or update the promotion pull request" step with env block');
+
+  // Must NOT use GITHUB_TOKEN directly
+  assert.ok(!envBlock.includes('GH_TOKEN: ${{ github.token }}'),
+    'PR creation must not use GITHUB_TOKEN (it suppresses pull_request CI dispatch)');
+  // Must use a secret reference
+  assert.ok(envBlock.includes('GH_TOKEN: ${{ secrets.') || envBlock.includes('GH_TOKEN: ${{ vars.AUTOMATION_APP'),
+    'PR creation must use a secret_ref (secrets.GITHUB_ORG_TOKEN or AUTOMATION_APP_*)');
+});
+
+test('promote.yml wait step uses the same PAT for check polling', () => {
+  const lines = PROMOTE.split('\n');
+  let inWait = false;
+  let envLines = [];
+  for (const line of lines) {
+    if (line.includes('Wait for CI checks on the exact SHA')) {
+      inWait = true;
+      continue;
+    }
+    if (inWait && line.match(/^ {6}- name:/)) break;
+    if (inWait && line.match(/^ {8}env:/)) {
+      inWait = 'env';
+      continue;
+    }
+    if (inWait === 'env') {
+      if (line.match(/^ {10}\w/)) {
+        envLines.push(line.trim());
+      } else if (line.trim() && !line.match(/^ {10}/)) {
+        break;
+      }
+    }
+  }
+  const envBlock = envLines.join('\n');
+  assert.ok(envBlock.length > 0, 'must have "Wait for CI checks on the exact SHA" step with env block');
+
+  assert.ok(!envBlock.includes('GH_TOKEN: ${{ github.token }}'),
+    'Wait step must not use GITHUB_TOKEN (same suppression issue)');
+  assert.ok(envBlock.includes('GH_TOKEN: ${{ secrets.') || envBlock.includes('GH_TOKEN: ${{ vars.AUTOMATION_APP'),
+    'Wait step must use a secret_ref');
+});
+
+test('promote.yml has secret_ref declarations at workflow level', () => {
+  // The workflow permissions must include secrets access for the token
+  assert.ok(PROMOTE.includes('secrets:'), 'workflow must declare secrets access');
+});
