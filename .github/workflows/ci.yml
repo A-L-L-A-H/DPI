@@ -70,7 +70,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: go.mod
+          go-version-file: syslog-engine/go.mod
           check-latest: false
       - name: Vet and test syslog-engine
         run: |
@@ -90,7 +90,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: go.mod
+          go-version-file: netflow-engine/go.mod
           check-latest: false
       - name: Vet and test netflow-engine
         run: |
@@ -110,7 +110,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: go.mod
+          go-version-file: bgp-rtbh/go.mod
           check-latest: false
       - name: Vet and test bgp-rtbh
         run: |
@@ -130,7 +130,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: go.mod
+          go-version-file: logixy-engine/go.mod
           check-latest: false
       - name: Vet and test logixy-engine
         run: |
