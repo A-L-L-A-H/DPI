@@ -12,7 +12,11 @@ permissions:
   security-events: write
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # The event name keeps the push run and the pull_request run of the same
+  # commit in separate groups. Grouping by ref alone makes them cancel each
+  # other, and GitHub reports a run cancelled before dispatch as a failure
+  # with zero jobs — a red X on every promotion PR.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,6 +40,21 @@ jobs:
               exit 1
             fi
           done < <(git log -n 10 --format=%s)
+
+  # Guards the workflow contract itself: the concurrency group must keep the
+  # push run and the pull_request run of one commit in separate groups.
+  workflow-contract:
+    name: workflow contract
+    runs-on: [self-hosted, linux, X64, default]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '26'
+      - name: Test workflow contract
+        run: node --test .github/scripts/*.test.mjs
 
   # Build the Vite frontend first (syslog-engine embeds it via go:embed)
   build-frontend:
@@ -154,7 +173,7 @@ jobs:
   # Red when any job failed or was cancelled.
   ci-gate:
     name: ci-gate
-    needs: [commitlint, verify-syslog, verify-netflow, verify-bgp, verify-logixy, security]
+    needs: [commitlint, workflow-contract, verify-syslog, verify-netflow, verify-bgp, verify-logixy, security]
     if: always()
     runs-on: [self-hosted, linux, X64, default]
     timeout-minutes: 5
@@ -171,6 +190,7 @@ jobs:
             fi
           }
           check "${{ needs.commitlint.result }}" "commitlint"
+          check "${{ needs.workflow-contract.result }}" "workflow-contract"
           check "${{ needs.verify-syslog.result }}" "verify-syslog"
           check "${{ needs.verify-netflow.result }}" "verify-netflow"
           check "${{ needs.verify-bgp.result }}" "verify-bgp"
