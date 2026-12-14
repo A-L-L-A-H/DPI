@@ -1,15 +1,14 @@
-version: '3.8'
-
 services:
   logixy:
-    build: ./logixy
+    build: ./logixy-engine
     container_name: logixy
     restart: unless-stopped
     ports:
-      - "3001"
+      - "3001:3001"
       - "5150:5150/udp"
     environment:
-      - NODE_ENV=production
+      - API_PORT=3001
+      - SYSLOG_PORT=5150
       - CLICKHOUSE_URL=http://160.22.193.46:8123
       - CLICKHOUSE_USER=default
       - CLICKHOUSE_PASSWORD=ch_6f8e2Aq9vT1p
@@ -22,49 +21,40 @@ services:
       start_period: 10s
 
   syslog:
-    build: ./syslog
+    build: ./syslog-engine
+    container_name: syslog
+    restart: unless-stopped
     ports:
-      - "3000"
+      - "3000:3000"
       - "514:514/udp"
     volumes:
       - syslog_data:/app/data
+      - ./_archive/syslog-js/src/database:/app/geoip:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      - NODE_OPTIONS=--max-old-space-size=6144
-      - REDIS_SUMMARY_TTL_SECONDS=3600
-      - CLEAR_REDIS_ON_START=true
-    deploy:
-      resources:
-        limits:
-          memory: 8G
-        reservations:
-          memory: 1G
-    command: pnpm start
+      - API_PORT=3000
+      - UDP_PORT=514
+      - GEOIP_DIR=/app/geoip
+      - GEOIP_HOME_COUNTRY=ID
+      - GEOIP_HOME_NAME=Indonesia
+      - GEOIP_HOME_CITY=Jakarta (Local)
+      - BGP_API_URL=http://host.docker.internal:8082
+      - LOGIXY_API_URL=http://logixy:3001
+      - NETFLOW_API_URL=http://netflow-engine:8080
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
       interval: 30s
-      timeout: 30s
+      timeout: 10s
       retries: 5
-      start_period: 120s
-
-  # pulse:
-  #   build: ./pulse
-  #   container_name: pulse
-  #   restart: unless-stopped
-  #   ports:
-  #     - "3000"
-  #   environment:
-  #     - PORT=3000
-  #     - HOSTNAME=0.0.0.0
-  #     - HUB_AUTH_URL=http://auth-beta.avatar.net.id
-  #     - HUB_AUTH_SUPERUSER_USERNAME=bjo163@gmail.com
-  #     - HUB_AUTH_SUPERUSER_PASSWORD=Youknowm@2025
+      start_period: 15s
 
   netflow-engine:
     build: ./netflow-engine
+    restart: unless-stopped
     ports:
       - "5055:2055/udp"
-      - "8080"
-    restart: unless-stopped
+      - "8080:8080"
 
   bgp-rtbh:
     build: ./bgp-rtbh
@@ -82,14 +72,10 @@ services:
       - HUB_AUTH_SUPERUSER_PASSWORD=Youknowm@2025
       - HUB_AUTH_COLLECTION=ip_blacklist
       - DATA_DIR=/app/data
-      # Initial Config (Will be overridden by config.json if exists)
       - BGP_LOCAL_AS=65001
       - BGP_ROUTER_ID=10.10.10.1
     volumes:
       - ./bgp-data:/app/data
-    # depends_on:
-    #   syslog:
-    #     condition: service_healthy
 
 volumes:
   syslog_data:

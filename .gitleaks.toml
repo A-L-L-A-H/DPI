@@ -1,0 +1,18 @@
+title = "repo-strict secret scanning"
+
+[extend]
+useDefault = true
+
+# Placeholder patterns used in test fixtures and docker-compose templates
+# These are intentionally non-secret templates ({{SECRET_*}}, {{PASSWORD_*}})
+[allowlist]
+description = "Placeholder secret patterns in test files and templates"
+paths = [
+  "(.*_test\\.go)$",
+  "(docker-compose\\.yml)$",
+  "(las-docker-compose\\.yml)$"
+]
+regexes = [
+  '\\{\\{SECRET_[a-z0-9]+\\}\\}',
+  '\\{\\{PASSWORD_[a-z0-9]+\\}\\}'
+]

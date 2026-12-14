@@ -23,8 +23,8 @@ func NewServer(manager *bgp.BGPManager, webFS fs.FS) *Server {
 	}
 }
 
-// Start launches the HTTP server
-func (s *Server) Start() {
+// Handler constructs the HTTP router preserving all auth and webhook routes.
+func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	cfg := s.manager.Config
 
@@ -41,12 +41,18 @@ func (s *Server) Start() {
 	mux.Handle("/api/peers", auth(http.HandlerFunc(s.handlePeers)))
 	mux.Handle("/api/feeds", auth(http.HandlerFunc(s.handleFeeds)))
 
-	// Public/Internal Webhook (No Auth)
-	mux.HandleFunc("/api/alert", s.handleAlert)
+	// Internal Webhook protected by X-API-Key when ALERT_API_KEY is configured
+	mux.Handle("/api/alert", APIKeyMiddleware(cfg, http.HandlerFunc(s.handleAlert)))
 
+	return mux
+}
+
+// Start launches the HTTP server
+func (s *Server) Start() {
+	cfg := s.manager.Config
 	addr := fmt.Sprintf(":%d", cfg.HTTPPort)
 	log.Printf("[HTTP] Starting UI server on %s", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	if err := http.ListenAndServe(addr, s.Handler()); err != nil {
 		log.Printf("[HTTP] Server failed: %v", err)
 	}
 }

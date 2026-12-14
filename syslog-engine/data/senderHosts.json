@@ -1,0 +1,11 @@
+{
+  "127.0.0.1": {
+    "senderIP": "127.0.0.1",
+    "hostname": "127.0.0.1",
+    "permit": true,
+    "isAutoCreated": true,
+    "createdAt": "2026-12-14T03:15:31Z",
+    "totalQueries": 0,
+    "isOnline": false
+  }
+}

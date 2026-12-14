@@ -55,6 +55,9 @@ func (m *BGPManager) syncBlacklist() {
 					log.Printf("[Fetcher-Warning] Invalid IP format skipped: %s", ip)
 					continue
 				}
+				if m.IsWhitelisted(cidr) {
+					continue
+				}
 				fetched[cidr] = true
 				if err := m.AnnounceBlackhole(cidr, "static"); err != nil {
 					log.Printf("[GoBGP-Error] Failed to announce %s: %v", cidr, err)
@@ -74,6 +77,9 @@ func (m *BGPManager) syncBlacklist() {
 			if cidr != "" {
 				if _, _, err := net.ParseCIDR(cidr); err != nil {
 					log.Printf("[Fetcher-Warning] Invalid CIDR format skipped: %s", cidr)
+					continue
+				}
+				if m.IsWhitelisted(cidr) {
 					continue
 				}
 				fetched[cidr] = true

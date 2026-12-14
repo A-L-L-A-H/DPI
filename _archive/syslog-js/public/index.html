@@ -1,0 +1,1925 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'">
+  <title>Sender Hosts Manager — DPI Syslog</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #252833;
+      --border: #2e3140;
+      --text: #e4e6f0;
+      --text-muted: #8b8fa3;
+      --primary: #6366f1;
+      --primary-hover: #818cf8;
+      --success: #22c55e;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+      --info: #3b82f6;
+      --radius: 10px;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .header h1 {
+      font-size: 22px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header h1 .icon {
+      font-size: 26px;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Summary cards */
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+
+    .card-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .card-value {
+      font-size: 28px;
+      font-weight: 700;
+    }
+
+    .card-value.green {
+      color: var(--success);
+    }
+
+    .card-value.red {
+      color: var(--danger);
+    }
+
+    .card-value.yellow {
+      color: var(--warning);
+    }
+
+    .card-value.blue {
+      color: var(--info);
+    }
+
+    /* Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    thead th {
+      text-align: left;
+      padding: 12px 14px;
+      background: var(--surface2);
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--border);
+    }
+
+    tbody td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    tbody tr:hover {
+      background: var(--surface2);
+    }
+
+    .ip-cell {
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 13px;
+      color: var(--primary-hover);
+    }
+
+    .hostname-cell {
+      font-weight: 600;
+    }
+
+    .auto-badge {
+      display: inline-block;
+      font-size: 10px;
+      background: var(--warning);
+      color: #000;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-left: 6px;
+      font-weight: 600;
+      vertical-align: middle;
+    }
+
+    .online-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+    }
+
+    .online-dot.on {
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success);
+    }
+
+    .online-dot.off {
+      background: #555;
+    }
+
+    .muted {
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+
+    .queries-cell {
+      font-family: monospace;
+      font-weight: 600;
+    }
+
+    /* Permit toggle */
+    .toggle {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      cursor: pointer;
+    }
+
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      background: #444;
+      border-radius: 24px;
+      transition: 0.3s;
+    }
+
+    .toggle-slider::before {
+      content: '';
+      position: absolute;
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.3s;
+    }
+
+    .toggle input:checked+.toggle-slider {
+      background: var(--success);
+    }
+
+    .toggle input:checked+.toggle-slider::before {
+      transform: translateX(20px);
+    }
+
+    .toggle.loading .toggle-slider {
+      opacity: 0.5;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid var(--danger);
+    }
+
+    .btn-danger:hover {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .btn-ghost:hover {
+      background: var(--surface2);
+      color: var(--text);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    .actions-cell {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-overlay.open {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      width: 440px;
+      max-width: 95vw;
+    }
+
+    .modal h2 {
+      font-size: 18px;
+      margin-bottom: 20px;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border 0.15s;
+    }
+
+    .form-group input:focus {
+      border-color: var(--primary);
+    }
+
+    .form-group input::placeholder {
+      color: #555;
+    }
+
+    .form-group select {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border 0.15s;
+    }
+
+    .form-group select:focus {
+      border-color: var(--primary);
+    }
+
+    .form-group textarea {
+      width: 100%;
+      min-height: 90px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      transition: border 0.15s;
+      resize: vertical;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    .form-group textarea:focus {
+      border-color: var(--primary);
+    }
+
+    .field-hint {
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+
+    .webhook-layout {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .webhook-target {
+      max-width: 360px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .section-title {
+      margin-bottom: 12px;
+      font-size: 14px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .section-title-webhook {
+      margin: 22px 0 12px;
+      font-size: 14px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .summary-mb-30 {
+      margin-bottom: 30px;
+    }
+
+    .summary-mb-16 {
+      margin-bottom: 16px;
+    }
+
+    .summary-mb-14 {
+      margin-bottom: 14px;
+    }
+
+    .webhook-layout-mb-24 {
+      margin-bottom: 24px;
+    }
+
+    .table-wrap-mb-26 {
+      margin-bottom: 26px;
+    }
+
+    .form-title {
+      margin-bottom: 14px;
+      font-size: 15px;
+    }
+
+    .modal-actions-tight {
+      margin-top: 14px;
+    }
+
+    .stat-card-primary {
+      border-left: 4px solid var(--primary);
+    }
+
+    .stat-card-success {
+      border-left: 4px solid var(--success);
+    }
+
+    .stat-card-info {
+      border-left: 4px solid var(--info);
+    }
+
+    .stat-card-warning {
+      border-left: 4px solid var(--warning);
+    }
+
+    .stat-card-danger {
+      border-left: 4px solid var(--danger);
+    }
+
+    .stat-value-lg {
+      font-size: 20px;
+    }
+
+    .status-ok {
+      color: var(--success);
+    }
+
+    .status-fail {
+      color: var(--danger);
+    }
+
+    .response-preview {
+      max-height: 320px;
+      overflow: auto;
+      white-space: pre-wrap;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .form-row {
+      display: flex;
+      gap: 12px;
+    }
+
+    .form-row .form-group {
+      flex: 1;
+    }
+
+    .form-permit {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+
+    .form-permit span {
+      font-size: 14px;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 20px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 20px;
+      font-size: 14px;
+      z-index: 200;
+      transform: translateY(80px);
+      opacity: 0;
+      transition: 0.3s;
+    }
+
+    .toast.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .toast.success {
+      border-left: 3px solid var(--success);
+    }
+
+    .toast.error {
+      border-left: 3px solid var(--danger);
+    }
+
+    /* Empty state */
+    .empty {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-muted);
+    }
+
+    .empty .icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+
+    /* Unified dashboard tab bar */
+    .tab-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+      padding-bottom: 0;
+    }
+
+    .tab-btn {
+      padding: 10px 18px 12px;
+      font-size: 14px;
+      font-weight: 600;
+      background: transparent;
+      color: #94a3b8;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: #e2e8f0;
+    }
+
+    .tab-btn.active {
+      color: #38bdf8;
+      border-bottom-color: #38bdf8;
+    }
+
+    .tab-btn:focus-visible {
+      outline: 2px solid #38bdf8;
+      outline-offset: 2px;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .container {
+        padding: 14px;
+      }
+
+      .header h1 {
+        font-size: 18px;
+      }
+
+      .summary {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .form-row {
+        flex-direction: column;
+        gap: 0;
+      }
+
+      .webhook-layout {
+        grid-template-columns: 1fr;
+      }
+
+      table {
+        font-size: 13px;
+      }
+
+      thead th,
+      tbody td {
+        padding: 10px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <h1><span class="icon">🖧</span> DPI Dashboard</h1>
+      <div class="header-actions">
+        <button class="btn btn-ghost" id="btnRefresh">⟳ Refresh</button>
+        <button class="btn btn-danger" id="btnClearCache">⚠ Clear Cache</button>
+        <button class="btn btn-primary" id="btnAddSender">+ Add Sender</button>
+      </div>
+    </div>
+
+    <!-- Unified dashboard tabs: DPI overview + BGP RTBH in one frontend -->
+    <nav class="tab-bar" role="tablist">
+      <button class="tab-btn active" id="tabBtnOverview" role="tab" aria-selected="true">DPI Overview</button>
+      <button class="tab-btn" id="tabBtnBgp" role="tab" aria-selected="false">BGP RTBH</button>
+    </nav>
+
+    <div id="tab-overview" role="tabpanel" aria-labelledby="tabBtnOverview">
+
+    <!-- Server Stats Cards -->
+    <h3 class="section-title">Global
+      Statistics</h3>
+    <div class="summary summary-mb-30" id="serverStatsCards">
+      <div class="card stat-card-primary">
+        <div class="card-label">Server Uptime</div>
+        <div class="card-value stat-value-lg" id="statUptime">—</div>
+      </div>
+      <div class="card stat-card-success">
+        <div class="card-label">Total Queries</div>
+        <div class="card-value green stat-value-lg" id="statTotalQueries">—</div>
+      </div>
+      <div class="card stat-card-info">
+        <div class="card-label">QPS (Realtime)</div>
+        <div class="card-value blue stat-value-lg" id="statQPS">—</div>
+      </div>
+      <div class="card stat-card-warning">
+        <div class="card-label">Threats Hit</div>
+        <div class="card-value yellow stat-value-lg" id="statTotalThreats">—</div>
+      </div>
+      <div class="card stat-card-danger">
+        <div class="card-label">Memory Heap</div>
+        <div class="card-value stat-value-lg" id="statMemory">—</div>
+      </div>
+    </div>
+
+    <h3 class="section-title">Advanced Statistics</h3>
+    <div class="summary summary-mb-16">
+      <div class="card">
+        <div class="card-label">Active Senders</div>
+        <div class="card-value green" id="statActiveSenders">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Threatened Queries</div>
+        <div class="card-value yellow" id="statThreatenedQueries">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Threat Rate (%)</div>
+        <div class="card-value red" id="statThreatRate">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Realtime QPM</div>
+        <div class="card-value blue" id="statRealtimeQpm">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Peak QPM</div>
+        <div class="card-value blue" id="statPeakQpm">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Pending Queries</div>
+        <div class="card-value" id="statPendingTotal">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Unique Domains</div>
+        <div class="card-value" id="statUniqueDomains">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Clients With Threats</div>
+        <div class="card-value" id="statClientsWithThreats">—</div>
+      </div>
+    </div>
+    <div class="webhook-layout webhook-layout-mb-24">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Top Threat</th>
+              <th>Count</th>
+              <th>Share</th>
+            </tr>
+          </thead>
+          <tbody id="topThreatsBody">
+            <tr><td colspan="3" class="empty"><div class="icon">⚠</div>Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Top Client Threat</th>
+              <th>Events</th>
+              <th>Main Category</th>
+            </tr>
+          </thead>
+          <tbody id="topThreatClientsBody">
+            <tr><td colspan="3" class="empty"><div class="icon">👤</div>Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h3 class="section-title">API Checks</h3>
+    <div class="table-wrap table-wrap-mb-26">
+      <table>
+        <thead>
+          <tr>
+            <th>Endpoint</th>
+            <th>Status</th>
+            <th>Summary</th>
+          </tr>
+        </thead>
+        <tbody id="apiChecksBody">
+          <tr>
+            <td colspan="3" class="empty"><div class="icon">🔎</div>Loading API checks...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="section-title">Sender Nodes
+    </h3>
+
+    <!-- Summary Cards -->
+    <div class="summary" id="summaryCards">
+      <div class="card">
+        <div class="card-label">Total Senders</div>
+        <div class="card-value blue" id="statTotal">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Permitted</div>
+        <div class="card-value green" id="statPermit">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Denied</div>
+        <div class="card-value red" id="statDeny">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Auto-created</div>
+        <div class="card-value yellow" id="statAuto">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Online</div>
+        <div class="card-value green" id="statOnline">—</div>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Sender IP</th>
+            <th>Hostname</th>
+            <th>Description</th>
+            <th>Location</th>
+            <th>Queries</th>
+            <th>Last Seen</th>
+            <th>Permit</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr>
+            <td colspan="9" class="empty">
+              <div class="icon">📡</div>Loading...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="section-title-webhook">Webhook Alerts</h3>
+    <div class="summary summary-mb-14">
+      <div class="card">
+        <div class="card-label">Total Webhooks</div>
+        <div class="card-value blue" id="statWebhookTotal">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Enabled</div>
+        <div class="card-value green" id="statWebhookEnabled">—</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Disabled</div>
+        <div class="card-value red" id="statWebhookDisabled">—</div>
+      </div>
+    </div>
+    <div class="webhook-layout">
+      <div class="card">
+        <h3 class="form-title" id="webhookFormTitle">Add Webhook</h3>
+        <form id="webhookForm">
+          <div class="form-group">
+            <label>Rule Name *</label>
+            <input type="text" id="whName" placeholder="e.g., Telegram SOC" required />
+          </div>
+          <div class="form-group">
+            <label>Webhook Type *</label>
+            <select id="whType">
+              <option value="telegram">Telegram</option>
+              <option value="url">URL</option>
+            </select>
+          </div>
+          <div id="tgFields">
+            <div class="form-group">
+              <label>Bot Token *</label>
+              <input type="text" id="whBotToken" placeholder="123456:ABC..." />
+            </div>
+            <div class="form-group">
+              <label>Chat ID *</label>
+              <input type="text" id="whChatId" placeholder="-1001234567890" />
+            </div>
+            <div class="form-group">
+              <label>Parse Mode</label>
+              <select id="whParseMode">
+                <option value="HTML">HTML</option>
+                <option value="Markdown">Markdown</option>
+              </select>
+            </div>
+          </div>
+          <div id="urlFields" class="hidden">
+            <div class="form-group">
+              <label>Endpoint URL *</label>
+              <input type="url" id="whUrlEndpoint" placeholder="https://hooks.example.com/notify" />
+            </div>
+            <div class="form-group">
+              <label>Method</label>
+              <select id="whUrlMethod">
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="GET">GET</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Headers (JSON, optional)</label>
+              <textarea id="whUrlHeaders" placeholder='{"Authorization":"Bearer ..."}'></textarea>
+            </div>
+            <div class="form-group">
+              <label>Body Template (optional)</label>
+              <textarea id="whUrlBodyTemplate" placeholder='{"text":"Alert {{event}} from {{senderIP}}"}'></textarea>
+              <div class="field-hint">Template memakai placeholder seperti {{event}}, {{senderIP}}, {{domain}}</div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Cooldown (ms)</label>
+              <input type="number" id="whCooldownMs" min="1000" value="60000" required />
+            </div>
+          </div>
+          <div class="checkbox-row">
+            <span>Trigger Threat</span>
+            <input type="checkbox" id="whOnThreat" checked />
+          </div>
+          <div class="checkbox-row">
+            <span>Trigger New Sender</span>
+            <input type="checkbox" id="whOnNewSender" />
+          </div>
+          <div class="checkbox-row">
+            <span>Trigger High QPM</span>
+            <input type="checkbox" id="whOnHighQpm" />
+          </div>
+          <div class="form-group">
+            <label>QPM Threshold</label>
+            <input type="number" id="whQpmThreshold" min="1" value="1000" required />
+          </div>
+          <div class="modal-actions modal-actions-tight">
+            <button type="submit" class="btn btn-primary" id="btnCreateWebhook">+ Add Webhook</button>
+            <button type="button" class="btn btn-ghost hidden" id="btnCancelWebhookEdit">Cancel Edit</button>
+          </div>
+        </form>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Target</th>
+              <th>Triggers</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="webhookTableBody">
+            <tr>
+              <td colspan="6" class="empty">
+                <div class="icon">🔔</div>Loading...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    </div><!-- /tab-overview -->
+
+    <!-- ── BGP RTBH tab (merged from bgp-rtbh/web; served via /api/bgp proxy) ── -->
+    <div id="tab-bgp" role="tabpanel" aria-labelledby="tabBtnBgp" hidden>
+      <h3 class="section-title">BGP Status</h3>
+      <div class="summary summary-mb-30">
+        <div class="card stat-card-primary">
+          <div class="card-label">Local AS</div>
+          <div class="card-value stat-value-lg" id="bgpLocalAs">—</div>
+        </div>
+        <div class="card stat-card-info">
+          <div class="card-label">Router ID</div>
+          <div class="card-value blue stat-value-lg" id="bgpRouterId">—</div>
+        </div>
+        <div class="card stat-card-success">
+          <div class="card-label">Peers (up/total)</div>
+          <div class="card-value green stat-value-lg" id="bgpPeers">—</div>
+        </div>
+        <div class="card stat-card-warning">
+          <div class="card-label">Active Blackholes</div>
+          <div class="card-value yellow stat-value-lg" id="bgpRouteCount">—</div>
+        </div>
+      </div>
+
+      <h3 class="section-title">Blackhole an IP / Prefix</h3>
+      <form id="bgpBlackholeForm" class="form-row" style="margin-bottom:16px">
+        <div class="form-group">
+          <label>IP or CIDR *</label>
+          <input type="text" id="bgpPrefix" placeholder="e.g., 203.0.113.7 or 203.0.113.0/24" required />
+        </div>
+        <div class="form-group" style="align-self:flex-end">
+          <button type="submit" class="btn btn-danger">Blackhole</button>
+        </div>
+      </form>
+
+      <h3 class="section-title">Active Routes</h3>
+      <div class="table-wrap table-wrap-mb-26">
+        <table>
+          <thead>
+            <tr>
+              <th>Prefix</th>
+              <th>Source</th>
+              <th>Expires</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="bgpRoutesBody">
+            <tr><td colspan="4" class="empty"><div class="icon">🛰</div>Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="section-title">BGP Peers</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ASN</th>
+              <th>Address</th>
+              <th>Tenant</th>
+              <th>Session</th>
+              <th>Uptime</th>
+            </tr>
+          </thead>
+          <tbody id="bgpPeersBody">
+            <tr><td colspan="5" class="empty"><div class="icon">🤝</div>Loading...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div><!-- /tab-bgp -->
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal">
+      <h2 id="modalTitle">Add Sender</h2>
+      <form id="senderForm">
+        <div class="form-group">
+          <label>Sender IP *</label>
+          <input type="text" id="fSenderIP" placeholder="e.g., 10.10.10.5" required pattern="[\d.]+" />
+        </div>
+        <div class="form-group">
+          <label>Hostname *</label>
+          <input type="text" id="fHostname" placeholder="e.g., dpi-router" required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Description</label>
+            <input type="text" id="fDescription" placeholder="e.g., Main DNS Server" />
+          </div>
+          <div class="form-group">
+            <label>Location</label>
+            <input type="text" id="fLocation" placeholder="e.g., HQ / DC-1" />
+          </div>
+        </div>
+        <div class="form-permit">
+          <span>Allow this sender?</span>
+          <label class="toggle">
+            <input type="checkbox" id="fPermit" checked />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="btnCancelSenderModal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnSave">💾 Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="testResponseOverlay">
+    <div class="modal">
+      <h2 id="testResponseTitle">Webhook Test Response</h2>
+      <div class="form-group">
+        <label>Response Body</label>
+        <pre id="testResponseBody" class="response-preview">-</pre>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="btnCloseTestResponse">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const API_SENDERS = '/api/v1/senders/hosts';
+    const API_STATS = '/api/v1/stats';
+    const API_WEBHOOKS = '/api/v1/webhooks';
+    const API_CHECK_TARGETS = [
+      { label: 'health', path: '/health', summarize: (d) => d?.status || '-' },
+      { label: 'stats', path: '/api/v1/stats', summarize: (d) => `queries=${d?.overview?.totalQueries ?? 0}` },
+      { label: 'senders', path: '/api/v1/senders/hosts', summarize: (d) => `total=${d?.senders?.length ?? 0}` },
+      { label: 'webhooks', path: '/api/v1/webhooks', summarize: (d) => `total=${d?.total ?? d?.webhooks?.length ?? 0}` },
+      { label: 'blocklists', path: '/api/v1/blocklists', summarize: (d) => `categories=${Object.keys(d || {}).length}` },
+      { label: 'domain-threats', path: '/api/v1/domain-threats', summarize: (d) => `feeds=${Object.keys(d || {}).length}` },
+      { label: 'clients', path: '/api/v1/clients', summarize: (d) => `total=${d?.total ?? 0}` },
+      { label: 'ignored-domains', path: '/api/v1/ignored-domains', summarize: (d) => `total=${d?.total ?? d?.domains?.length ?? 0}` },
+      { label: 'unmapped-asns', path: '/api/v1/unmapped-asns', summarize: (d) => `total=${d?.total ?? d?.length ?? 0}` },
+      { label: 'dataset-docs', path: '/api/v1/docs/datasets', summarize: (d) => `endpoints=${d?.endpoints?.length ?? 0}` }
+    ];
+    let senders = [];
+    let webhooks = [];
+    let editingWebhookId = null;
+
+    // ── Load ──
+    async function loadData() {
+      try {
+        const [sendersRes, statsRes, webhooksRes] = await Promise.all([
+          fetch(API_SENDERS),
+          fetch(API_STATS),
+          fetch(API_WEBHOOKS)
+        ]);
+
+        const sendersData = await sendersRes.json();
+        const statsData = await statsRes.json();
+        const webhooksData = await webhooksRes.json();
+
+        senders = sendersData.senders || [];
+        webhooks = webhooksData.webhooks || [];
+
+        renderServerStats(statsData);
+        renderTable();
+        renderSummary();
+        renderWebhookTable();
+        renderTopThreatInsights(statsData);
+        await runApiChecks();
+      } catch (e) {
+        showToast('Failed to load data', 'error');
+      }
+    }
+
+    // ── Server Stats ──
+    function renderServerStats(stats) {
+      if (!stats || !stats.overview) return;
+      const uptimeSeconds = stats.overview?.uptime?.seconds || 0;
+      document.getElementById('statUptime').textContent = formatUptime(uptimeSeconds);
+      document.getElementById('statTotalQueries').textContent = (stats.overview.totalQueries || 0).toLocaleString();
+      document.getElementById('statQPS').textContent = Number(stats.queryRate?.averageQps || 0).toFixed(2);
+      document.getElementById('statTotalThreats').textContent = (stats.threats?.totalEvents || 0).toLocaleString();
+      document.getElementById('statMemory').textContent = stats.system?.process?.heapUsed?.formatted || '—';
+      document.getElementById('statActiveSenders').textContent = (stats.overview.activeSenders || 0).toLocaleString();
+      document.getElementById('statThreatenedQueries').textContent = (stats.overview.totalThreatenedQueries || 0).toLocaleString();
+      document.getElementById('statThreatRate').textContent = Number(stats.overview.threatRate || 0).toFixed(2);
+      document.getElementById('statRealtimeQpm').textContent = (stats.queryRate?.realtimeQpm || 0).toLocaleString();
+      document.getElementById('statPeakQpm').textContent = (stats.queryRate?.peakQpm || 0).toLocaleString();
+      document.getElementById('statPendingTotal').textContent = (stats.pending?.total || 0).toLocaleString();
+      document.getElementById('statUniqueDomains').textContent = (stats.diversity?.uniqueDomains || 0).toLocaleString();
+      document.getElementById('statClientsWithThreats').textContent = (stats.overview.clientsWithThreats || 0).toLocaleString();
+    }
+
+    function renderTopThreatInsights(stats) {
+      const topThreatsBody = document.getElementById('topThreatsBody');
+      const topThreatClientsBody = document.getElementById('topThreatClientsBody');
+      const byCategory = Array.isArray(stats?.threats?.byCategory) ? stats.threats.byCategory : [];
+      const topClients = Array.isArray(stats?.threats?.topClients) ? stats.threats.topClients : [];
+
+      if (!byCategory.length) {
+        topThreatsBody.innerHTML = '<tr><td colspan="3" class="empty"><div class="icon">✅</div>No threat categories yet</td></tr>';
+      } else {
+        topThreatsBody.innerHTML = byCategory.slice(0, 8).map((x) => `
+          <tr>
+            <td>${esc(x.category || '-')}</td>
+            <td>${Number(x.count || 0).toLocaleString()}</td>
+            <td>${Number(x.percent || 0).toFixed(2)}%</td>
+          </tr>
+        `).join('');
+      }
+
+      if (!topClients.length) {
+        topThreatClientsBody.innerHTML = '<tr><td colspan="3" class="empty"><div class="icon">✅</div>No threat clients yet</td></tr>';
+      } else {
+        topThreatClientsBody.innerHTML = topClients.slice(0, 8).map((x) => {
+          const topCategory = Array.isArray(x.threats) && x.threats.length > 0 ? x.threats[0].category : '-';
+          return `
+            <tr>
+              <td><code>${esc(x.srcIP || '-')}</code></td>
+              <td>${Number(x.total || 0).toLocaleString()}</td>
+              <td>${esc(topCategory)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    async function runApiChecks() {
+      const tbody = document.getElementById('apiChecksBody');
+      tbody.innerHTML = '<tr><td colspan="3" class="empty"><div class="icon">🔎</div>Checking API endpoints...</td></tr>';
+      const checks = await Promise.all(API_CHECK_TARGETS.map(async (t) => {
+        try {
+          const res = await fetch(t.path, { method: 'GET' });
+          let payload = null;
+          try {
+            payload = await res.json();
+          } catch {
+            payload = null;
+          }
+          return {
+            label: t.label,
+            path: t.path,
+            ok: res.ok,
+            status: res.status,
+            summary: t.summarize(payload)
+          };
+        } catch (e) {
+          return {
+            label: t.label,
+            path: t.path,
+            ok: false,
+            status: 'ERR',
+            summary: e.message || 'request failed'
+          };
+        }
+      }));
+      tbody.innerHTML = checks.map((c) => `
+        <tr>
+          <td><code>${esc(c.path)}</code></td>
+          <td>${c.ok ? '<span class="status-ok">OK</span>' : '<span class="status-fail">FAIL</span>'} (${esc(String(c.status))})</td>
+          <td>${esc(String(c.summary || '-'))}</td>
+        </tr>
+      `).join('');
+    }
+
+    // ── Summary ──
+    function renderSummary() {
+      document.getElementById('statTotal').textContent = senders.length;
+      document.getElementById('statPermit').textContent = senders.filter(s => s.permit !== false).length;
+      document.getElementById('statDeny').textContent = senders.filter(s => s.permit === false).length;
+      document.getElementById('statAuto').textContent = senders.filter(s => s.isAutoCreated).length;
+      document.getElementById('statOnline').textContent = senders.filter(s => s.isOnline).length;
+    }
+
+    // ── Table ──
+    function renderTable() {
+      const tbody = document.getElementById('tableBody');
+      if (senders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="empty"><div class="icon">📡</div>No senders found</td></tr>';
+        return;
+      }
+
+      // Sort: online first, then by totalQueries desc
+      const sorted = [...senders].sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return b.isOnline ? 1 : -1;
+        return (b.totalQueries || 0) - (a.totalQueries || 0);
+      });
+
+      tbody.innerHTML = sorted.map(s => {
+        const lastSeen = s.lastSeen ? timeAgo(s.lastSeen) : '—';
+        const isPermitted = s.permit !== false;
+        const autoTag = s.isAutoCreated ? '<span class="auto-badge">AUTO</span>' : '';
+
+        return `<tr>
+          <td><span class="online-dot ${s.isOnline ? 'on' : 'off'}"></span>${s.isOnline ? 'Online' : 'Offline'}</td>
+          <td class="ip-cell">${esc(s.senderIP)}</td>
+          <td class="hostname-cell">${esc(s.hostname || 'unknown')}${autoTag}</td>
+          <td>${s.description ? esc(s.description) : '<span class="muted">—</span>'}</td>
+          <td>${s.location ? esc(s.location) : '<span class="muted">—</span>'}</td>
+          <td class="queries-cell">${(s.totalQueries || 0).toLocaleString()}</td>
+          <td class="muted">${lastSeen}</td>
+          <td>
+            <label class="toggle" id="toggle-${s.senderIP.replace(/\./g, '-')}">
+              <input type="checkbox" ${isPermitted ? 'checked' : ''} data-action="toggle-permit" data-ip="${esc(s.senderIP)}" />
+              <span class="toggle-slider"></span>
+            </label>
+          </td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-ghost btn-sm" data-action="edit-sender" data-ip="${esc(s.senderIP)}">✎ Edit</button>
+              <button class="btn btn-danger btn-sm" data-action="delete-sender" data-ip="${esc(s.senderIP)}">✕</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    function renderWebhookTable() {
+      const tbody = document.getElementById('webhookTableBody');
+      const total = webhooks.length;
+      const enabled = webhooks.filter(w => w.enabled !== false).length;
+      document.getElementById('statWebhookTotal').textContent = total;
+      document.getElementById('statWebhookEnabled').textContent = enabled;
+      document.getElementById('statWebhookDisabled').textContent = total - enabled;
+
+      if (!total) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty"><div class="icon">🔔</div>No webhook rules</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = webhooks.map(w => {
+        const triggers = [];
+        if (w.triggers?.onThreat) triggers.push('threat');
+        if (w.triggers?.onNewSender) triggers.push('new_sender');
+        if (w.triggers?.onHighQpm) triggers.push(`high_qpm>${w.triggers?.qpmThreshold || 1000}`);
+        const target = w.type === 'telegram'
+          ? `chat:${esc(w.telegram?.chatId || '-')}`
+          : `${esc(w.url?.method || 'POST')} ${esc(w.url?.endpoint || '-')}`;
+        const isEnabled = w.enabled !== false;
+
+        return `<tr>
+          <td>${esc(w.name || 'Unnamed')}</td>
+          <td>${esc(w.type || '-')}</td>
+          <td class="webhook-target">${target}</td>
+          <td>${triggers.length ? esc(triggers.join(', ')) : '<span class="muted">—</span>'}</td>
+          <td>${isEnabled ? '<span class="status-ok">Enabled</span>' : '<span class="status-fail">Disabled</span>'}</td>
+          <td>
+            <div class="actions-cell">
+              <button class="btn btn-ghost btn-sm" data-action="edit-webhook" data-id="${esc(w.id)}">Edit</button>
+              <button class="btn btn-ghost btn-sm" data-action="test-webhook" data-id="${esc(w.id)}">Test</button>
+              <button class="btn btn-ghost btn-sm" data-action="toggle-webhook" data-id="${esc(w.id)}" data-enabled="${!isEnabled}">${isEnabled ? 'Disable' : 'Enable'}</button>
+              <button class="btn btn-danger btn-sm" data-action="delete-webhook" data-id="${esc(w.id)}">✕</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    function buildWebhookPayload() {
+      const type = document.getElementById('whType').value;
+      const body = {
+        name: document.getElementById('whName').value.trim(),
+        type,
+        enabled: true,
+        triggers: {
+          onThreat: document.getElementById('whOnThreat').checked,
+          onNewSender: document.getElementById('whOnNewSender').checked,
+          onHighQpm: document.getElementById('whOnHighQpm').checked,
+          qpmThreshold: Number(document.getElementById('whQpmThreshold').value) || 1000
+        },
+        cooldownMs: Number(document.getElementById('whCooldownMs').value) || 60000
+      };
+
+      if (type === 'telegram') {
+        body.telegram = {
+          botToken: document.getElementById('whBotToken').value.trim(),
+          chatId: document.getElementById('whChatId').value.trim(),
+          parseMode: document.getElementById('whParseMode').value
+        };
+      } else {
+        let headers = {};
+        const rawHeaders = document.getElementById('whUrlHeaders').value.trim();
+        if (rawHeaders) {
+          try {
+            headers = JSON.parse(rawHeaders);
+          } catch {
+            showToast('Headers JSON tidak valid', 'error');
+            return;
+          }
+        }
+        const endpoint = document.getElementById('whUrlEndpoint').value.trim();
+        try {
+          new URL(endpoint);
+        } catch {
+          showToast('Endpoint URL tidak valid', 'error');
+          return;
+        }
+        body.url = {
+          endpoint,
+          method: document.getElementById('whUrlMethod').value,
+          headers,
+          bodyTemplate: document.getElementById('whUrlBodyTemplate').value.trim() || null
+        };
+      }
+      return body;
+    }
+
+    async function saveWebhook(e) {
+      e.preventDefault();
+      const existing = editingWebhookId ? webhooks.find((w) => w.id === editingWebhookId) : null;
+      const body = buildWebhookPayload();
+      if (existing) body.enabled = existing.enabled !== false;
+      try {
+        const btn = document.getElementById('btnCreateWebhook');
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+        const endpoint = existing ? `${API_WEBHOOKS}/${editingWebhookId}` : API_WEBHOOKS;
+        const method = existing ? 'PUT' : 'POST';
+        const res = await fetch(endpoint, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed to save webhook');
+
+        showToast(existing ? `Webhook "${body.name}" updated` : `Webhook "${body.name}" added`, 'success');
+        resetWebhookForm();
+        await loadData();
+      } catch (e2) {
+        showToast(`Error: ${e2.message}`, 'error');
+      } finally {
+        const btn = document.getElementById('btnCreateWebhook');
+        btn.disabled = false;
+        btn.textContent = '+ Add Webhook';
+      }
+    }
+
+    function onWebhookTypeChange() {
+      const type = document.getElementById('whType').value;
+      const tgFields = document.getElementById('tgFields');
+      const urlFields = document.getElementById('urlFields');
+      const tgBotToken = document.getElementById('whBotToken');
+      const tgChatId = document.getElementById('whChatId');
+      const urlEndpoint = document.getElementById('whUrlEndpoint');
+
+      const isTelegram = type === 'telegram';
+      tgFields.classList.toggle('hidden', !isTelegram);
+      urlFields.classList.toggle('hidden', isTelegram);
+
+      tgBotToken.required = isTelegram;
+      tgChatId.required = isTelegram;
+      urlEndpoint.required = !isTelegram;
+    }
+
+    function resetWebhookForm() {
+      document.getElementById('webhookForm').reset();
+      editingWebhookId = null;
+      document.getElementById('webhookFormTitle').textContent = 'Add Webhook';
+      document.getElementById('btnCancelWebhookEdit').classList.add('hidden');
+      document.getElementById('whType').value = 'telegram';
+      document.getElementById('whParseMode').value = 'HTML';
+      document.getElementById('whUrlMethod').value = 'POST';
+      document.getElementById('whCooldownMs').value = '60000';
+      document.getElementById('whQpmThreshold').value = '1000';
+      document.getElementById('whOnThreat').checked = true;
+      document.getElementById('btnCreateWebhook').textContent = '+ Add Webhook';
+      onWebhookTypeChange();
+    }
+
+    function startWebhookEdit(id) {
+      const rule = webhooks.find((w) => w.id === id);
+      if (!rule) {
+        showToast(`Webhook ${id} tidak ditemukan`, 'error');
+        return;
+      }
+      editingWebhookId = id;
+      document.getElementById('webhookFormTitle').textContent = `Edit Webhook: ${rule.name}`;
+      document.getElementById('btnCancelWebhookEdit').classList.remove('hidden');
+      document.getElementById('btnCreateWebhook').textContent = 'Save Changes';
+      document.getElementById('whName').value = rule.name || '';
+      document.getElementById('whType').value = rule.type || 'telegram';
+      document.getElementById('whCooldownMs').value = Number(rule.cooldownMs || 60000);
+      document.getElementById('whOnThreat').checked = !!rule.triggers?.onThreat;
+      document.getElementById('whOnNewSender').checked = !!rule.triggers?.onNewSender;
+      document.getElementById('whOnHighQpm').checked = !!rule.triggers?.onHighQpm;
+      document.getElementById('whQpmThreshold').value = Number(rule.triggers?.qpmThreshold || 1000);
+      document.getElementById('whUrlHeaders').value = '';
+      document.getElementById('whUrlBodyTemplate').value = '';
+      document.getElementById('whBotToken').value = '';
+      document.getElementById('whChatId').value = '';
+      if (rule.type === 'telegram') {
+        document.getElementById('whBotToken').value = rule.telegram?.botToken || '';
+        document.getElementById('whChatId').value = rule.telegram?.chatId || '';
+        document.getElementById('whParseMode').value = rule.telegram?.parseMode || 'HTML';
+      } else {
+        document.getElementById('whUrlEndpoint').value = rule.url?.endpoint || '';
+        document.getElementById('whUrlMethod').value = rule.url?.method || 'POST';
+        document.getElementById('whUrlHeaders').value = JSON.stringify(rule.url?.headers || {}, null, 2);
+        document.getElementById('whUrlBodyTemplate').value = rule.url?.bodyTemplate || '';
+      }
+      onWebhookTypeChange();
+      document.getElementById('webhookForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function cancelWebhookEdit() {
+      resetWebhookForm();
+      showToast('Edit webhook dibatalkan', 'success');
+    }
+
+    async function toggleWebhook(id, enabled) {
+      try {
+        const res = await fetch(`${API_WEBHOOKS}/${id}/toggle`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed to toggle');
+        showToast(`Webhook ${enabled ? 'enabled' : 'disabled'}`, 'success');
+        await loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    async function testWebhook(id) {
+      try {
+        const res = await fetch(`${API_WEBHOOKS}/${id}/test`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event: 'threat' })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || data.message || 'Failed to test');
+        const statusText = data.status ? `HTTP ${data.status}` : 'success';
+        if (data.responseBody !== null && data.responseBody !== undefined && String(data.responseBody).trim() !== '') {
+          openTestResponseModal(data.responseBody, statusText);
+        }
+        showToast(`Test alert sent (${statusText})`, 'success');
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    async function deleteWebhook(id) {
+      if (!confirm(`Delete webhook rule ${id}?`)) return;
+      try {
+        const res = await fetch(`${API_WEBHOOKS}/${id}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Failed to delete');
+        showToast('Webhook deleted', 'success');
+        await loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    // ── Toggle Permit ──
+    async function togglePermit(ip, permit) {
+      const toggleEl = document.getElementById(`toggle-${ip.replace(/\./g, '-')}`);
+      if (toggleEl) toggleEl.classList.add('loading');
+
+      try {
+        const res = await fetch(`${API_SENDERS}/${ip}/permit`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ permit })
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+
+        // Update local state
+        const s = senders.find(s => s.senderIP === ip);
+        if (s) s.permit = permit;
+        renderSummary();
+
+        showToast(`${ip} → ${permit ? 'Permitted ✓' : 'Denied ✗'}`, permit ? 'success' : 'error');
+      } catch (e) {
+        showToast(`Failed: ${e.message}`, 'error');
+        loadData(); // revert
+      } finally {
+        if (toggleEl) toggleEl.classList.remove('loading');
+      }
+    }
+
+    // ── Modal ──
+    function openModal(data = null) {
+      document.getElementById('modalTitle').textContent = data ? 'Edit Sender' : 'Add Sender';
+      document.getElementById('fSenderIP').value = data?.senderIP || '';
+      document.getElementById('fSenderIP').disabled = !!data;
+      document.getElementById('fHostname').value = data?.hostname || '';
+      document.getElementById('fDescription').value = data?.description || '';
+      document.getElementById('fLocation').value = data?.location || '';
+      document.getElementById('fPermit').checked = data ? data.permit !== false : true;
+      document.getElementById('modalOverlay').classList.add('open');
+      if (!data) document.getElementById('fSenderIP').focus();
+      else document.getElementById('fHostname').focus();
+    }
+
+    function closeModal() {
+      document.getElementById('modalOverlay').classList.remove('open');
+    }
+
+    function openTestResponseModal(body, statusText = '') {
+      const title = document.getElementById('testResponseTitle');
+      const pre = document.getElementById('testResponseBody');
+      title.textContent = statusText ? `Webhook Test Response (${statusText})` : 'Webhook Test Response';
+      pre.textContent = String(body ?? '');
+      document.getElementById('testResponseOverlay').classList.add('open');
+    }
+
+    function closeTestResponseModal() {
+      document.getElementById('testResponseOverlay').classList.remove('open');
+    }
+
+    function editSender(s) {
+      openModal(s);
+    }
+
+    function editSenderByIP(senderIP) {
+      const found = senders.find((x) => x.senderIP === senderIP);
+      if (!found) {
+        showToast(`Sender ${senderIP} tidak ditemukan`, 'error');
+        return;
+      }
+      editSender(found);
+    }
+
+    // ── Save ──
+    async function saveSender(e) {
+      e.preventDefault();
+      const body = {
+        senderIP: document.getElementById('fSenderIP').value.trim(),
+        hostname: document.getElementById('fHostname').value.trim(),
+        description: document.getElementById('fDescription').value.trim() || null,
+        location: document.getElementById('fLocation').value.trim() || null,
+        permit: document.getElementById('fPermit').checked
+      };
+
+      try {
+        const res = await fetch(API_SENDERS, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+
+        showToast(`Saved ${body.senderIP} → ${body.hostname}`, 'success');
+        closeModal();
+        loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    // ── Delete ──
+    async function deleteSender(ip) {
+      if (!confirm(`Delete mapping for ${ip}?`)) return;
+
+      try {
+        const res = await fetch(`${API_SENDERS}/${ip}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+
+        showToast(`Deleted ${ip}`, 'success');
+        loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      }
+    }
+
+    // ── Clear Cache ──
+    async function clearCache() {
+      if (!confirm(`Warning: This will clear all historical summaries and Redis cache immediately. Are you sure?`)) return;
+
+      const btn = document.getElementById('btnClearCache');
+      if (btn) btn.innerHTML = '⌛ Clearing...';
+
+      try {
+        const res = await fetch('/api/v1/redis/clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+
+        showToast(`Cache cleared successfully`, 'success');
+        loadData();
+      } catch (e) {
+        showToast(`Error: ${e.message}`, 'error');
+      } finally {
+        if (btn) btn.innerHTML = '⚠ Clear Cache';
+      }
+    }
+
+    // ── Helpers ──
+    function formatUptime(seconds) {
+      const d = Math.floor(seconds / (3600 * 24));
+      const h = Math.floor(seconds % (3600 * 24) / 3600);
+      const m = Math.floor(seconds % 3600 / 60);
+      const s = Math.floor(seconds % 60);
+
+      const dDisplay = d > 0 ? d + (d == 1 ? " day " : " days ") : "";
+      const hDisplay = h > 0 ? h + (h == 1 ? " hr " : " hrs ") : "";
+      const mDisplay = m > 0 ? m + (m == 1 ? " min " : " mins ") : "";
+
+      if (d > 0) return dDisplay + hDisplay;
+      if (h > 0) return hDisplay + mDisplay;
+      return mDisplay + s + " sec";
+    }
+
+    function esc(str) {
+      const d = document.createElement('div');
+      d.textContent = str;
+      return d.innerHTML;
+    }
+
+    function timeAgo(iso) {
+      const diff = Date.now() - new Date(iso).getTime();
+      const s = Math.floor(diff / 1000);
+      if (s < 60) return `${s}s ago`;
+      const m = Math.floor(s / 60);
+      if (m < 60) return `${m}m ago`;
+      const h = Math.floor(m / 60);
+      if (h < 24) return `${h}h ago`;
+      const d = Math.floor(h / 24);
+      return `${d}d ago`;
+    }
+
+    function showToast(msg, type = 'success') {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = `toast show ${type}`;
+      setTimeout(() => t.classList.remove('show'), 3000);
+    }
+
+    function registerUiEvents() {
+      const btnRefresh = document.getElementById('btnRefresh');
+      if (btnRefresh) btnRefresh.addEventListener('click', () => loadData());
+
+      const btnClearCache = document.getElementById('btnClearCache');
+      if (btnClearCache) btnClearCache.addEventListener('click', () => clearCache());
+
+      const btnAddSender = document.getElementById('btnAddSender');
+      if (btnAddSender) btnAddSender.addEventListener('click', () => openModal());
+
+      const senderForm = document.getElementById('senderForm');
+      if (senderForm) senderForm.addEventListener('submit', saveSender);
+
+      const webhookForm = document.getElementById('webhookForm');
+      if (webhookForm) webhookForm.addEventListener('submit', saveWebhook);
+
+      const whType = document.getElementById('whType');
+      if (whType) whType.addEventListener('change', onWebhookTypeChange);
+
+      const btnCancelWebhookEdit = document.getElementById('btnCancelWebhookEdit');
+      if (btnCancelWebhookEdit) btnCancelWebhookEdit.addEventListener('click', cancelWebhookEdit);
+
+      const btnCancelSenderModal = document.getElementById('btnCancelSenderModal');
+      if (btnCancelSenderModal) btnCancelSenderModal.addEventListener('click', closeModal);
+
+      const btnCloseTestResponse = document.getElementById('btnCloseTestResponse');
+      if (btnCloseTestResponse) btnCloseTestResponse.addEventListener('click', closeTestResponseModal);
+
+      document.addEventListener('click', async (event) => {
+        const trigger = event.target.closest('[data-action]');
+        if (!trigger) return;
+        const action = trigger.dataset.action;
+        if (action === 'edit-sender') return editSenderByIP(trigger.dataset.ip);
+        if (action === 'delete-sender') return deleteSender(trigger.dataset.ip);
+        if (action === 'edit-webhook') return startWebhookEdit(trigger.dataset.id);
+        if (action === 'test-webhook') return testWebhook(trigger.dataset.id);
+        if (action === 'toggle-webhook') {
+          return toggleWebhook(trigger.dataset.id, trigger.dataset.enabled === 'true');
+        }
+        if (action === 'delete-webhook') return deleteWebhook(trigger.dataset.id);
+      });
+
+      document.addEventListener('change', (event) => {
+        const permitEl = event.target.closest('[data-action="toggle-permit"]');
+        if (!permitEl) return;
+        togglePermit(permitEl.dataset.ip, permitEl.checked);
+      });
+    }
+
+    // Close modal on overlay click
+    document.getElementById('modalOverlay').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeModal();
+    });
+    document.getElementById('testResponseOverlay').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeTestResponseModal();
+    });
+
+    // Close modal on Escape
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+        closeTestResponseModal();
+      }
+    });
+
+    // ── Auto-refresh every 30s ──
+    setInterval(loadData, 30000);
+
+    // ── Unified dashboard tabs (DPI Overview + BGP RTBH) ──
+    const tabOverview = document.getElementById('tab-overview');
+    const tabBgp = document.getElementById('tab-bgp');
+    let bgpTimer = null;
+
+    function setTab(name) {
+      const isBgp = name === 'bgp';
+      tabOverview.hidden = isBgp;
+      tabBgp.hidden = !isBgp;
+      document.getElementById('tabBtnOverview').classList.toggle('active', !isBgp);
+      document.getElementById('tabBtnBgp').classList.toggle('active', isBgp);
+      document.getElementById('tabBtnOverview').setAttribute('aria-selected', String(!isBgp));
+      document.getElementById('tabBtnBgp').setAttribute('aria-selected', String(isBgp));
+      clearInterval(bgpTimer);
+      if (isBgp) {
+        loadBgp();
+        bgpTimer = setInterval(loadBgp, 10000);
+      }
+    }
+    document.getElementById('tabBtnOverview').addEventListener('click', () => setTab('overview'));
+    document.getElementById('tabBtnBgp').addEventListener('click', () => setTab('bgp'));
+
+    // ── BGP RTBH (via /api/bgp proxy; upstream Basic Auth challenge flows through) ──
+    const BGP_API = '/api/bgp';
+
+    async function bgpFetch(path, opts = {}) {
+      const res = await fetch(BGP_API + path, opts);
+      if (!res.ok) throw new Error(`BGP API ${path}: HTTP ${res.status}`);
+      return res.json();
+    }
+
+    function bgpRow(cells) {
+      const tr = document.createElement('tr');
+      for (const text of cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      return tr;
+    }
+
+    function bgpEmptyBody(bodyId, colspan, icon, message) {
+      const body = document.getElementById(bodyId);
+      body.textContent = '';
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = colspan;
+      td.className = 'empty';
+      const div = document.createElement('div');
+      div.className = 'icon';
+      div.textContent = icon;
+      td.appendChild(div);
+      td.appendChild(document.createTextNode(message));
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+
+    async function loadBgp() {
+      if (document.hidden || tabBgp.hidden) return;
+      try {
+        const [status, routes, peers] = await Promise.all([
+          bgpFetch('/status'),
+          bgpFetch('/routes'),
+          bgpFetch('/peers')
+        ]);
+
+        document.getElementById('bgpLocalAs').textContent = status.local_as ?? '—';
+        document.getElementById('bgpRouterId').textContent = status.router_id || '—';
+        document.getElementById('bgpPeers').textContent = `${status.connected_peers}/${status.peer_count}`;
+        document.getElementById('bgpRouteCount').textContent = routes.count ?? '—';
+
+        const routesBody = document.getElementById('bgpRoutesBody');
+        routesBody.textContent = '';
+        if (!routes.routes?.length) {
+          bgpEmptyBody('bgpRoutesBody', 4, '✅', 'No active blackhole routes');
+        } else {
+          for (const r of routes.routes) {
+            const tr = bgpRow([r.prefix, r.source || '—', r.expires_at ? new Date(r.expires_at).toLocaleString() : '—', '']);
+            const td = tr.lastChild;
+            const btn = document.createElement('button');
+            btn.className = 'btn btn-danger';
+            btn.textContent = 'Remove';
+            btn.dataset.prefix = r.prefix;
+            btn.addEventListener('click', () => removeBgpRoute(r.prefix));
+            td.appendChild(btn);
+            routesBody.appendChild(tr);
+          }
+        }
+
+        const peersBody = document.getElementById('bgpPeersBody');
+        peersBody.textContent = '';
+        if (!peers.length) {
+          bgpEmptyBody('bgpPeersBody', 5, '🤝', 'No BGP peers configured');
+        } else {
+          for (const p of peers) {
+            peersBody.appendChild(bgpRow([p.asn, p.address, p.tenant_name || '—', p.session_state || '—', p.stats?.uptime || '—']));
+          }
+        }
+      } catch (e) {
+        bgpEmptyBody('bgpRoutesBody', 4, '⚠', 'BGP API unreachable — is the bgp-rtbh service running?');
+      }
+    }
+
+    async function removeBgpRoute(prefix) {
+      try {
+        const res = await fetch(`${BGP_API}/routes?prefix=${encodeURIComponent(prefix)}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast(`Route ${prefix} withdrawn`, 'success');
+        loadBgp();
+      } catch (e) {
+        showToast(`Failed to withdraw ${prefix}: ${e.message}`, 'error');
+      }
+    }
+
+    document.getElementById('bgpBlackholeForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const prefix = document.getElementById('bgpPrefix').value.trim();
+      if (!prefix) return;
+      try {
+        const res = await fetch(BGP_API + '/routes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefix })
+        });
+        if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+        showToast(`${prefix} blackholed`, 'success');
+        document.getElementById('bgpPrefix').value = '';
+        loadBgp();
+      } catch (e) {
+        showToast(`Failed to blackhole ${prefix}: ${e.message}`, 'error');
+      }
+    });
+
+    // ── Init ──
+    registerUiEvents();
+    onWebhookTypeChange();
+    loadData();
+  </script>
+</body>
+
+</html>

@@ -3,7 +3,10 @@ package peers
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sync"
+
+	"bgp-rtbh/sqlitestore"
 )
 
 // PeerConfig defines a BGP peer
@@ -15,11 +18,12 @@ type PeerConfig struct {
 	Subscriptions []string `json:"subscriptions"` // Feed IDs
 }
 
-// PeerStore manages peer configurations with file persistence
+// PeerStore manages peer configurations with SQLite persistence
 type PeerStore struct {
 	Peers []PeerConfig `json:"peers"`
 	mu    sync.RWMutex
 	path  string
+	db    *sqlitestore.DB
 }
 
 // NewPeerStore creates a new PeerStore
@@ -30,29 +34,67 @@ func NewPeerStore(path string) *PeerStore {
 	}
 }
 
-// Load reads peers from disk
+func (ps *PeerStore) ensureDB() (*sqlitestore.DB, error) {
+	if ps.db != nil {
+		return ps.db, nil
+	}
+	db, err := sqlitestore.Open(filepath.Join(filepath.Dir(ps.path), "bgp.db"))
+	if err != nil {
+		return nil, err
+	}
+	ps.db = db
+	return db, nil
+}
+
+// Close closes the underlying SQLite handle.
+func (ps *PeerStore) Close() error {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.db == nil {
+		return nil
+	}
+	err := ps.db.Close()
+	ps.db = nil
+	return err
+}
+
+// Load reads peers from SQLite (migrating legacy peers.json once if empty)
 func (ps *PeerStore) Load() error {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 
-	data, err := os.ReadFile(ps.path)
+	db, err := ps.ensureDB()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return ps.save()
-		}
 		return err
 	}
+	if raw, ok, err := db.LoadJSON("peers"); err != nil {
+		return err
+	} else if ok {
+		return json.Unmarshal([]byte(raw), &ps.Peers)
+	}
 
-	return json.Unmarshal(data, ps)
+	if data, err := os.ReadFile(ps.path); err == nil {
+		if err := json.Unmarshal(data, ps); err != nil {
+			return err
+		}
+		return ps.save()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return ps.save()
 }
 
-// save writes peers to disk (must be called with lock held)
+// save writes peers to SQLite (must be called with lock held)
 func (ps *PeerStore) save() error {
-	data, err := json.MarshalIndent(ps, "", "  ")
+	db, err := ps.ensureDB()
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(ps.path, data, 0644)
+	data, err := json.Marshal(ps.Peers)
+	if err != nil {
+		return err
+	}
+	return db.SaveJSON("peers", string(data))
 }
 
 // AddPeer adds a new peer, returns os.ErrExist if address already exists

@@ -1,0 +1,24 @@
+{
+  "Malware": [
+    "https://www.spamhaus.org/drop/drop.txt",
+    "https://www.spamhaus.org/drop/edrop.txt",
+    "https://feodotracker.abuse.ch/downloads/ipblocklist.txt",
+    "https://rules.emergingthreats.net/fwrules/emerging-Block-IPs.txt",
+    "http://cinsscore.com/list/ci-badguys.txt",
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/feodo.ipset",
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/iblocklist_malc0de.netset",
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/cta_cryptowall.ipset",
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/vxvault.ipset"
+  ],
+  "Tor": [
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/tor_exits.ipset",
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/dm_tor.ipset"
+  ],
+  "Phishing": [
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/stopforumspam.ipset"
+  ],
+  "Spam": [
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/cleantalk_30d.ipset",
+    "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/stopforumspam.ipset"
+  ]
+}

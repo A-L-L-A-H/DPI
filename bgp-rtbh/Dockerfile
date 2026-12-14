@@ -1,5 +1,5 @@
 # Build Stage
-FROM golang:1.23-alpine AS builder
+FROM golang:alpine AS builder
 
 WORKDIR /app
 
@@ -20,7 +20,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o bgp-rtbh .
 
 # Runtime Stage
-FROM alpine:3.19
+FROM alpine:latest
 
 WORKDIR /app
 

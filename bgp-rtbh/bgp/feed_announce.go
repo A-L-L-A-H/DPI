@@ -62,6 +62,20 @@ func (t *feedRouteTracker) removeFeed(feedID string) {
 	delete(t.routes, feedID)
 }
 
+func (t *feedRouteTracker) hasOtherFeed(excludeFeedID, prefix string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	for id, prefixes := range t.routes {
+		if id == excludeFeedID {
+			continue
+		}
+		if prefixes[prefix] {
+			return true
+		}
+	}
+	return false
+}
+
 // AnnounceFeedRoutes announces all prefixes in a feed with custom next-hop and community
 func (m *BGPManager) AnnounceFeedRoutes(feed feeds.Feed) error {
 	if !feed.Active {
@@ -110,8 +124,12 @@ func (m *BGPManager) AnnounceFeedRoutes(feed feeds.Feed) error {
 // WithdrawFeedRoutes withdraws all prefixes from a feed
 func (m *BGPManager) WithdrawFeedRoutes(feed feeds.Feed) error {
 	prefixes := m.feedTracker.getPrefixes(feed.ID)
+	m.feedTracker.removeFeed(feed.ID)
 	var lastErr error
 	for _, cidr := range prefixes {
+		if m.IsBlacklisted(cidr) || m.feedTracker.hasOtherFeed(feed.ID, cidr) {
+			continue
+		}
 		if err := m.withdrawPrefix(cidr); err != nil {
 			log.Printf("[Feed] Failed to withdraw %s from feed %s: %v", cidr, feed.Name, err)
 			lastErr = err
@@ -119,7 +137,6 @@ func (m *BGPManager) WithdrawFeedRoutes(feed feeds.Feed) error {
 		}
 		log.Printf("[Feed] Withdrawn %s (Feed: %s)", cidr, feed.Name)
 	}
-	m.feedTracker.removeFeed(feed.ID)
 
 	if lastErr != nil {
 		return fmt.Errorf("some prefixes failed to withdraw: %v", lastErr)

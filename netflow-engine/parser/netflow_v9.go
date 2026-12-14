@@ -15,14 +15,14 @@ const (
 	netflowV9TemplateFlowSetID = 0
 	netflowV9OptionsFlowSetID  = 1
 
-	netflowV9TypeInBytes      = 1
-	netflowV9TypeInPkts       = 2
-	netflowV9TypeProtocol     = 4
-	netflowV9TypeTCPFlags     = 6
-	netflowV9TypeL4SrcPort    = 7
-	netflowV9TypeIPv4SrcAddr  = 8
-	netflowV9TypeL4DstPort    = 11
-	netflowV9TypeIPv4DstAddr  = 12
+	netflowV9TypeInBytes       = 1
+	netflowV9TypeInPkts        = 2
+	netflowV9TypeProtocol      = 4
+	netflowV9TypeTCPFlags      = 6
+	netflowV9TypeL4SrcPort     = 7
+	netflowV9TypeIPv4SrcAddr   = 8
+	netflowV9TypeL4DstPort     = 11
+	netflowV9TypeIPv4DstAddr   = 12
 	netflowV9TypeFirstSwitched = 22
 	netflowV9TypeLastSwitched  = 21
 )
@@ -42,12 +42,12 @@ var (
 	netflowV9Templates   = make(map[uint64]netflowV9Template)
 	netflowV9TemplatesMu sync.RWMutex
 
-	netflowV9PacketsTotal    uint64
-	netflowV9PacketsInvalid  uint64
-	netflowV9TemplateSets    uint64
-	netflowV9DataSets        uint64
-	netflowV9TemplateMisses  uint64
-	netflowV9RecordsDecoded  uint64
+	netflowV9PacketsTotal   uint64
+	netflowV9PacketsInvalid uint64
+	netflowV9TemplateSets   uint64
+	netflowV9DataSets       uint64
+	netflowV9TemplateMisses uint64
+	netflowV9RecordsDecoded uint64
 )
 
 func netflowV9TemplateKey(sourceID uint32, templateID uint16) uint64 {
@@ -166,11 +166,11 @@ func parseNetFlowV9DataSet(sourceID uint32, templateID uint16, unixSecs uint32, 
 					flow.Bytes = binary.BigEndian.Uint32(value)
 				}
 			case netflowV9TypeFirstSwitched:
-				if len(value) == 4 && flow.Timestamp == int64(unixSecs) {
+				if len(value) == 4 && flow.Timestamp == 0 {
 					flow.Timestamp = int64(binary.BigEndian.Uint32(value))
 				}
 			case netflowV9TypeLastSwitched:
-				if len(value) == 4 && flow.Timestamp == int64(unixSecs) {
+				if len(value) == 4 && flow.Timestamp == 0 {
 					flow.Timestamp = int64(binary.BigEndian.Uint32(value))
 				}
 			}
@@ -237,13 +237,13 @@ func GetNetFlowV9Diagnostics() map[string]interface{} {
 	templateCount := len(netflowV9Templates)
 	netflowV9TemplatesMu.RUnlock()
 	return map[string]interface{}{
-		"packets_total":      atomic.LoadUint64(&netflowV9PacketsTotal),
-		"packets_invalid":    atomic.LoadUint64(&netflowV9PacketsInvalid),
+		"packets_total":       atomic.LoadUint64(&netflowV9PacketsTotal),
+		"packets_invalid":     atomic.LoadUint64(&netflowV9PacketsInvalid),
 		"template_sets_total": atomic.LoadUint64(&netflowV9TemplateSets),
-		"data_sets_total":    atomic.LoadUint64(&netflowV9DataSets),
-		"template_misses":    atomic.LoadUint64(&netflowV9TemplateMisses),
-		"records_decoded":    atomic.LoadUint64(&netflowV9RecordsDecoded),
-		"template_count":     templateCount,
+		"data_sets_total":     atomic.LoadUint64(&netflowV9DataSets),
+		"template_misses":     atomic.LoadUint64(&netflowV9TemplateMisses),
+		"records_decoded":     atomic.LoadUint64(&netflowV9RecordsDecoded),
+		"template_count":      templateCount,
 	}
 }
 

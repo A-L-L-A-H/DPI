@@ -91,9 +91,9 @@ type PeerUpdateRequest struct {
 
 // RouteInfo represents a single route entry in the API
 type RouteInfo struct {
-	Prefix    string    `json:"prefix"`
-	Source    string    `json:"source"`
-	ExpiresAt time.Time `json:"expires_at,omitempty"`
+	Prefix    string     `json:"prefix"`
+	Source    string     `json:"source"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 // AlertPayload represents the JSON payload from syslog webhook
@@ -108,7 +108,7 @@ type AlertPayload struct {
 // NetflowAttackEvent represents the payload from the netflow engine API
 type NetflowAttackEvent struct {
 	SourceIP   string `json:"source_ip"`
-	TargetIP   string `json:"target_ip"`   // Destination IP when volumetric flood is detected
+	TargetIP   string `json:"target_ip"` // Destination IP when volumetric flood is detected
 	AttackType string `json:"attack_type"`
 	PPS        uint64 `json:"pps"`
 	BPS        uint64 `json:"bps"`

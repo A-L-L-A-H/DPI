@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"netflow-engine/internal/types"
 	"netflow-engine/internal/utils"
-	"net/url"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -65,8 +67,7 @@ func (t *TelegramNotifier) SendAttackAlert(event types.AttackEvent) {
 			exporterVendor = fmt.Sprintf("%v", v)
 		}
 		if v, ok := event.Details["score"]; ok {
-			score = int(fmt.Sprintf("%v", v)[0] - '0') // rough parse
-			score, _ = v.(int)
+			score = parseAlertScore(v)
 		}
 		if v, ok := event.Details["profile_name"]; ok {
 			profileName = fmt.Sprintf("%v", v)
@@ -198,4 +199,25 @@ func (t *TelegramNotifier) SendSystemAlert(subject, body string) {
 		}
 		defer resp.Body.Close()
 	}()
+}
+
+func parseAlertScore(v interface{}) int {
+	switch val := v.(type) {
+	case int:
+		return val
+	case int64:
+		return int(val)
+	case uint8:
+		return int(val)
+	case uint64:
+		return int(val)
+	case float64:
+		return int(val)
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if err == nil {
+			return n
+		}
+	}
+	return 0
 }

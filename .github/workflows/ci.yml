@@ -1,0 +1,219 @@
+name: CI
+
+"on":
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    name: commitlint
+    runs-on: [self-hosted, linux, X64, default]
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/dev'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate commit header length
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r subject; do
+            [ -z "$subject" ] && continue
+            if [ "${#subject}" -gt 100 ]; then
+              echo "::error::Commit header exceeds 100 chars: $subject"
+              exit 1
+            fi
+          done < <(git log -n 10 --format=%s)
+
+  # Build the Vite frontend first (syslog-engine embeds it via go:embed)
+  build-frontend:
+    name: build frontend
+    runs-on: [self-hosted, linux, X64, default]
+    defaults:
+      run:
+        working-directory: syslog-engine/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - name: Install deps
+        run: bun install --frozen-lockfile
+      - name: Build frontend
+        run: bun run build
+      - name: Upload web dist (for go:embed)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: syslog-engine/web/dist
+          if-no-files-found: error
+
+  # Verify each Go module independently
+  verify-syslog:
+    name: verify syslog-engine
+    needs: build-frontend
+    runs-on: [self-hosted, linux, X64, default]
+    defaults:
+      run:
+        working-directory: syslog-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: syslog-engine/go.mod
+          check-latest: false
+      - name: Download web dist (for go:embed)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: syslog-engine/web/dist
+      - name: Vet and test syslog-engine
+        run: |
+          go vet ./...
+          go test ./...
+
+  verify-netflow:
+    name: verify netflow-engine
+    needs: build-frontend
+    runs-on: [self-hosted, linux, X64, default]
+    defaults:
+      run:
+        working-directory: netflow-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: netflow-engine/go.mod
+          check-latest: false
+      - name: Vet and test netflow-engine
+        run: |
+          go vet ./...
+          go test ./...
+
+  verify-bgp:
+    name: verify bgp-rtbh
+    needs: build-frontend
+    runs-on: [self-hosted, linux, X64, default]
+    defaults:
+      run:
+        working-directory: bgp-rtbh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: bgp-rtbh/go.mod
+          check-latest: false
+      - name: Vet and test bgp-rtbh
+        run: |
+          go vet ./...
+          go test ./...
+
+  verify-logixy:
+    name: verify logixy-engine
+    needs: build-frontend
+    runs-on: [self-hosted, linux, X64, default]
+    defaults:
+      run:
+        working-directory: logixy-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: logixy-engine/go.mod
+          check-latest: false
+      - name: Vet and test logixy-engine
+        run: |
+          go vet ./...
+          go test ./...
+
+  # Single universal required status check. Green when:
+  #   - nothing changed (verify skipped), or
+  #   - every detected app verified successfully.
+  # Red when detect failed or any matrix leg failed/was cancelled.
+  ci-gate:
+    name: ci-gate
+    needs: [commitlint, verify-syslog, verify-netflow, verify-bgp, verify-logixy, security]
+    if: always()
+    runs-on: [self-hosted, linux, X64, default]
+    timeout-minutes: 5
+    steps:
+      - name: Require a passing verify (skipped counts as passing)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.commitlint.result }}" != "success" ]; then
+            echo "::error::commitlint result was '${{ needs.commitlint.result }}', expected success"
+            exit 1
+          fi
+          if [ "${{ needs.verify-syslog.result }}" != "success" ]; then
+            echo "::error::verify-syslog result was '${{ needs.verify-syslog.result }}', expected success"
+            exit 1
+          fi
+          if [ "${{ needs.verify-netflow.result }}" != "success" ]; then
+            echo "::error::verify-netflow result was '${{ needs.verify-netflow.result }}', expected success"
+            exit 1
+          fi
+          if [ "${{ needs.verify-bgp.result }}" != "success" ]; then
+            echo "::error::verify-bgp result was '${{ needs.verify-bgp.result }}', expected success"
+            exit 1
+          fi
+          if [ "${{ needs.verify-logixy.result }}" != "success" ]; then
+            echo "::error::verify-logixy result was '${{ needs.verify-logixy.result }}', expected success"
+            exit 1
+          fi
+          if [ "${{ needs.security.result }}" != "success" ]; then
+            echo "::error::security result was '${{ needs.security.result }}', expected success"
+            exit 1
+          fi
+          echo "ci-gate passed" >> "$GITHUB_STEP_SUMMARY"
+
+  security:
+    name: security
+    runs-on: [self-hosted, linux, X64, default]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned gitleaks CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          version='8.30.1'
+          archive="$RUNNER_TEMP/gitleaks_${version}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
+            --output "$archive"
+          expected='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          actual="$(sha256sum "$archive" | cut -d' ' -f1)"
+          if [ "$actual" != "$expected" ]; then exit 1; fi
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          install -m 0755 "$RUNNER_TEMP/gitleaks" /usr/local/bin/gitleaks
+      - name: Scan full history for secrets
+        shell: bash
+        run: |
+          args=(git --log-opts="--all" --redact --no-banner --exit-code 1)
+          [ -f .gitleaks.toml ] && args+=(--config .gitleaks.toml)
+          gitleaks "${args[@]}"
