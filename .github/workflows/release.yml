@@ -19,7 +19,11 @@ jobs:
     name: release-please
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, X64, default]
-    timeout-minutes: 20
+    # The merge step waits for the release PR's own CI before merging it.
+    # The job timeout must outlive that wait: a job cancelled mid-wait
+    # leaves the release PR open and no tag cut, which looks like a CI hang
+    # rather than a timeout.
+    timeout-minutes: 50
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -74,9 +78,10 @@ jobs:
           # suppressed: the merge produces no workflow run, so the release
           # workflow never runs and no tag is cut. Merging with the PAT
           # authors the merge as the token owner, and the push event fires.
+          # No dispatch after the merge: that push fires ci.yml and
+          # release.yml on its own, and a manual dispatch here would queue a
+          # second release run in the same concurrency group.
           gh pr merge "$pr_num" --repo "$GH_REPO" --squash --match-head-commit "$head_sha"
-          gh workflow run ci.yml --repo "$GH_REPO" --ref main || true
-          gh workflow run release.yml --repo "$GH_REPO" --ref main || true
 
   npm-publish:
     name: publish (npm)
