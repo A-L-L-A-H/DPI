@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.2](https://github.com/A-L-L-A-H/DPI/compare/v0.1.1...v0.1.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ci:** do not run the heavy jobs twice for one commit ([54cbe7f](https://github.com/A-L-L-A-H/DPI/commit/54cbe7ffa3bc52e9b422bbce54055ca84e106613))
+* **ci:** keep polling past a skipped check and let a success win over a cancel ([0f84353](https://github.com/A-L-L-A-H/DPI/commit/0f843533ab461a3f45b846f42aafe9d00bedc734))
+* **ci:** keep push and pull_request runs in separate concurrency groups ([178065e](https://github.com/A-L-L-A-H/DPI/commit/178065ee849d79e3c8d5612aae8cf62184900ec9))
+* **ci:** stand the whole workflow down for a push-verified pull request ([bb45331](https://github.com/A-L-L-A-H/DPI/commit/bb4533182e2c38d983c242a24e20c865b0398fa7))
+* **ci:** use PAT for release PR merge and drop invalid permission key ([82d170c](https://github.com/A-L-L-A-H/DPI/commit/82d170c0addd3ada5bd03cb832b8473014c2e20d))
+* **promote:** add job-level secrets permission for PAT_TOKEN ([0fa217d](https://github.com/A-L-L-A-H/DPI/commit/0fa217d1d5fa8164fe8358e9074b4c6c43ec7ea2))
+* **promote:** drop invalid secrets permission key ([bd57711](https://github.com/A-L-L-A-H/DPI/commit/bd57711db483618a0fb58c8affa8bd7870e4c017))
+* **promote:** remove workflow-level secrets permission ([a01493f](https://github.com/A-L-L-A-H/DPI/commit/a01493f1935c169676987e9262f0a61b0f90e00d))
+* **promote:** use PAT for PR creation to trigger CI dispatch ([5226eb9](https://github.com/A-L-L-A-H/DPI/commit/5226eb941c477826915cc32ae27c8066c02f4f5f))
+* **release:** open the release PR with a PAT so CI dispatches ([ede3ae0](https://github.com/A-L-L-A-H/DPI/commit/ede3ae04d018dd7476281efb7ca97bb843d73854))
+
+
+### Documentation
+
+* store the README as UTF-8 so GitHub renders it ([2929def](https://github.com/A-L-L-A-H/DPI/commit/2929defd1bfa4a029c3533104b6f05bc8b6c7fe2))
+
+
+### Miscellaneous Chores
+
+* **contract:** track repo contract for workspace governance ([cf155bd](https://github.com/A-L-L-A-H/DPI/commit/cf155bd8d1832d70f62969a5dc0e1e9dae143f1c))
+
 ## [0.1.1](https://github.com/A-L-L-A-H/DPI/compare/v0.1.0...v0.1.1) (2026-12-14)
 
 
