@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.3](https://github.com/A-L-L-A-H/DPI/compare/v0.1.2...v0.1.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **release:** let the merge step outlive its own CI wait ([b68c509](https://github.com/A-L-L-A-H/DPI/commit/b68c5090a92bec10e0e4f8a0c510797beafe5ba8))
+* **release:** merge the release PR with the PAT so the tag is cut ([4d77abf](https://github.com/A-L-L-A-H/DPI/commit/4d77abf97b756243e18fe4ae27a38c2884fa6d7b))
+
+
+### Miscellaneous Chores
+
+* **sync:** merge main into dev ([7b48077](https://github.com/A-L-L-A-H/DPI/commit/7b48077d6338d1457eac89ca0481859ecbfa45e7))
+
 ## [0.1.2](https://github.com/A-L-L-A-H/DPI/compare/v0.1.1...v0.1.2) (2026-12-14)
 
 
