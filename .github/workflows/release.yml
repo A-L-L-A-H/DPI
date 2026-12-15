@@ -46,7 +46,7 @@ jobs:
           # sit with zero checks and never be mergeable.
           token: ${{ secrets.PAT_TOKEN }}
 
-      - name: Enable auto-merge on release-please PR
+      - name: Merge the release pull request once its checks pass
         env:
           # A PAT, not GITHUB_TOKEN: the release PR's pull_request CI run is
           # created by the release-please action with the workflow token, and
@@ -56,18 +56,27 @@ jobs:
         run: |
           set -euo pipefail
           pr_num="$(gh pr list --repo "$GH_REPO" --base main --head release-please--branches--main --state open --json number --jq '.[0].number // empty')"
-          if [ -n "$pr_num" ]; then
-            gh pr merge "$pr_num" --repo "$GH_REPO" --auto --squash || true
-            for _ in $(seq 1 12); do
-              pr_state="$(gh pr view "$pr_num" --repo "$GH_REPO" --json state --jq .state)"
-              if [ "$pr_state" = "MERGED" ]; then
-                gh workflow run ci.yml --repo "$GH_REPO" --ref main || true
-                gh workflow run release.yml --repo "$GH_REPO" --ref main || true
-                break
-              fi
-              sleep 10
-            done
+          [ -n "$pr_num" ] || exit 0
+          head_sha="$(gh pr view "$pr_num" --repo "$GH_REPO" --json headRefOid --jq .headRefOid)"
+          # Wait for the release PR's own CI to finish before merging.
+          # `gh pr checks --watch` waits on every check the PR carries, and
+          # this workflow's own check would be one of them — so the wait
+          # deadlocks against itself. The wait script polls the named checks
+          # on the head SHA instead.
+          if [ -f .github/scripts/release-await-ci.mjs ]; then
+            node .github/scripts/release-await-ci.mjs --sha "$head_sha" --repo "$GH_REPO" \
+              --checks '["ci-gate"]' --timeout-seconds 2400 --interval-seconds 30
+          else
+            gh pr checks "$pr_num" --repo "$GH_REPO" --watch --interval 15
           fi
+          # An explicit merge, never `--auto`. GitHub's auto-merge service
+          # merges with GITHUB_TOKEN, and a push event created that way is
+          # suppressed: the merge produces no workflow run, so the release
+          # workflow never runs and no tag is cut. Merging with the PAT
+          # authors the merge as the token owner, and the push event fires.
+          gh pr merge "$pr_num" --repo "$GH_REPO" --squash --match-head-commit "$head_sha"
+          gh workflow run ci.yml --repo "$GH_REPO" --ref main || true
+          gh workflow run release.yml --repo "$GH_REPO" --ref main || true
 
   npm-publish:
     name: publish (npm)
